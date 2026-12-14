@@ -1,0 +1,146 @@
+using ThixGit.Core.Business;
+using ThixGit.Core.Infrastructure;
+using ThixGit.Core.Models;
+
+namespace ThixGit.Tests;
+
+/// <summary>
+/// The data layer without the cloud: the store of repositories, profiles and accounts (SQLite, the record as JSON, tombstones), the secrets of an
+/// account (never in its record), the settings and the policies of an administrator (switches and the list of protected branches).
+/// </summary>
+public sealed class CoreTests : IDisposable
+{
+    private readonly TestData _data = new();
+
+    public void Dispose() => _data.Dispose();
+
+    [Fact]
+    public void The_store_keeps_every_kind_as_json_with_the_folders_of_each_computer()
+    {
+        var thisComputer = SettingsService.ComputerId;
+        var otherComputer = Guid.NewGuid();
+        var profile = new GitProfile { DisplayName = "Arbeit", UserName = "Anna Berger", Email = "anna@example.com", SigningFormat = SigningFormat.Ssh, SigningKey = "ssh-ed25519 AAAA", IsDefault = true };
+        var account = new HostingAccount { Name = "Firma", Kind = HostingKind.Gitea, BaseUrl = "https://git.example.com", UserName = "anna" };
+        var repository = new RepositoryRecord
+        {
+            Name = "ThixGit",
+            Group = "Thix",
+            Color = "2",
+            IsFavorite = true,
+            RemoteUrl = "https://github.com/Real-TTX/ThixGit.git",
+            DefaultBranch = "dev",
+            ProfileId = profile.Id,
+            Paths = new Dictionary<Guid, string> { [thisComputer] = @"C:\Code\ThixGit", [otherComputer] = "/Users/anna/Code/ThixGit" },
+            LastOpened = new DateTimeOffset(2026, 12, 14, 9, 30, 0, TimeSpan.Zero),
+        };
+        ThixGitStore.Save(profile);
+        ThixGitStore.Save(account);
+        ThixGitStore.Save(repository);
+        ThixGitStore.Save(repository with { Id = Guid.NewGuid(), Name = "Alpha", Paths = new Dictionary<Guid, string>() });
+
+        ThixGitStore.Close(); // read back from disk
+        var read = ThixGitStore.Find<RepositoryRecord>(repository.Id)!;
+        Assert.Equal(("ThixGit", "Thix", "2", true, "dev", profile.Id), (read.Name, read.Group, read.Color, read.IsFavorite, read.DefaultBranch, read.ProfileId));
+        Assert.Equal(@"C:\Code\ThixGit", read.PathOn(thisComputer));
+        Assert.Equal("/Users/anna/Code/ThixGit", read.PathOn(otherComputer));
+        Assert.Null(read.PathOn(Guid.NewGuid()));
+        Assert.Equal(repository.LastOpened, read.LastOpened);
+        Assert.Equal(["Alpha", "ThixGit"], ThixGitStore.Load<RepositoryRecord>().Select(item => item.Name)); // by name
+        Assert.Equal((SigningFormat.Ssh, true), (ThixGitStore.Find<GitProfile>(profile.Id)!.SigningFormat, ThixGitStore.Find<GitProfile>(profile.Id)!.IsDefault));
+        Assert.Equal((HostingKind.Gitea, "https://git.example.com"), (ThixGitStore.Find<HostingAccount>(account.Id)!.Kind, ThixGitStore.Find<HostingAccount>(account.Id)!.BaseUrl));
+
+        var json = ThixGitStore.ReadData(EntityKind.Repository, repository.Id)!;
+        Assert.Contains("\"paths\"", json);
+        Assert.Contains(thisComputer.ToString("D"), json);
+        Assert.DoesNotContain("syncState", json, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("\"signingFormat\":\"Ssh\"", ThixGitStore.ReadData(EntityKind.Profile, profile.Id)); // enums as text
+
+        // a delete leaves a tombstone until the cloud has it
+        ThixGitStore.Delete(EntityKind.Repository, repository.Id, AppClock.Stamp(), keepTombstone: true);
+        Assert.Null(ThixGitStore.Find<RepositoryRecord>(repository.Id));
+        Assert.Contains(ThixGitStore.Pending(10), row => row.Id == repository.Id && row.IsDeleted);
+        Assert.Null(ThixGitStore.ReadData(EntityKind.Repository, repository.Id));
+    }
+
+    [Fact]
+    public void The_kinds_have_their_tables_and_collections_and_profiles_come_before_repositories()
+    {
+        Assert.Equal(["repositories", "profiles", "accounts"], EntityKinds.All.Select(EntityKinds.Collection));
+        Assert.Equal(["Repository", "Profile", "Account"], EntityKinds.All.Select(EntityKinds.Table));
+        Assert.Equal(EntityKind.Account, EntityKinds.FromCollection("accounts"));
+        Assert.Null(EntityKinds.FromCollection("computers"));
+        Assert.Equal(EntityKind.Profile, EntityKinds.Of<GitProfile>());
+        Assert.True(EntityKinds.SyncOrder(EntityKind.Profile) < EntityKinds.SyncOrder(EntityKind.Repository));
+        Assert.True(EntityKinds.SyncOrder(EntityKind.Account) < EntityKinds.SyncOrder(EntityKind.Repository));
+        Assert.Equal("git", AppInfo.CloudAppId);
+    }
+
+    [Fact]
+    public void The_token_of_an_account_lives_in_the_secrets_of_this_computer_never_in_its_record()
+    {
+        var account = new HostingAccount { Name = "GitHub", Kind = HostingKind.GitHub, UserName = "anna" };
+        ThixGitStore.Save(account);
+        Assert.Equal($"account:{account.Id:D}", account.SecretKey);
+        SecretService.Save(account.SecretKey, "ghp_geheim");
+
+        Assert.Equal("ghp_geheim", SecretService.Read(account.SecretKey));
+        Assert.True(SecretService.Has(account.SecretKey));
+        Assert.DoesNotContain("ghp_geheim", ThixGitStore.ReadData(EntityKind.Account, account.Id));
+        Assert.DoesNotContain("secretKey", ThixGitStore.ReadData(EntityKind.Account, account.Id), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("ghp_geheim", File.ReadAllText(AppPaths.SettingsFile)); // protected, not in clear
+
+        SecretService.Forget(account.SecretKey);
+        Assert.Null(SecretService.Read(account.SecretKey));
+        Assert.False(SecretService.Has(account.SecretKey));
+    }
+
+    [Fact]
+    public void The_settings_check_their_values_keep_this_computer_and_the_policy_locks_them()
+    {
+        var id = SettingsService.ComputerId;
+        Assert.NotEqual(Guid.Empty, id);
+        SettingsStore.Reset();
+        Assert.Equal(id, SettingsService.ComputerId);
+        Assert.Equal("ANNA-PC", SettingsService.ComputerName);
+
+        // the defaults of the tray standard (13.12.2026) and the updates
+        var defaults = new AppSettings();
+        Assert.True(defaults.MinimizeToTray && defaults.CheckForUpdates && defaults.InstallUpdatesAutomatically);
+
+        SettingsService.Update(settings => settings with { Theme = ThemeChoice.Dark, ComputerId = Guid.NewGuid() });
+        Assert.Equal((ThemeChoice.Dark, id), (SettingsService.Get().Theme, SettingsService.Get().ComputerId)); // the id is not the form's to change
+        Assert.Throws<BusinessException>(() => SettingsService.Update(settings => settings with { Theme = (ThemeChoice)7 }));
+
+        AccessPolicy.UsePolicyReaderForTests(name => name == "LockConfiguration");
+        Assert.Throws<BusinessException>(() => SettingsService.Update(settings => settings with { Theme = ThemeChoice.Light }));
+        SettingsService.Remember(settings => settings with { WindowWidth = 1400 }); // remembered by the app itself: no lock
+        Assert.Equal(1400, SettingsService.Get().WindowWidth);
+    }
+
+    [Fact]
+    public void The_policies_switch_off_cloud_updates_network_and_force_push_and_protect_branches()
+    {
+        Assert.Empty(AccessPolicy.ProtectedBranches);
+        AccessPolicy.EnsureNetworkAllowed();
+        AccessPolicy.EnsureForcePushAllowed("main");
+        AccessPolicy.EnsureBranchChangeAllowed("main");
+
+        AccessPolicy.UsePolicyReaderForTests(name => name is "DisableCloud" or "DisableUpdates" or "DisableNetwork" or "DisableForcePush");
+        Assert.True(AccessPolicy.IsCloudDisabled && AccessPolicy.AreUpdatesDisabled && AccessPolicy.IsNetworkDisabled && AccessPolicy.IsForcePushDisabled);
+        Assert.Contains("DisableCloud", Assert.Throws<BusinessException>(AccessPolicy.EnsureCloudAllowed).Message);
+        Assert.Contains("DisableUpdates", Assert.Throws<BusinessException>(AccessPolicy.EnsureUpdatesAllowed).Message);
+        Assert.Contains("DisableNetwork", Assert.Throws<BusinessException>(AccessPolicy.EnsureNetworkAllowed).Message);
+        Assert.Contains("DisableForcePush", Assert.Throws<BusinessException>(() => AccessPolicy.EnsureForcePushAllowed("feature/x")).Message);
+
+        // the list: REG_MULTI_SZ lines or one string separated by ';', a trailing '*' matches the rest
+        var branches = AccessPolicy.ParseList(["main", " release/* ; dev ", "", "main"]);
+        Assert.Equal(["main", "release/*", "dev"], branches);
+        AccessPolicy.UsePolicyReaderForTests(_ => false, name => name == "ProtectedBranches" ? branches : []);
+        Assert.True(AccessPolicy.IsBranchProtected("main") && AccessPolicy.IsBranchProtected("release/1.2") && AccessPolicy.IsBranchProtected("dev"));
+        Assert.False(AccessPolicy.IsBranchProtected("feature/main") || AccessPolicy.IsBranchProtected("Main") || AccessPolicy.IsBranchProtected(""));
+        Assert.Contains("ProtectedBranches", Assert.Throws<BusinessException>(() => AccessPolicy.EnsureForcePushAllowed("release/2.0")).Message);
+        Assert.Contains("ProtectedBranches", Assert.Throws<BusinessException>(() => AccessPolicy.EnsureBranchChangeAllowed("main")).Message);
+        AccessPolicy.EnsureForcePushAllowed("feature/x");
+        AccessPolicy.EnsureBranchChangeAllowed("feature/x");
+    }
+}

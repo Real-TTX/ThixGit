@@ -1,0 +1,159 @@
+# CLAUDE.md
+
+Guidance for working in this repository. Keep it in sync with the code: update it whenever architecture, interfaces or conventions change.
+
+## What ThixGit is
+
+A **graphical Git client** for Windows and macOS in the style of GitKraken (an alternative to GitKraken Desktop and SourceTree, focus
+GitKraken): several repositories as tabs, the coloured **commit graph** in the middle (lanes, branch and tag labels, WIP row on top), the
+**sidebar** at the left (local, remote, pull requests, tags, stashes, submodules, worktrees), commit details / the **staging area** at the
+right (files, hunks and lines, message, amend), the **toolbar** on top (undo, redo, pull, push, branch, stash, pop); diff view, conflict
+editor, interactive rebase, blame, file history, clone/init, **profiles** (Git identities) and **accounts** at hosters (GitHub, GitLab,
+Gitea, MatGit) with pull requests. The git engine is the **git CLI** (machine-readable output only). The full concept: `docs/CONCEPT.md`
+(German) – it fixes the names, identifiers, layers and UI rules.
+
+**ThixGit is Thix** (desktop-first, no server of its own). **MatCloud** (sibling repository `../MatCloud`, app id `git`, the **general
+sync**) keeps the repository list (with a folder per computer), the profiles and the accounts the same on every computer of the account –
+never the content of a repository, never a token. UI language German; code, comments and identifiers English.
+
+**Status: scaffolding.** Setup, updates (OTA + full auto update), autostart, tray, MatCloud sync of the generic data layer, settings, About,
+self test, snapshots and CI are done. The pages Repositories, Profile, Konten and the settings tabs Git / Darstellung are placeholders
+("Kommt gleich"); no git code yet. The scaffolding comes from ThixGlide (14.12.2026).
+
+Tray standard (decided 13.12.2026): "Anwendung ins Tray minimieren" on and the autostart on; a settings.json without the value keeps the
+default (no migration).
+
+Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop** (the desktop toolkit of MatDesign: Fluent in the colours of the tokens,
+title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app follows MatDesign's rules DESK, TRAY and SETUP.
+
+## Identifiers
+
+| What | Value |
+| --- | --- |
+| Repository | `Real-TTX/ThixGit` (public) |
+| Exe / setup | `ThixGit.exe` / `ThixGitSetup.exe` (the program is its own setup) |
+| macOS | `ThixGit.app`, bundle `info.schmoldt.thixgit`, `ThixGit-macOS-arm64.dmg` / `-x64.dmg` (+ `.zip` for updates) |
+| Update manifest | `thixgit-update.json`; rolling releases `release-channel` (main) / `nightly-channel` (dev), versioned `v<version>` |
+| Data folder | `%LOCALAPPDATA%\ThixGit` / `~/Library/Application Support/ThixGit`: `thixgit.db`, `settings.json`, `logs/`, `updates/`; `THIXGIT_DATA_DIR` |
+| Policies | `HKLM\SOFTWARE\Policies\ThixGit` / macOS profile `info.schmoldt.thixgit` |
+| MatCloud | app id `git` – `AppInfo.CloudAppId` (the one place; contract 1.34.0 brings `CloudApps.Git`) |
+| MatLauncher | id `thixgit`, short name `git` |
+| Accent | `App.Accent` = `#0F766E` (placeholder until the logo is final; the one colour ThixGit names) |
+
+## The data layer
+
+- **Records** (`Models/ThixGitEntity.cs`): `ThixGitEntity` (Id, CreateDate, UpdateDate, `[JsonIgnore] SyncState`) and
+  `RepositoryRecord` (Name, Description, Group, Color, IsFavorite, RemoteUrl, DefaultBranch, ProfileId, **Paths**: computer id → folder,
+  LastOpened; `PathOn(computerId)`), `GitProfile` (DisplayName, UserName, Email, SigningKey, `SigningFormat` None/OpenPgp/Ssh, IsDefault),
+  `HostingAccount` (Name, `HostingKind` GitHub/GitLab/Gitea/MatGit, BaseUrl, UserName; `SecretKey` = `account:<id>` – **the token is never a
+  field**, it lives in `SecretService`).
+- **Store** (`Infrastructure/ThixGitStore`, internal, SQLite `thixgit.db`): one table per `EntityKind` (Repository, Profile, Account), the row
+  keeps the record JSON (camelCase, enums as text); `Load<T>`, `Find<T>`, `Save`, `Delete` (tombstone), `Pending`, `SetSynced`, … Only the
+  business layer uses it. `EntityKinds`: table, collection (`repositories`, `profiles`, `accounts`), type, sync order (profiles, accounts,
+  repositories).
+- **Sync** (`Business/SyncService`, `ThixGitSyncItems`): MatCloud's general sync, app `git`; sign-in in the browser (code) or with a password,
+  the hand-over of MatLauncher (`ConnectFromLauncherAsync`; returns null until the contract copy knows `git`), one loop pull → push → long
+  poll; the last writer wins by UpdatedAt, deletes as tombstones. `DataEvents.Changed` tells the pages.
+- **Settings** (`SettingsService`, `AppSettings`): ComputerId (the key of `Paths`), theme, updates, MinimizeToTray, window, protected
+  secrets, cloud. `SecretService` (internal): `Save/Read/Has/Forget(key)` – DPAPI in settings.json on Windows, Keychain on macOS.
+- **Policies** (`AccessPolicy`): `LockConfiguration`, `DisableCloud`, `DisableUpdates`, `DisableNetwork`, `DisableForcePush` (switches) and
+  `ProtectedBranches` (Windows REG_MULTI_SZ or a `;`-separated REG_SZ, macOS profile array or string; a trailing `*` matches the rest).
+  `Ensure…Allowed` throw `BusinessException`; checked **in the business layer**, the UI hides in addition.
+
+## Build / run / test
+
+- `dotnet build ThixGit.slnx` – expected: 0 warnings, 0 errors. On Windows the projects target `net10.0-windows10.0.19041.0`, elsewhere
+  `net10.0` (`DesktopTargetFramework` in `Directory.Build.props`).
+- `dotnet test tests/ThixGit.Tests` – never the real settings, Keychain, registry, browser or network: `TestData` gives every test its own data
+  folder, a token store in memory and no policies. `CoreTests` (store round trip with the folders per computer, kinds, the token in the
+  secrets not in the record, settings, policies and protected branches), `SyncTests` (two computers against `FakeCloud`: repositories,
+  profiles and accounts shared, the folder per computer, the token stays; JSON items, the newer change wins, tombstones; browser sign-in,
+  MatLauncher hand-over, DisableCloud), `UiTests` (tray option, placeholder pages, settings tabs, every page light/dark with the keys,
+  snapshot, word mark, version, tray menu, colours only from the theme, the copies), `PlatformTests` (setup, autostart, updates),
+  `UpdateChannelTests`. `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots.
+- **Snapshots:** `dotnet run --project src/ThixGit -- --snapshot docs/images` draws every window headless (light, dark, 1x):
+  `setup-*`, `main-{repositories,profiles,accounts,settings,git,appearance,cloud,cloud-code,updates,advanced,about,folded}`, `dialog-confirm`,
+  `toast`, `tray-icon-{windows,macos}`. A new page: add it to `Snapshot.cs` – and look at the pictures.
+- `ThixGit.exe --self-test <report>` checks the published (trimmed) program: JSON (settings, update manifest, contract), the SQLite store with
+  its sync items, install options, token store, COM shortcut, every window. CI runs it.
+- **The MatCloud contract** (`src/ThixGit.Core/MatCloud/`) is a COPY (currently 1.32.0): never edit it here. Copy it again with
+  `node ../MatCloud/tools/contract-copy.js src/ThixGit.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it. After the copy
+  of 1.34.0: `AppInfo.CloudAppId` → `CloudApps.Git`, drop the guard in `SyncService.ConnectFromLauncherAsync` and the branch in
+  `SyncTests.The_sign_in_MatLauncher_left_connects_once_and_is_removed`.
+- **MatDesktop** (`src/ThixGit/MatDesktop/`) is a COPY from MatDesign (0.5.1): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
+  The macOS menu of the program is MatDesktop's (`DisableDefaultApplicationMenuItems = true` in `Program.BuildAvaloniaApp`, `MatAppMenu.Install`
+  in `App.Initialize`): "Über ThixGit" opens About, "Einstellungen …" (⌘,) the settings, "ThixGit beenden" (⌘Q) the tray's "Beenden".
+- **Icons:** built with Matthix.Apps' icon system (`tools/icon-system/render.mjs` there, `docs/ICONS.md`); see `branding/README.md`. The files in
+  `src/ThixGit/Assets` are placeholders until then; `scripts/package-macos.sh` needs `branding/png/thixgit-mac-*.png`. Never write a generator here.
+- `THIXGIT_DATA_DIR=<folder>` runs an own instance with its own data.
+- `scripts/package-macos.sh` builds `ThixGit.app` (Dock icon, local-network usage description, ad-hoc signature), the update zip and the dmg.
+  Whether the app shows in the Dock is not in Info.plist: "Anwendung ins Tray minimieren" decides at run time (`TrayBehavior`).
+- macOS cannot be run here: `docs/MACOS-CHECKS.md` lists what the owner checks on a Mac.
+- Never launch Edge or Chrome on the owner's PC (Playwright: its own headless shell); never load Docker Desktop.
+
+## Map
+
+```
+src/ThixGit.Core         (no UI) models, business layer (static classes), infrastructure
+  MatCloud/              COPY of MatCloud's contract 1.32.0 (the general sync SyncContract, MatCloudClient, sign-in DTOs, CloudHandoff)
+  Models/                ThixGitEntity (+ RepositoryRecord, GitProfile, SigningFormat, HostingAccount, HostingKind, SyncState), AppSettings
+                         (+ CloudSettings), DataPalette (the data colours: lanes of the graph), InstallerConfig, BusinessException
+  Business/              SyncService (+ ThixGitSyncItems), SettingsService, SecretService, AccessPolicy, DataEvents, AutostartService,
+                         InstallService, InstallerOptions, UpdateService, MacAppBundle
+                         (next: GitService, RepositoryService, ProfileService, AccountService, HostingService, UndoService … – concept §5)
+  Infrastructure/        ThixGitStore (SQLite thixgit.db) + EntityKinds, SettingsStore, TokenStore (DPAPI / Keychain), CloudClient, HttpClients,
+                         ProcessRunner, AppPaths, AppInfo (+ CloudAppId), AppClock, Log, ProblemReports
+  Platform/              FileSystemActions, WindowActivation, Windows/ShellLink
+src/ThixGit              (Avalonia app)
+  App / Program          start-up, setup mode, single instance, tray, sync, updates, MatLauncher hand-over
+  TrayBehavior           "Anwendung ins Tray minimieren" (AppSettings.MinimizeToTray, installer.json `minimizeToTray` – on by default –,
+                         `--minimize-to-tray=yes|no`, Einstellungen › Allgemein): on – the tray icon, the X hides the window, a start in the
+                         background stays hidden, macOS: in the Dock only while the window is open –; off – no tray icon, closing ends ThixGit
+                         (MainWindow.ExitRequested → App.ExitApplication), every start shows the window. The same option in every Thix app.
+  MainWindow             MatTitleBar (logo, word mark Thix + Git), MatNav: Repositories, Profile, Konten; foot: cloud state, version = About;
+                         IThixGitPage.Refresh (F5); Ctrl/Cmd+1…3, +, settings, +B fold; closing goes through CloseToTrayOrExit
+  Pages/                 PlaceholderPage (Repositories, Profile, Konten for now), SettingsPage (Allgemein | Git | Darstellung | Cloud | Updates |
+                         Erweitert), AboutPage
+  Controls/              ListToolbar, DataTable (+ Pager), PageLayout + FormFields, ActionBar, IconLabel, InfoBar, FormErrors, StatTile,
+                         TilePanel, ChartPaint, DataColors
+  Dialogs/               ConfirmDialog, ProblemReportDialog
+  Tray/ Setup/           TrayIcon (state, Open, Settings, log folder, update, Beenden), ThixGitSetup (the setup assistant on Windows)
+  UiWatchdog, UpdateCoordinator, SelfTest, Snapshot, Texts (German words of model values), Ui
+tests/ThixGit.Tests      CoreTests, SyncTests, UiTests, PlatformTests, UpdateChannelTests; TestData, FakeCloud = MatCloud's general sync in memory
+```
+
+## Conventions
+
+- **Microsoft C# coding conventions**, file-scoped namespaces, `_camelCase` fields, human-readable names, early returns, little nesting.
+- **Business layer = static classes.** UI never touches ThixGitStore, git, files or the registry; validation **and permission checks**
+  (AccessPolicy) live in the business layer. Errors are `BusinessException(message, field)`; forms show them at the `MatFormField` whose
+  `FormErrors.Field` is that field (`PageLayout.ShowError` also switches to its tab).
+- **Never log or sync a token, a password or a private key.** Tokens live in SecretService (DPAPI / Keychain).
+- **Relational rules** (SQLite): PascalCase tables/columns, key `Id` (64 bit), `CreateDate`, `CreateUserId`, `UpdateDate`, `UpdateUserId`,
+  `UpdateState` (0 deleted, 1 created, 2 updated); `SyncId` is the GUID in the cloud; tombstones until the cloud has them.
+- **UI rules of the owner** (concept §6):
+  - CRUD entities (repositories, profiles, accounts): a **list page** and **one create/update page with delete**.
+  - Above every list/table a **toolbar** with search, filter, sort (`ListToolbar`); pagination below the table (`DataTable` + Pager).
+  - Actions **below** the list / form, **left-aligned**, in **one row**, positive to negative, delete with a gap (`PageLayout.Delete()`):
+    Speichern, Zurück, ‹gap› Löschen.
+  - Icons where they make sense (Lucide from MatDesktop). **Tabs** for the areas of one entity. Hide fields that do not apply (account kind
+    GitHub: no address; signing format none: no key field).
+  - Space between tiles / edges. **About from the version bottom left.** **No command palette.**
+  - **Colours only from MatDesktop's theme** (`Mat.*` resources, `Themed(...)`); ThixGit gives only its accent (`App.Accent`). The lanes of the
+    graph take the data palette (`DataPalette` / `DataColors`), checked light and dark. `UiTests.No_window_writes_a_colour_of_its_own` holds it.
+  - Several instances of the same control on one page must work (two repository views, two diff views side by side).
+  - "Apple-like": calm, airy, rounded cards, clear type (MatDesktop look `airy`).
+- **Platforms:** one code base; differences behind `OperatingSystem.IsWindows()/IsMacOS()`. macOS cannot be checked from Windows: CI builds
+  and tests it, the owner tries it on a Mac (docs/MACOS-CHECKS.md).
+- Edit text files with the editor tools (UTF-8): Windows PowerShell 5.1 `Get-Content`/`Set-Content` double-encode umlauts.
+
+## Versioning, branches, CI
+
+- `Directory.Build.props` holds major/minor (0.1). CI sets `Channel`, `BuildNumber` (GitHub run number), `BuildDate`: release
+  `0.1.42-20261215` (main), nightly `nightly-43-20261215` (dev), local `local-20261215` (everything else).
+- Branches: `main` = release, `dev` = nightly. **Commits are authored by Matthias Schmoldt only – no co-author trailers, no other
+  names, no "generated with" lines.**
+- `.github/workflows/desktop.yml`: Windows (test, publish win-x64 single file = `ThixGitSetup.exe`, self test), macOS (test, publish
+  osx-arm64 + osx-x64, `package-macos.sh` → dmg/zip), publish (manifest `thixgit-update.json` with `installer`, rolling releases
+  `release-channel` / `nightly-channel`, versioned release `v<version>` on main). GitHub Actions must be enabled for the repository
+  (Settings › Actions › General) before the first push builds anything; `gh workflow run desktop.yml --ref dev` works before that.

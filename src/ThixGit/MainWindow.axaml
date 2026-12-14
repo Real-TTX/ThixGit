@@ -1,0 +1,26 @@
+<mat:MatWindow xmlns="https://github.com/avaloniaui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:mat="using:MatDesktop"
+               x:Class="ThixGit.MainWindow"
+               Title="ThixGit" Width="1280" Height="840" MinWidth="860" MinHeight="560"
+               WindowStartupLocation="CenterScreen">
+  <!--
+    The one window of ThixGit in MatDesktop's chrome: the title bar (DESK-03: logo and word mark, the caption buttons on Windows, the traffic
+    lights on macOS), the menu (DESK-04: Repositories, Profile, Konten, Settings below a line, at its foot the cloud state, the version = About
+    and the fold to a rail) and the page.
+  -->
+  <Grid RowDefinitions="Auto,*">
+    <mat:MatTitleBar x:Name="TitleBar" AppName="ThixGit">
+      <mat:MatTitleBar.WordMark>
+        <TextBlock VerticalAlignment="Center" FontSize="{DynamicResource Mat.FontSizeXl}" FontWeight="SemiBold">
+          <Run Text="Thix" /><Run Text="Git" Foreground="{DynamicResource Mat.AccentText}" />
+        </TextBlock>
+      </mat:MatTitleBar.WordMark>
+    </mat:MatTitleBar>
+
+    <Grid Grid.Row="1" x:Name="BodyGrid" ColumnDefinitions="Auto,*">
+      <mat:MatNav x:Name="Sidebar" AppName="ThixGit" />
+      <ContentControl Grid.Column="1" x:Name="PageHost" />
+    </Grid>
+  </Grid>
+</mat:MatWindow>

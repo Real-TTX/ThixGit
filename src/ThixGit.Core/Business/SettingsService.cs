@@ -1,0 +1,90 @@
+using ThixGit.Core.Infrastructure;
+using ThixGit.Core.Models;
+
+namespace ThixGit.Core.Business;
+
+/// <summary>
+/// Reading and changing the settings of this computer. Every change is checked here (values, policy) before it is
+/// saved; the UI only offers. <see cref="Changed"/> tells the app (theme, tray, updates) what is new.
+/// </summary>
+public static class SettingsService
+{
+    private static readonly object IdGate = new();
+
+    /// <summary>Raised after every saved change (any thread).</summary>
+    public static event EventHandler<AppSettings>? Changed;
+
+    public static AppSettings Get() => SettingsStore.Read();
+
+    /// <summary>The id of this installation (the key of its folders in <see cref="RepositoryRecord.Paths"/>), made at the first need.</summary>
+    public static Guid ComputerId
+    {
+        get
+        {
+            var id = SettingsStore.Read().ComputerId;
+            if (id != Guid.Empty)
+            {
+                return id;
+            }
+
+            lock (IdGate)
+            {
+                return Save(settings => settings.ComputerId == Guid.Empty ? settings with { ComputerId = Guid.NewGuid() } : settings).ComputerId;
+            }
+        }
+    }
+
+    /// <summary>The name of this computer (offered as the device name for the cloud).</summary>
+    public static string ComputerName => AppInfo.MachineName;
+
+    /// <summary>Changes general settings (not the cloud connection: <see cref="SyncService"/>; not the secrets: <see cref="SecretService"/>).</summary>
+    public static AppSettings Update(Func<AppSettings, AppSettings> change)
+    {
+        AccessPolicy.EnsureConfigurationEditable();
+        var current = SettingsStore.Read();
+        var next = change(current) with
+        {
+            ComputerId = current.ComputerId,
+            Cloud = current.Cloud,
+            ProtectedSecrets = current.ProtectedSecrets,
+        };
+        Validate(next);
+        return Save(_ => next);
+    }
+
+    /// <summary>Things the app remembers by itself (window, menu): no configuration lock.</summary>
+    public static AppSettings Remember(Func<AppSettings, AppSettings> change)
+    {
+        var current = SettingsStore.Read();
+        var next = change(current);
+        return Save(_ => current with
+        {
+            WindowWidth = Math.Clamp(next.WindowWidth, 720, 4000),
+            WindowHeight = Math.Clamp(next.WindowHeight, 480, 3000),
+            IsSidebarCollapsed = next.IsSidebarCollapsed,
+        });
+    }
+
+    /// <summary>The cloud part (only <see cref="SyncService"/>).</summary>
+    internal static AppSettings UpdateCloud(Func<CloudSettings, CloudSettings> change) =>
+        Save(settings => settings with { Cloud = change(settings.Cloud) });
+
+    /// <summary>The protected secrets (only <see cref="SecretService"/>).</summary>
+    internal static AppSettings UpdateSecrets(Func<IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, string>> change) =>
+        Save(settings => settings with { ProtectedSecrets = change(settings.ProtectedSecrets) });
+
+    private static AppSettings Save(Func<AppSettings, AppSettings> change)
+    {
+        var saved = SettingsStore.Update(change);
+        Changed?.Invoke(null, saved);
+        return saved;
+    }
+
+    private static void Validate(AppSettings settings)
+    {
+        if (!Enum.IsDefined(settings.Theme))
+        {
+            throw new BusinessException("Diese Auswahl gibt es nicht.");
+        }
+    }
+}

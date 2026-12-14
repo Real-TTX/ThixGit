@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ThixGit.Core/ThixGit.Core.csproj" />
+    <Project Path="src/ThixGit/ThixGit.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ThixGit.Tests/ThixGit.Tests.csproj" />
+  </Folder>
+</Solution>
