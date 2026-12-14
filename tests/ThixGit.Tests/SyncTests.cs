@@ -129,13 +129,6 @@ public sealed class SyncTests : IDisposable
     public async Task The_sign_in_MatLauncher_left_connects_once_and_is_removed()
     {
         _anna.Use();
-        if (!CloudApps.IsKnown(AppInfo.CloudAppId))
-        {
-            // the contract copy 1.32.0 does not know the app id "git" yet: no hand-over can be read, nothing throws
-            Assert.Null(await SyncService.ConnectFromLauncherAsync());
-            return;
-        }
-
         var pollToken = _cloud.LeaveHandoff("ANNA-PC");
         CloudHandoff.Write(AppInfo.CloudAppId, new DeviceHandoff(Server, pollToken, FakeCloud.UserName, DateTimeOffset.UtcNow.AddMinutes(5)));
         Assert.NotNull(CloudHandoff.Find(AppInfo.CloudAppId));

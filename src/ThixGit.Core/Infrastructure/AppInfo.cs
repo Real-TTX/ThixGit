@@ -21,9 +21,8 @@ public static class AppInfo
 
     /// <summary>
     /// The app id of ThixGit in MatCloud (sign-in, the general sync, the hand-over of MatLauncher) – the one place it is named.
-    /// TODO: switch to CloudApps.Git after copying contract 1.34.0.
     /// </summary>
-    public const string CloudAppId = "git";
+    public const string CloudAppId = MatCloud.Contract.CloudApps.Git;
 
     /// <summary>e.g. 0.1.42-20261114, nightly-43-20261114 or local-20261114.</summary>
     public static string Version => _pinned?.Version ?? BuiltVersion;

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- ThixGit: ein Commit-Graph wie in der App: der Hauptzweig mit drei Commits, unten zweigt ein Feature-Zweig mit zwei Commits ab und kehrt oben im Merge-Commit (Ring) zurück. Icon system (Matthix.Apps proposals/icon-system): main colour #10B094. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#4BBC99"/>
+      <stop offset="1" stop-color="#107A66"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E1F5EF"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#02372D" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <g opacity="0.72">
+  <path d="M90 190L168 152V104L90 66" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="168" cy="152" r="18" fill="#FFFFFF"/>
+  <circle cx="168" cy="104" r="18" fill="#FFFFFF"/>
+  </g>
+  <circle cx="168" cy="152" r="7" fill="#015B4B" fill-opacity="0.72"/>
+  <circle cx="168" cy="104" r="7" fill="#015B4B" fill-opacity="0.72"/>
+  <g filter="url(#lift)">
+  <rect x="78" y="46" width="24" height="164" rx="12" fill="url(#paper)"/>
+  <circle cx="90" cy="66" r="22" fill="url(#paper)"/>
+  <circle cx="90" cy="128" r="18" fill="url(#paper)"/>
+  <circle cx="90" cy="190" r="20" fill="url(#paper)"/>
+  </g>
+  <circle cx="90" cy="66" r="10" fill="none" stroke="#015B4B" stroke-width="9"/>
+  <circle cx="90" cy="128" r="7" fill="#015B4B" fill-opacity="0.4"/>
+  <circle cx="90" cy="190" r="8" fill="#015B4B"/>
+</svg>

@@ -1,4 +1,4 @@
-// MatCloud.Contract 1.32.0 – a copy from MatCloud, do not edit here
+// MatCloud.Contract 1.34.0 – a copy from MatCloud, do not edit here
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -151,6 +151,9 @@ public static class CloudApps
     /// <summary>MatDo (tasks for Windows and macOS, the desktop sister of MatDo): its projects, labels, tasks, settings and libraries in the general sync; never a password or a token. Collections of the app: <c>projects</c>, <c>labels</c>, <c>tasks</c>, <c>settings</c> and <c>libraries</c>; the cloud never looks into their data.</summary>
     public const string Do = "do";
 
+    /// <summary>ThixGit (Git client, an alternative to GitKraken): its repositories (name, remote, group, the folder per computer), profiles (Git identities) and hosting accounts – never a token – in the general sync.</summary>
+    public const string Git = "git";
+
     /// <summary>MatBill as a web app (an instance on a server, connected through MatPlatform's MatCloudConnection, MatDesign docs/CLOUD.md section 4): mail to customers and backups of its database; nothing in the general sync. Its own id, so its backups never mix with those of the desktop app (<see cref="Bill"/>).</summary>
     public const string MatBillServer = "matbill";
 
@@ -191,6 +194,7 @@ public static class CloudApps
         new(Bill, "MatBill", "Rechnungen, Angebote und Ausgaben: Bibliotheken und die Dateien der Cloud-Bibliotheken auf allen Geräten"),
         new(Desk, "MatDesk", "Fernwartung: Server-Konten (ohne Token), gespeicherte Verbindungen und Gruppen auf allen Geräten"),
         new(Do, "MatDo", "Aufgaben: Listen, Projekte, Labels und Aufgaben auf allen Geräten"),
+        new(Git, "ThixGit", "Git-Client: Repositories, Profile und Konten (ohne Token) auf allen Geräten"),
         new(MatBillServer, "MatBill (Server)", "Die MatBill-Instanz deines Unternehmens: Rechnungen per Mail und Sicherungen"),
         new(MatPaperServer, "MatPaper (Server)", "Die MatPaper-Instanz deines Unternehmens: Dokumente per Mail und Sicherungen"),
         new(Office, "MatOffice", "Texte, Tabellen, Präsentationen und Datenbanken aus der Ablage im Browser öffnen"),

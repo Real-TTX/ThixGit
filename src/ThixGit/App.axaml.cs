@@ -25,10 +25,10 @@ public partial class App : Application
     public const string TrayArgument = "--tray";
 
     /// <summary>
-    /// ThixGit's accent (IDENT-01): MatDesktop derives every accent token of light and dark from it. A placeholder until the logo is
-    /// final – the one place ThixGit names a colour of its own.
+    /// ThixGit's accent (IDENT-01, the sea green of its icon): MatDesktop derives every accent token of light and dark from it –
+    /// the one place ThixGit names a colour of its own.
     /// </summary>
-    public const string Accent = "#0F766E";
+    public const string Accent = "#10B094";
 
     private IClassicDesktopStyleApplicationLifetime? _desktop;
     private MatSingleInstance? _instance;

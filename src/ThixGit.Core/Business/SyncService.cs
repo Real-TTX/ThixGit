@@ -140,12 +140,6 @@ public static class SyncService
     /// </summary>
     public static async Task<string?> ConnectFromLauncherAsync(CancellationToken cancellationToken = default)
     {
-        // TODO: drop after copying contract 1.34.0 – before, CloudHandoff refuses the app id it does not know (no hand-over can exist)
-        if (!CloudApps.IsKnown(AppInfo.CloudAppId))
-        {
-            return null;
-        }
-
         if (IsConnected || AccessPolicy.IsCloudDisabled)
         {
             CloudHandoff.Remove(AppInfo.CloudAppId);

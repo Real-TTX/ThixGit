@@ -38,7 +38,7 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
 | Policies | `HKLM\SOFTWARE\Policies\ThixGit` / macOS profile `info.schmoldt.thixgit` |
 | MatCloud | app id `git` – `AppInfo.CloudAppId` (the one place; contract 1.34.0 brings `CloudApps.Git`) |
 | MatLauncher | id `thixgit`, short name `git` |
-| Accent | `App.Accent` = `#0F766E` (placeholder until the logo is final; the one colour ThixGit names) |
+| Accent | `App.Accent` = `#10B094` (the sea green of the icon; the one colour ThixGit names) |
 
 ## The data layer
 
@@ -76,7 +76,7 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   `toast`, `tray-icon-{windows,macos}`. A new page: add it to `Snapshot.cs` – and look at the pictures.
 - `ThixGit.exe --self-test <report>` checks the published (trimmed) program: JSON (settings, update manifest, contract), the SQLite store with
   its sync items, install options, token store, COM shortcut, every window. CI runs it.
-- **The MatCloud contract** (`src/ThixGit.Core/MatCloud/`) is a COPY (currently 1.32.0): never edit it here. Copy it again with
+- **The MatCloud contract** (`src/ThixGit.Core/MatCloud/`) is a COPY (currently 1.34.0, which registered the app id `git`): never edit it here. Copy it again with
   `node ../MatCloud/tools/contract-copy.js src/ThixGit.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it. After the copy
   of 1.34.0: `AppInfo.CloudAppId` → `CloudApps.Git`, drop the guard in `SyncService.ConnectFromLauncherAsync` and the branch in
   `SyncTests.The_sign_in_MatLauncher_left_connects_once_and_is_removed`.
@@ -95,7 +95,7 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
 
 ```
 src/ThixGit.Core         (no UI) models, business layer (static classes), infrastructure
-  MatCloud/              COPY of MatCloud's contract 1.32.0 (the general sync SyncContract, MatCloudClient, sign-in DTOs, CloudHandoff)
+  MatCloud/              COPY of MatCloud's contract 1.34.0 (CloudApps.Git, the general sync SyncContract, MatCloudClient, sign-in DTOs, CloudHandoff)
   Models/                ThixGitEntity (+ RepositoryRecord, GitProfile, SigningFormat, HostingAccount, HostingKind, SyncState), AppSettings
                          (+ CloudSettings), DataPalette (the data colours: lanes of the graph), InstallerConfig, BusinessException
   Business/              SyncService (+ ThixGitSyncItems), SettingsService, SecretService, AccessPolicy, DataEvents, AutostartService,

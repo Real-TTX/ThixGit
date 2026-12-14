@@ -68,7 +68,7 @@ internal static class SelfTest
             var back = JsonSerializer.Deserialize<SyncChangeSet>(json, CloudContract.Json);
             Ensure(back is { Latest: 3 } && back.Items[0].Key == item.Key, "change set not read back");
             Ensure(CloudApps.All.Count > 0, "no apps in the contract");
-            return Task.FromResult(CloudApps.IsKnown(AppInfo.CloudAppId) ? $"app id {AppInfo.CloudAppId}" : $"app id {AppInfo.CloudAppId} not in this contract copy yet");
+            return Task.FromResult(CloudApps.IsKnown(AppInfo.CloudAppId) ? $"app id {AppInfo.CloudAppId}" : throw new InvalidOperationException($"app id {AppInfo.CloudAppId} unknown to the contract copy"));
         });
 
         await Check("store (SQLite: repositories, profiles, accounts) and sync items", () =>
