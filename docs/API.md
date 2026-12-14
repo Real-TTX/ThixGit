@@ -1,0 +1,425 @@
+# ThixGit – shared API (wave A)
+
+Every agent of wave A codes against these signatures. Names may get extra members, but the ones below must exist with these
+shapes (the UI agents of wave B rely on them). Namespace roots: `ThixGit.Core.Git`, `ThixGit.Core.Graph`, `ThixGit.Core.Business`,
+`ThixGit.Core.Infrastructure`, `ThixGit.Core.Models`. All async methods take a trailing `CancellationToken cancellationToken = default`
+(left out below for brevity). Records are immutable (`sealed record` with `init`).
+
+## 1. Engine types (`src/ThixGit.Core/Git/GitTypes.cs` – owned by the ENGINE agent; graph/data agents only read)
+
+```csharp
+namespace ThixGit.Core.Git;
+
+public sealed record GitSignature(string Name, string Email, DateTimeOffset When);
+
+public sealed record CommitInfo
+{
+    public required string Sha { get; init; }
+    public string ShortSha => Sha.Length > 7 ? Sha[..7] : Sha;
+    public IReadOnlyList<string> Parents { get; init; } = [];
+    public required GitSignature Author { get; init; }
+    public required GitSignature Committer { get; init; }
+    public string Subject { get; init; } = "";
+    public string Body { get; init; } = "";
+    public bool IsMerge => Parents.Count > 1;
+}
+
+public enum RefKind { LocalBranch, RemoteBranch, Tag, Stash, Head }
+
+public sealed record GitRef
+{
+    public required string FullName { get; init; }        // refs/heads/main, refs/remotes/origin/main, refs/tags/v1
+    public required string Name { get; init; }            // main, origin/main, v1
+    public required RefKind Kind { get; init; }
+    public required string TargetSha { get; init; }       // the commit (tags peeled)
+    public string? Remote { get; init; }                  // origin (remote branches)
+    public string? Upstream { get; init; }                // origin/main (local branches)
+    public int Ahead { get; init; }
+    public int Behind { get; init; }
+    public bool IsUpstreamGone { get; init; }
+    public bool IsCurrent { get; init; }                  // HEAD points here
+    public string? TagMessage { get; init; }              // annotated tags
+}
+
+public sealed record StashInfo(int Index, string Sha, string Message, DateTimeOffset When, string BaseSha);
+public sealed record RemoteInfo(string Name, string FetchUrl, string PushUrl);
+public enum SubmoduleState { Current, Modified, NotInitialized, Conflict }
+public sealed record SubmoduleInfo(string Path, string Url, string Sha, SubmoduleState State);
+public sealed record WorktreeInfo(string Path, string? Branch, string HeadSha, bool IsMain, bool IsLocked, bool IsCurrent);
+
+public enum FileChangeKind { Added, Modified, Deleted, Renamed, Copied, TypeChanged, Untracked, Conflicted }
+public sealed record FileChange
+{
+    public required string Path { get; init; }           // repo-relative, forward slashes
+    public string? OldPath { get; init; }                // renames/copies
+    public required FileChangeKind Kind { get; init; }
+    public int Additions { get; init; }                  // -1 = binary/unknown
+    public int Deletions { get; init; }
+    public ConflictKind Conflict { get; init; }          // only when Kind == Conflicted
+}
+public enum ConflictKind { None, BothModified, BothAdded, DeletedByUs, DeletedByThem, AddedByUs, AddedByThem, BothDeleted }
+
+public enum RepositoryOperation { None, Merge, Rebase, RebaseInteractive, CherryPick, Revert, Bisect, ApplyMailbox }
+
+public sealed record WorkingTreeStatus
+{
+    public string? Branch { get; init; }                 // null = detached
+    public string? HeadSha { get; init; }                // null = no commit yet
+    public string? Upstream { get; init; }
+    public int Ahead { get; init; }
+    public int Behind { get; init; }
+    public IReadOnlyList<FileChange> Staged { get; init; } = [];
+    public IReadOnlyList<FileChange> Unstaged { get; init; } = [];   // incl. untracked
+    public IReadOnlyList<FileChange> Conflicted { get; init; } = [];
+    public RepositoryOperation Operation { get; init; }
+    public string? OperationDetail { get; init; }       // "3/7" while rebasing, the merged branch …
+    public bool IsClean => Staged.Count == 0 && Unstaged.Count == 0 && Conflicted.Count == 0;
+}
+
+public sealed record RepositoryInfo(string Root, string GitDir, bool IsBare, string? HeadBranch, bool IsEmpty);
+
+public enum DiffLineKind { Context, Added, Removed, NoNewlineAtEnd }
+public sealed record DiffLine(DiffLineKind Kind, string Text, int? OldNumber, int? NewNumber);
+public sealed record DiffHunk(int OldStart, int OldCount, int NewStart, int NewCount, string Header, IReadOnlyList<DiffLine> Lines);
+public sealed record FileDiff
+{
+    public required string Path { get; init; }
+    public string? OldPath { get; init; }
+    public required FileChangeKind Kind { get; init; }
+    public bool IsBinary { get; init; }
+    public bool IsTooLarge { get; init; }               // > 5 MB or > 20 000 lines: not parsed
+    public string? OldMode { get; init; }
+    public string? NewMode { get; init; }
+    public IReadOnlyList<DiffHunk> Hunks { get; init; } = [];
+    public string RawPatchHeader { get; init; } = "";   // "diff --git …" up to the first @@ (for building partial patches)
+}
+
+public enum DiffSource { WorkingTree /* index → worktree */, Index /* HEAD → index */, Commit /* first parent → commit */, Range /* from → to */ }
+public sealed record DiffRequest(DiffSource Source, string Path, string? OldPath = null, string? Sha = null, string? FromSha = null,
+    int ContextLines = 3, bool IgnoreWhitespace = false);
+
+/// <summary>A selection inside a FileDiff for partial staging: whole hunks or single lines (indexes into Hunks[h].Lines).</summary>
+public sealed record PatchSelection(IReadOnlyList<int> Hunks, IReadOnlyList<(int Hunk, int Line)> Lines);
+
+public sealed record BlameLine(int Number, string Sha, string Author, DateTimeOffset When, string Summary, string Text);
+
+public sealed record LogQuery
+{
+    public int Skip { get; init; }
+    public int Count { get; init; } = 2000;
+    public bool AllRefs { get; init; } = true;          // --branches --remotes --tags + stashes' commits not included
+    public string? Ref { get; init; }                   // instead of all refs
+    public string? Path { get; init; }                  // file history (--follow when a single file)
+    public string? Search { get; init; }                // message (--grep -i), author (--author) or a sha prefix
+}
+
+public sealed record CommitDetails(CommitInfo Commit, IReadOnlyList<FileChange> Files);
+
+public enum ResetMode { Soft, Mixed, Hard, Keep }
+public enum PullMode { Merge, Rebase, FastForwardOnly }
+public enum FastForwardMode { Auto, Only, Never }
+public enum ConflictSide { Ours, Theirs }
+
+public sealed record CommitRequest(string Message, bool Amend = false, bool AllowEmpty = false, bool SignOff = false);
+public sealed record PushRequest(string Remote, string Branch, string? RemoteBranch = null, bool SetUpstream = false,
+    bool ForceWithLease = false, bool Tags = false);
+public sealed record MergeRequest(string Source, FastForwardMode FastForward = FastForwardMode.Auto, bool Squash = false, string? Message = null);
+
+public enum RebaseAction { Pick, Reword, Edit, Squash, Fixup, Drop }
+public sealed record RebaseStep(RebaseAction Action, string Sha, string Subject, string? NewMessage = null);
+
+public sealed record GitOperationResult(bool Success, bool HasConflicts, string Output, string? NewHeadSha = null);
+
+public sealed record GitProgress(string Phase, int? Percent, string Line);   // Phase: "Receiving objects", "Resolving deltas", …
+
+/// <summary>git itself failed (exit code ≠ 0, not a conflict). Message is German for the person; Details is git's stderr.</summary>
+public sealed class GitException(string message, string details, int exitCode) : Exception(message)
+{
+    public string Details { get; } = details;
+    public int ExitCode { get; } = exitCode;
+    public bool IsAuthenticationFailure { get; init; }
+    public bool IsNetworkFailure { get; init; }
+    public bool IsRejected { get; init; }                // push rejected (non-fast-forward)
+}
+
+public sealed record GitInstallation(string Path, Version Version, string Source /* settings, PATH, bundled, … */);
+```
+
+## 2. Engine business layer (`src/ThixGit.Core/Business/GitService.cs` etc. – ENGINE agent)
+
+`GitService` is static. Every method validates input (empty message, invalid branch name via `git check-ref-format --branch`,
+existing names …) → `BusinessException(message, field)`; checks `AccessPolicy` (DisableNetwork → fetch/pull/push/clone/remote
+operations refused; DisableForcePush; ProtectedBranches: no force push, no delete, no hard reset of a protected branch);
+records undo entries in `UndoService`; raises `GitService.RepositoryChanged(string root, RepositoryChangeKind kind)` after writes.
+
+```csharp
+public enum RepositoryChangeKind { Status, Refs, Head, Stashes, Remotes, Config, All }
+public static class GitService
+{
+    public static event EventHandler<(string Root, RepositoryChangeKind Kind)>? RepositoryChanged;
+
+    public static GitInstallation? Installation { get; }                         // null = git missing
+    public static Task<GitInstallation?> LocateAsync();                            // re-check (after settings change / MinGit install)
+
+    // reading
+    public static Task<RepositoryInfo> OpenAsync(string path);                    // BusinessException("Das ist kein Git-Repository.", "path")
+    public static Task<WorkingTreeStatus> StatusAsync(string root);
+    public static Task<IReadOnlyList<CommitInfo>> LogAsync(string root, LogQuery query);
+    public static Task<IReadOnlyList<GitRef>> RefsAsync(string root);
+    public static Task<IReadOnlyList<StashInfo>> StashesAsync(string root);
+    public static Task<IReadOnlyList<RemoteInfo>> RemotesAsync(string root);
+    public static Task<IReadOnlyList<SubmoduleInfo>> SubmodulesAsync(string root);
+    public static Task<IReadOnlyList<WorktreeInfo>> WorktreesAsync(string root);
+    public static Task<CommitDetails> CommitDetailsAsync(string root, string sha);
+    public static Task<IReadOnlyList<FileChange>> CompareAsync(string root, string fromSha, string toSha);
+    public static Task<FileDiff> DiffAsync(string root, DiffRequest request);
+    public static Task<IReadOnlyList<BlameLine>> BlameAsync(string root, string path, string? sha = null);
+    public static Task<byte[]> ShowFileAsync(string root, string revision, string path);     // ":2:path" etc. allowed
+    public static Task<(string? Name, string? Email)> IdentityAsync(string root);
+    public static Task<string?> ConfigAsync(string root, string key);
+
+    // working tree
+    public static Task StageAsync(string root, IReadOnlyList<string> paths);
+    public static Task UnstageAsync(string root, IReadOnlyList<string> paths);
+    public static Task StageAllAsync(string root);
+    public static Task UnstageAllAsync(string root);
+    public static Task DiscardAsync(string root, IReadOnlyList<string> paths);   // tracked → restore, untracked → delete (UI confirms)
+    public static Task StagePatchAsync(string root, FileDiff diff, PatchSelection selection);      // diff from WorkingTree
+    public static Task UnstagePatchAsync(string root, FileDiff diff, PatchSelection selection);    // diff from Index
+    public static Task DiscardPatchAsync(string root, FileDiff diff, PatchSelection selection);    // diff from WorkingTree
+    public static Task<string> CreateCommitAsync(string root, CommitRequest request);             // → new sha
+    public static Task<string> LastCommitMessageAsync(string root);                               // for amend
+
+    // branches, tags, history
+    public static Task CreateBranchAsync(string root, string name, string startPoint, bool checkout);
+    public static Task CheckoutAsync(string root, string target);       // branch, remote branch (→ local tracking branch), tag or sha (detached)
+    public static Task DeleteBranchAsync(string root, string name, bool force);
+    public static Task DeleteRemoteBranchAsync(string root, string remote, string branch);
+    public static Task RenameBranchAsync(string root, string oldName, string newName);
+    public static Task SetUpstreamAsync(string root, string branch, string? upstream);   // null = unset
+    public static Task<GitOperationResult> MergeAsync(string root, MergeRequest request);
+    public static Task<GitOperationResult> RebaseAsync(string root, string onto);
+    public static Task<GitOperationResult> InteractiveRebaseAsync(string root, string baseSha, IReadOnlyList<RebaseStep> steps);
+    public static Task<IReadOnlyList<RebaseStep>> RebasePlanAsync(string root, string baseSha);   // commits baseSha..HEAD, oldest first
+    public static Task<GitOperationResult> CherryPickAsync(string root, string sha);
+    public static Task<GitOperationResult> RevertAsync(string root, string sha);
+    public static Task<GitOperationResult> ContinueAsync(string root);     // merge/rebase/cherry-pick/revert in progress
+    public static Task AbortAsync(string root);
+    public static Task<GitOperationResult> SkipAsync(string root);         // rebase/cherry-pick
+    public static Task ResetAsync(string root, string sha, ResetMode mode);
+    public static Task CreateTagAsync(string root, string name, string sha, string? message);
+    public static Task DeleteTagAsync(string root, string name);
+
+    // conflicts
+    public static Task ResolveWithAsync(string root, string path, ConflictSide side);
+    public static Task MarkResolvedAsync(string root, string path);       // git add (or rm when deleted)
+
+    // remotes (network – AccessPolicy.EnsureNetworkAllowed)
+    public static Task FetchAsync(string root, string? remote, bool prune, IProgress<GitProgress>? progress);   // remote null = --all
+    public static Task<GitOperationResult> PullAsync(string root, PullMode mode, IProgress<GitProgress>? progress);
+    public static Task PushAsync(string root, PushRequest request, IProgress<GitProgress>? progress);
+    public static Task PushTagAsync(string root, string remote, string tag, IProgress<GitProgress>? progress);
+    public static Task DeleteRemoteTagAsync(string root, string remote, string tag);
+    public static Task AddRemoteAsync(string root, string name, string url);
+    public static Task EditRemoteAsync(string root, string name, string newName, string url);
+    public static Task RemoveRemoteAsync(string root, string name);
+    public static Task<string> CloneAsync(string url, string targetFolder, IProgress<GitProgress>? progress);   // → root
+    public static Task<string> InitAsync(string folder, string initialBranch = "main");
+
+    // stashes
+    public static Task StashAsync(string root, string? message, bool includeUntracked);
+    public static Task<GitOperationResult> StashApplyAsync(string root, int index, bool pop);
+    public static Task StashDropAsync(string root, int index);
+
+    // submodules, worktrees, config
+    public static Task UpdateSubmodulesAsync(string root, IProgress<GitProgress>? progress);
+    public static Task<string> AddWorktreeAsync(string root, string folder, string branch, bool createBranch);
+    public static Task RemoveWorktreeAsync(string root, string folder, bool force);
+    public static Task SetIdentityAsync(string root, string? name, string? email, string? signingKey, string? signingFormat);  // local config
+}
+
+public sealed record UndoEntry(string Description, DateTimeOffset When);
+public static class UndoService
+{
+    public static event EventHandler<string>? Changed;                          // root
+    public static UndoEntry? NextUndo(string root);
+    public static UndoEntry? NextRedo(string root);
+    public static string? WhyNotUndo(string root);                              // German reason, null when possible
+    public static Task UndoAsync(string root);
+    public static Task RedoAsync(string root);
+}
+
+public static class ConflictService
+{
+    public static ConflictFile Parse(string text);          // markers <<<<<<< ||||||| ======= >>>>>>> (diff3 and merge style)
+    public static string Compose(ConflictFile file, IReadOnlyList<ConflictChoice> choices);
+    public static Task<ConflictFile> LoadAsync(string root, string path);
+    public static Task SaveResolvedAsync(string root, string path, string text);   // write + git add
+}
+public sealed record ConflictFile(IReadOnlyList<ConflictBlock> Blocks, string LineEnding);
+public abstract record ConflictBlock;
+public sealed record CommonBlock(IReadOnlyList<string> Lines) : ConflictBlock;
+public sealed record ConflictRegion(IReadOnlyList<string> Ours, IReadOnlyList<string>? Base, IReadOnlyList<string> Theirs,
+    string OursLabel, string TheirsLabel) : ConflictBlock;
+public enum ConflictChoice { Unresolved, Ours, Theirs, OursThenTheirs, TheirsThenOurs, Base }
+
+public static class AutoFetchService
+{
+    public static event EventHandler<(string Root, string Branch, int NewCommits)>? NewCommitsOnUpstream;
+    public static void Watch(string root);        // the open repositories register themselves
+    public static void Unwatch(string root);
+    public static void Start(); public static void Stop();
+    public static bool IsPaused { get; set; }
+}
+
+public static class CredentialService
+{
+    /// <summary>Answers a git/ssh askpass prompt ("Username for 'https://github.com': ", "Password for 'https://user@github.com': ",
+    /// "Enter passphrase for key '…': "). From an account matching the host first; else asks the UI (PromptRequested) – null = cancel.</summary>
+    public static Task<string?> AnswerAsync(string prompt);
+    public static Func<CredentialPrompt, Task<string?>>? PromptRequested { get; set; }   // set by the app (dialog)
+}
+public sealed record CredentialPrompt(string Prompt, string? Host, bool IsSecret, bool IsPassphrase);
+
+public sealed record RepositoryWatcherOptions(TimeSpan Debounce);
+// Infrastructure: RepositoryWatcher (IDisposable) raises Changed(RepositoryChangeKind) for one root.
+```
+
+## 3. Graph (`src/ThixGit.Core/Graph/` – GRAPH agent)
+
+```csharp
+namespace ThixGit.Core.Graph;
+
+public sealed record GraphCommit(string Sha, IReadOnlyList<string> Parents);
+
+/// <summary>A line inside one row. Y positions: Top (row's top edge), Center (the node's height), Bottom (row's bottom edge).</summary>
+public enum GraphSpan { TopToBottom, TopToCenter, CenterToBottom }
+public readonly record struct GraphLine(int FromLane, int ToLane, GraphSpan Span, int Color);
+
+public sealed record GraphRow
+{
+    public required string Sha { get; init; }
+    public required int Lane { get; init; }              // the node's column
+    public required int Color { get; init; }             // index into the palette (the node's lane colour)
+    public required IReadOnlyList<GraphLine> Lines { get; init; }
+    public required int Width { get; init; }             // lanes used in this row (for the column width)
+    public bool IsMerge { get; init; }
+    public bool HasMissingParent { get; init; }          // a parent outside the loaded page: line runs to the bottom
+}
+
+public static class GraphLayout
+{
+    /// <summary>Commits in the order git log --topo-order (or --date-order) printed them; parents may be missing (paging).
+    /// Deterministic: the first parent keeps the lane (straight lines for first-parent history), merges bend in, branches bend out,
+    /// freed lanes are reused, colours stay with a lane's branch until it ends. O(n · lanes).</summary>
+    public static IReadOnlyList<GraphRow> Build(IReadOnlyList<GraphCommit> commits);
+
+    /// <summary>Optional: the row of a virtual WIP node above everything, connected to the HEAD commit's lane.</summary>
+    public static GraphRow WorkInProgressRow(IReadOnlyList<GraphRow> rows, string headSha);
+}
+```
+
+The drawing control `src/ThixGit/Controls/CommitGraphView.cs` is owned by the GRAPH agent too (wave A, so UI agents can embed it):
+
+```csharp
+public sealed class CommitGraphView : Control   // or a TemplatedControl – one code base, several instances per window
+{
+    public IReadOnlyList<GraphEntry> Items { get; set; }      // rows to show
+    public string? SelectedSha { get; set; }
+    public event EventHandler<GraphEntry?>? SelectionChanged;
+    public event EventHandler<GraphEntry>? ItemActivated;      // double click
+    public event EventHandler<(GraphEntry Entry, GraphRefLabel? Label, Point Where)>? ContextRequested;  // right click (row or ref label)
+    public event EventHandler<(GraphRefLabel Dragged, GraphEntry Target, GraphRefLabel? TargetLabel)>? RefDropped;   // drag a branch label onto a row
+    public event EventHandler? NearEnd;                        // scrolled close to the last row → load the next page
+    public GraphColumns Columns { get; set; }                  // which columns, widths (refs, graph, message, author, date, sha)
+    public string? Highlight { get; set; }                     // search text to highlight
+    public void ScrollIntoView(string sha);
+}
+public sealed record GraphRefLabel(string Name, RefKind Kind, bool IsCurrent, bool IsUpstreamOf /* local branch tracking it shown merged */);
+public sealed record GraphEntry
+{
+    public required GraphRow Row { get; init; }
+    public CommitInfo? Commit { get; init; }                   // null for the WIP row
+    public bool IsWorkInProgress { get; init; }
+    public string WorkInProgressText { get; init; } = "";      // "// WIP  ✎ 3  + 1  − 2"
+    public IReadOnlyList<GraphRefLabel> Refs { get; init; } = [];
+    public bool IsDimmed { get; init; }                        // filtered out by search but kept for the graph
+}
+```
+Drawn with Avalonia `DrawingContext` (render only visible rows; 26–28 px rows; lanes 14–16 px apart; nodes as circles with an
+initials avatar for the commit author or a ring for merges; WIP node dashed; lines as smooth beziers when changing lanes;
+colours from `DataColors`/`DataPalette` (MatDesktop theme, light + dark), refs as rounded chips: local branch filled, remote outlined
+with a cloud icon, tag with a tag icon, current branch bold with a check). Columns resizable via a header. Keyboard: up/down, Page,
+Home/End, Enter = activate. Selection colour from the theme.
+
+## 4. Data, sync, hosting (`Business/RepositoryService.cs`, `ProfileService.cs`, `AccountService.cs`, `HostingService.cs`,
+`Infrastructure/Hosting/*` – DATA agent)
+
+```csharp
+public sealed record RepositoryInput
+{
+    public string Name { get; init; } = ""; public string Description { get; init; } = ""; public string Group { get; init; } = "";
+    public string Color { get; init; } = ""; public bool IsFavorite { get; init; } public string RemoteUrl { get; init; } = "";
+    public string DefaultBranch { get; init; } = ""; public Guid? ProfileId { get; init; } public string LocalPath { get; init; } = "";  // this computer's
+}
+public static class RepositoryService
+{
+    public static IReadOnlyList<RepositoryRecord> List();
+    public static RepositoryRecord? Get(Guid id);
+    public static RepositoryRecord? FindByPath(string root);
+    public static string? LocalPath(RepositoryRecord record);        // this computer's folder, null = not here
+    public static bool ExistsHere(RepositoryRecord record);          // folder exists and is a repo
+    public static RepositoryRecord Create(RepositoryInput input);    // validation: name required, path must be a git repo (when given), no duplicate path
+    public static RepositoryRecord Update(Guid id, RepositoryInput input);
+    public static void Delete(Guid id);                              // removes the record only – never files
+    public static Task<RepositoryRecord> AddExistingAsync(string folder);   // GitService.OpenAsync, name = folder name, remote = origin
+    public static void MarkOpened(Guid id);
+    public static RepositoryInput ToInput(RepositoryRecord record);
+    public static IReadOnlyList<string> Groups();
+    public static Task ApplyProfileAsync(Guid repositoryId);         // writes user.name/email/signing into the repo's local config
+}
+public sealed record ProfileInput { public string DisplayName {get;init;} = ""; public string UserName {get;init;} = ""; public string Email {get;init;} = "";
+    public string SigningKey {get;init;} = ""; public SigningFormat SigningFormat {get;init;} public bool IsDefault {get;init;} }
+public static class ProfileService
+{
+    public static IReadOnlyList<GitProfile> List(); public static GitProfile? Get(Guid id); public static GitProfile? Default();
+    public static GitProfile Create(ProfileInput input); public static GitProfile Update(Guid id, ProfileInput input); public static void Delete(Guid id);
+    public static ProfileInput ToInput(GitProfile p);
+    public static Task<ProfileInput> FromGlobalConfigAsync();       // prefill from git config --global
+}
+public sealed record AccountInput { public string Name {get;init;} = ""; public HostingKind Kind {get;init;} public string BaseUrl {get;init;} = "";
+    public string UserName {get;init;} = ""; public string? Token {get;init;} /* null = keep */ }
+public static class AccountService
+{
+    public static IReadOnlyList<HostingAccount> List(); public static HostingAccount? Get(Guid id);
+    public static HostingAccount Create(AccountInput input); public static HostingAccount Update(Guid id, AccountInput input); public static void Delete(Guid id);
+    public static bool HasToken(HostingAccount a); public static string? Token(HostingAccount a);     // SecretService, never synced or logged
+    public static HostingAccount? ForHost(string host);              // the account whose BaseUrl host matches (github.com for GitHub)
+    public static Task<string> TestAsync(Guid id);                   // → "Angemeldet als …" or BusinessException
+    public static AccountInput ToInput(HostingAccount a);
+    public static string DefaultBaseUrl(HostingKind kind);           // https://github.com, https://gitlab.com, "" for Gitea/MatGit
+}
+public sealed record RemoteRepository(string FullName, string Description, string CloneUrl, string SshUrl, string WebUrl, bool IsPrivate, DateTimeOffset? UpdatedAt);
+public sealed record PullRequestInfo(int Number, string Title, string Author, string SourceBranch, string TargetBranch, string State,
+    bool IsDraft, string WebUrl, DateTimeOffset UpdatedAt);
+public sealed record PullRequestInput(string Title, string Description, string SourceBranch, string TargetBranch, bool IsDraft);
+public sealed record HostedRepository(HostingAccount Account, string Owner, string Name);     // matched from a remote URL
+public static class HostingService
+{
+    public static HostedRepository? Match(string remoteUrl);          // https and ssh forms (git@github.com:o/r.git, ssh://…)
+    public static Task<IReadOnlyList<RemoteRepository>> RepositoriesAsync(Guid accountId, string? search);
+    public static Task<IReadOnlyList<PullRequestInfo>> PullRequestsAsync(HostedRepository repo);
+    public static Task<PullRequestInfo> CreatePullRequestAsync(HostedRepository repo, PullRequestInput input);
+    public static string? CompareUrl(HostedRepository repo, string branch);   // web page to open a PR in the browser
+}
+// Infrastructure/Hosting: IHostingClient + GitHubClient (REST v3, api.github.com or <base>/api/v3), GitLabClient (v4), GiteaClient (v1 –
+// also MatGit, which is Gitea-compatible). Tokens only in the Authorization header; HttpClients from Infrastructure/HttpClients.
+```
+
+## 5. Rules for all
+
+- Microsoft C# conventions, file-scoped namespaces, `_camelCase`, human-readable names, early returns, little nesting.
+- Business layer static; UI never runs git, opens the store or calls HTTP. Validation and permission checks in the business layer.
+- Never log a token, a password, a passphrase or file contents. Log git command lines without credentials (strip `user:pass@` from URLs).
+- Tests: real git in temp folders (`TestRepo` helper creating commits with fixed author/dates, `GIT_CONFIG_GLOBAL`/`GIT_CONFIG_NOSYSTEM`
+  isolated so the person's config never leaks in or out), never the network (hosting clients against a fake HttpMessageHandler).

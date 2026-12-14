@@ -1,0 +1,74 @@
+using ThixGit.Core.Git;
+using ThixGit.Core.Models;
+
+namespace ThixGit.Core.Business;
+
+/// <summary>STUB – see docs/API.md; the engine agent implements it.</summary>
+public static class GitService
+{
+    public static event EventHandler<(string Root, RepositoryChangeKind Kind)>? RepositoryChanged;
+    public static GitInstallation? Installation => throw new NotImplementedException();
+    public static Task<GitInstallation?> LocateAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<RepositoryInfo> OpenAsync(string path, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<WorkingTreeStatus> StatusAsync(string root, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<IReadOnlyList<CommitInfo>> LogAsync(string root, LogQuery query, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<IReadOnlyList<GitRef>> RefsAsync(string root, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<IReadOnlyList<StashInfo>> StashesAsync(string root, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<IReadOnlyList<RemoteInfo>> RemotesAsync(string root, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<IReadOnlyList<SubmoduleInfo>> SubmodulesAsync(string root, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<IReadOnlyList<WorktreeInfo>> WorktreesAsync(string root, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<CommitDetails> CommitDetailsAsync(string root, string sha, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<IReadOnlyList<FileChange>> CompareAsync(string root, string fromSha, string toSha, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<FileDiff> DiffAsync(string root, DiffRequest request, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<IReadOnlyList<BlameLine>> BlameAsync(string root, string path, string? sha = null, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<byte[]> ShowFileAsync(string root, string revision, string path, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<(string? Name, string? Email)> IdentityAsync(string root, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<string?> ConfigAsync(string root, string key, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task StageAsync(string root, IReadOnlyList<string> paths, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task UnstageAsync(string root, IReadOnlyList<string> paths, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task StageAllAsync(string root, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task UnstageAllAsync(string root, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task DiscardAsync(string root, IReadOnlyList<string> paths, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task StagePatchAsync(string root, FileDiff diff, PatchSelection selection, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task UnstagePatchAsync(string root, FileDiff diff, PatchSelection selection, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task DiscardPatchAsync(string root, FileDiff diff, PatchSelection selection, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<string> CreateCommitAsync(string root, CommitRequest request, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<string> LastCommitMessageAsync(string root, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task CreateBranchAsync(string root, string name, string startPoint, bool checkout, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task CheckoutAsync(string root, string target, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task DeleteBranchAsync(string root, string name, bool force, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task DeleteRemoteBranchAsync(string root, string remote, string branch, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task RenameBranchAsync(string root, string oldName, string newName, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task SetUpstreamAsync(string root, string branch, string? upstream, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<GitOperationResult> MergeAsync(string root, MergeRequest request, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<GitOperationResult> RebaseAsync(string root, string onto, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<GitOperationResult> InteractiveRebaseAsync(string root, string baseSha, IReadOnlyList<RebaseStep> steps, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<IReadOnlyList<RebaseStep>> RebasePlanAsync(string root, string baseSha, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<GitOperationResult> CherryPickAsync(string root, string sha, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<GitOperationResult> RevertAsync(string root, string sha, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<GitOperationResult> ContinueAsync(string root, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task AbortAsync(string root, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<GitOperationResult> SkipAsync(string root, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task ResetAsync(string root, string sha, ResetMode mode, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task CreateTagAsync(string root, string name, string sha, string? message, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task DeleteTagAsync(string root, string name, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task ResolveWithAsync(string root, string path, ConflictSide side, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task MarkResolvedAsync(string root, string path, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task FetchAsync(string root, string? remote, bool prune, IProgress<GitProgress>? progress, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<GitOperationResult> PullAsync(string root, PullMode mode, IProgress<GitProgress>? progress, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task PushAsync(string root, PushRequest request, IProgress<GitProgress>? progress, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task PushTagAsync(string root, string remote, string tag, IProgress<GitProgress>? progress, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task DeleteRemoteTagAsync(string root, string remote, string tag, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task AddRemoteAsync(string root, string name, string url, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task EditRemoteAsync(string root, string name, string newName, string url, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task RemoveRemoteAsync(string root, string name, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<string> CloneAsync(string url, string targetFolder, IProgress<GitProgress>? progress, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<string> InitAsync(string folder, string initialBranch = "main", CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task StashAsync(string root, string? message, bool includeUntracked, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<GitOperationResult> StashApplyAsync(string root, int index, bool pop, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task StashDropAsync(string root, int index, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task UpdateSubmodulesAsync(string root, IProgress<GitProgress>? progress, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task<string> AddWorktreeAsync(string root, string folder, string branch, bool createBranch, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task RemoveWorktreeAsync(string root, string folder, bool force, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public static Task SetIdentityAsync(string root, string? name, string? email, string? signingKey, string? signingFormat, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+}
