@@ -41,7 +41,7 @@ internal static class Snapshot
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
         "main-repositories", "main-profiles", "main-accounts", "main-settings", "main-git", "main-appearance", "main-cloud", "main-cloud-code",
-        "main-updates", "main-advanced", "main-about", "main-folded", "dialog-confirm", "toast",
+        "main-updates", "main-advanced", "main-about", "main-folded", "dialog-confirm", "toast", "graph-demo",
     ];
 
     /// <summary>Every file a snapshot writes (the tray icons are the same in both themes).</summary>
@@ -121,6 +121,7 @@ internal static class Snapshot
                 RenderMainWindow(folder, theme, report);
                 RenderDialogs(folder, theme, report);
                 RenderToast(folder, theme, report);
+                RenderGraphDemo(folder, theme, report);
             }
 
             RenderTrayIcons(folder, report);
@@ -278,6 +279,24 @@ internal static class Snapshot
         Save(toast, folder, $"toast-{theme}.png", report);
         toast.Close();
         Settle(toast);
+    }
+
+    /// <summary>The commit graph on its own (Controls/CommitGraphView with the made-up history of GraphSampleData): HEAD selected, "Graph" searched.</summary>
+    private static void RenderGraphDemo(string folder, string theme, SnapshotReport report)
+    {
+        var view = new Controls.CommitGraphView
+        {
+            Items = Controls.Graph.GraphSampleData.Create(Moment),
+            Highlight = "Graph",
+        };
+        view.SelectedSha = view.Items[2].Sha;
+        var window = new Window { Width = 1100, Height = 560, Content = view };
+        window.Use(Window.BackgroundProperty, "Mat.Surface");
+        window.Show();
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"graph-demo-{theme}.png", report);
+        window.Close();
+        Settle(window);
     }
 
     /// <summary>The tray / menu bar icons at 64 px, as MatDesktop draws them (TRAY-02): the mark with the green dot – and on macOS the template image.</summary>
