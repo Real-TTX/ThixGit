@@ -187,7 +187,7 @@ public partial class App : Application
     /// The askpass pipe (git asks ThixGit for credentials: GIT_ASKPASS = this executable, CredentialService) and the auto fetch. Only the real
     /// program (ThixGit.exe / the app bundle's ThixGit) – never a test host, which is no askpass program.
     /// </summary>
-    private static void StartGitServices()
+    private void StartGitServices()
     {
         if (Environment.ProcessPath is { } executable
             && Path.GetFileNameWithoutExtension(executable).Equals(AppInfo.ProductName, StringComparison.OrdinalIgnoreCase))
@@ -195,7 +195,19 @@ public partial class App : Application
             CredentialService.Start(executable);
         }
 
+        // git asks and no account answers: the dialog, on the UI thread (over the window, or alone while ThixGit is in the tray)
+        CredentialService.PromptRequested = Dialogs.CredentialDialog.AskAsync;
+        AutoFetchService.NewCommitsOnUpstream += (_, change) => Ui.Post(() => NotifyNewCommits(change.Root, change.Branch, change.NewCommits));
         AutoFetchService.Start();
+    }
+
+    /// <summary>"3 neue Commits auf origin/main" – a click opens the repository's tab.</summary>
+    private void NotifyNewCommits(string root, string branch, int count)
+    {
+        var record = RepositoryService.FindByPath(root);
+        var name = record?.Name ?? Path.GetFileName(root.TrimEnd('/', '\\'));
+        Notify($"{name} – ThixGit", count == 1 ? $"1 neuer Commit auf {branch}" : $"{count} neue Commits auf {branch}",
+            navigate: window => window.OpenRepository(root, record));
     }
 
     /// <summary>"Beenden" from the tray or the menu.</summary>

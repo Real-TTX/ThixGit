@@ -104,7 +104,57 @@ public static class SettingsService
         {
             throw new BusinessException("Bitte 0 (aus) bis 1440 Minuten angeben.", nameof(AppSettings.AutoFetchMinutes));
         }
+
+        if (!Enum.IsDefined(settings.PullMode))
+        {
+            throw new BusinessException("Diese Auswahl gibt es nicht.", nameof(AppSettings.PullMode));
+        }
+
+        if (!IsPlausibleBranchName(settings.DefaultBranchName))
+        {
+            throw new BusinessException("Bitte einen gültigen Branch-Namen angeben (z. B. main).", nameof(AppSettings.DefaultBranchName));
+        }
+
+        if (settings.DiffContextLines is < 0 or > MaxDiffContextLines)
+        {
+            throw new BusinessException($"Bitte 0 bis {MaxDiffContextLines} Zeilen angeben.", nameof(AppSettings.DiffContextLines));
+        }
+
+        if (settings.DiffTabWidth is < MinDiffTabWidth or > MaxDiffTabWidth)
+        {
+            throw new BusinessException($"Bitte {MinDiffTabWidth} bis {MaxDiffTabWidth} Zeichen angeben.", nameof(AppSettings.DiffTabWidth));
+        }
     }
+
+    /// <summary>
+    /// The rules of git check-ref-format for a branch name, without running git (the settings are checked without a repository): no spaces or
+    /// control characters, none of ~^:?*[\, no "..", "@{", "//", no part starting with ".", not starting with "-" or "/", not ending with "/",
+    /// "." or ".lock".
+    /// </summary>
+    public static bool IsPlausibleBranchName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 200 || name == "@")
+        {
+            return false;
+        }
+
+        if (name.Any(character => char.IsWhiteSpace(character) || char.IsControl(character) || "~^:?*[\\".Contains(character)))
+        {
+            return false;
+        }
+
+        return !name.StartsWith('-') && !name.StartsWith('/') && !name.EndsWith('/') && !name.EndsWith('.') &&
+               !name.EndsWith(".lock", StringComparison.Ordinal) && !name.Contains("..", StringComparison.Ordinal) &&
+               !name.Contains("@{", StringComparison.Ordinal) && !name.Contains("//", StringComparison.Ordinal) &&
+               !name.Split('/').Any(part => part.StartsWith('.'));
+    }
+
+    /// <summary>The most lines of context a diff shows around a change.</summary>
+    public const int MaxDiffContextLines = 50;
+
+    public const int MinDiffTabWidth = 1;
+
+    public const int MaxDiffTabWidth = 16;
 
     /// <summary>The longest interval of the automatic fetch (one day).</summary>
     public const int MaxAutoFetchMinutes = 24 * 60;

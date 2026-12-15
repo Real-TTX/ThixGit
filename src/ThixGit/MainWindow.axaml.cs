@@ -8,29 +8,33 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MatDesktop;
+using ThixGit.Controls;
 using ThixGit.Core.Business;
+using ThixGit.Core.Git;
 using ThixGit.Core.Infrastructure;
 using ThixGit.Core.Models;
 using ThixGit.Core.Platform;
 using ThixGit.Pages;
+using ThixGit.Views;
 
 namespace ThixGit;
 
 /// <summary>
-/// The main window: Repositories, Profile, Konten, the settings and About in one window (DESK-03/04). Closing the window only hides it:
-/// ThixGit keeps running in the tray / menu bar (with "Anwendung ins Tray minimieren" off it ends: CloseToTrayOrExit). Keys: Ctrl/Cmd+1 … 3
-/// the sections, +, settings, +B fold the menu, F5 refresh.
+/// The main window: the menu (Repositories, one entry per open repository, Profile, Konten; Einstellungen below a line; the cloud state and the
+/// version = About at its foot) and the page. An open repository is a <see cref="RepositoryView"/> kept alive while its tab is open (switching
+/// does not reload it; MainWindow.Repositories.cs). Without a usable git the page "Git einrichten" stands instead of everything. Closing the
+/// window only hides it: ThixGit keeps running in the tray / menu bar (with "Anwendung ins Tray minimieren" off it ends: CloseToTrayOrExit).
+/// Keys: Ctrl/Cmd+1 … 3 the sections, Ctrl/Cmd+W closes the repository tab, Ctrl+Tab the next tab, Ctrl/Cmd+, the settings, +B folds the menu,
+/// F5 refresh, Ctrl/Cmd+F the search of a repository.
 /// </summary>
 public partial class MainWindow : MatWindow
 {
-    private readonly Lazy<PlaceholderPage> _repositories = new(() => new PlaceholderPage("Repositories",
-        "Deine Repositories auf diesem Computer und in der MatCloud: öffnen, klonen, gruppieren, favorisieren."));
-    private readonly Lazy<PlaceholderPage> _profiles = new(() => new PlaceholderPage("Profile",
-        "Git-Identitäten (Name, E-Mail, Signierschlüssel) – pro Repository wählbar."));
-    private readonly Lazy<PlaceholderPage> _accounts = new(() => new PlaceholderPage("Konten",
-        "Konten bei GitHub, GitLab, Gitea und MatGit für Pull Requests und die Anmeldung beim Abrufen und Pushen."));
+    private readonly Lazy<RepositoriesPage> _repositories;
+    private readonly Lazy<ProfilesPage> _profiles = new(() => new ProfilesPage());
+    private readonly Lazy<AccountsPage> _accounts = new(() => new AccountsPage());
     private readonly Lazy<SettingsPage> _settings = new(() => new SettingsPage());
     private readonly Lazy<AboutPage> _about = new(() => new AboutPage());
+    private readonly Lazy<GitSetupPage> _gitSetup;
     private readonly DispatcherTimer _sizeTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
     private readonly MatNavItem _navRepositories;
     private readonly MatNavItem _navProfiles;
@@ -44,6 +48,19 @@ public partial class MainWindow : MatWindow
         var settings = SettingsService.Get();
         Width = settings.WindowWidth;
         Height = settings.WindowHeight;
+        CommitGraphView.UseAbsoluteDates = settings.UseAbsoluteDates;
+        _repositories = new Lazy<RepositoriesPage>(() =>
+        {
+            var page = new RepositoriesPage();
+            page.OpenRequested += (_, record) => OpenRepository(record);
+            return page;
+        });
+        _gitSetup = new Lazy<GitSetupPage>(() =>
+        {
+            var page = new GitSetupPage();
+            page.Found += (_, installation) => ApplyGitInstallation(installation);
+            return page;
+        });
 
         TitleBar.Logo = Ui.Logo;
         TitleBar.CloseRequested += (_, e) =>
@@ -57,7 +74,7 @@ public partial class MainWindow : MatWindow
         _navProfiles = new MatNavItem("user-circle", "Profile", $"{command}+2");
         _navAccounts = new MatNavItem("key", "Konten", $"{command}+3");
         _navSettings = new MatNavItem("settings", "Einstellungen", $"{command}+,");
-        Sidebar.Items.AddRange([_navRepositories, _navProfiles, _navAccounts]);
+        RebuildNav();
         Sidebar.Settings = _navSettings;
         Sidebar.Version = AppInfo.Version;
         Sidebar.Channel = AppInfo.Channel;
@@ -90,11 +107,17 @@ public partial class MainWindow : MatWindow
 
         AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
         AddHandler(PointerPressedEvent, (_, _) => LastActivity = DateTime.UtcNow, RoutingStrategies.Tunnel, handledEventsToo: true);
+        ActualThemeVariantChanged += (_, _) => RefreshTabs();
         UpdateCoordinator.Checked += (_, _) => Ui.Post(ApplySidebar);
         SyncService.StatusChanged += (_, _) => Ui.Post(RefreshCloudStatus);
-        SettingsService.Changed += (_, _) => Ui.Post(RefreshCloudStatus);
+        SettingsService.Changed += (_, changed) => Ui.Post(() =>
+        {
+            CommitGraphView.UseAbsoluteDates = changed.UseAbsoluteDates;
+            RefreshCloudStatus();
+        });
+        DataEvents.Changed += (_, _) => Ui.Post(RefreshTabs);
         ApplySidebar();
-        ShowRepositories();
+        ApplyGitInstallation(GitService.Installation);
     }
 
     /// <summary>Set by App when the application ends: then the window really closes.</summary>
@@ -112,15 +135,29 @@ public partial class MainWindow : MatWindow
 
     public TextBlock CloudText { get; private set; } = null!;
 
-    public PlaceholderPage RepositoriesPage => _repositories.Value;
+    public RepositoriesPage RepositoriesPage => _repositories.Value;
 
-    public PlaceholderPage ProfilesPage => _profiles.Value;
+    public ProfilesPage ProfilesPage => _profiles.Value;
 
-    public PlaceholderPage AccountsPage => _accounts.Value;
+    public AccountsPage AccountsPage => _accounts.Value;
 
     public SettingsPage SettingsPage => _settings.Value;
 
+    public GitSetupPage GitSetupPage => _gitSetup.Value;
+
+    /// <summary>No usable git: "Git einrichten" stands instead of the repositories, the other sections are off.</summary>
+    public bool IsGitMissing { get; private set; }
+
     public object? CurrentPage => PageHost.Content;
+
+    /// <summary>The items of the menu above the line, in their order (tests).</summary>
+    public IReadOnlyList<MatNavItem> NavItems => Sidebar.Items;
+
+    public MatNavItem RepositoriesNavItem => _navRepositories;
+
+    public MatNavItem ProfilesNavItem => _navProfiles;
+
+    public MatNavItem AccountsNavItem => _navAccounts;
 
     private Button CloudStatus { get; set; } = null!;
 
@@ -148,11 +185,35 @@ public partial class MainWindow : MatWindow
         WindowActivation.BringToFront(TryGetPlatformHandle()?.Handle ?? IntPtr.Zero);
     }
 
-    public void ShowRepositories() => Select(_navRepositories, _repositories.Value);
+    public void ShowRepositories()
+    {
+        if (IsGitMissing)
+        {
+            Select(_navRepositories, _gitSetup.Value);
+            return;
+        }
 
-    public void ShowProfiles() => Select(_navProfiles, _profiles.Value);
+        Select(_navRepositories, _repositories.Value);
+        RememberTabs();
+    }
 
-    public void ShowAccounts() => Select(_navAccounts, _accounts.Value);
+    public void ShowProfiles()
+    {
+        if (!IsGitMissing)
+        {
+            Select(_navProfiles, _profiles.Value);
+            RememberTabs();
+        }
+    }
+
+    public void ShowAccounts()
+    {
+        if (!IsGitMissing)
+        {
+            Select(_navAccounts, _accounts.Value);
+            RememberTabs();
+        }
+    }
 
     public void ShowSettings(string? tab = null)
     {
@@ -167,6 +228,43 @@ public partial class MainWindow : MatWindow
     {
         Sidebar.Select(null);
         PageHost.Content = _about.Value;
+    }
+
+    /// <summary>
+    /// Whether git is usable (start-up, after "Git einrichten" found or installed it): without it the setup page stands instead of the
+    /// repositories and the other sections are off; with it everything is on again and the tabs of the last session come back.
+    /// </summary>
+    public void ApplyGitInstallation(GitInstallation? installation)
+    {
+        var wasMissing = IsGitMissing;
+        IsGitMissing = installation is null;
+        foreach (var item in Sidebar.Items.Where(item => item != _navRepositories))
+        {
+            item.IsEnabled = !IsGitMissing;
+            item.Opacity = IsGitMissing ? 0.4 : 1;
+        }
+
+        if (IsGitMissing)
+        {
+            if (PageHost.Content is not (Pages.SettingsPage or Pages.AboutPage))
+            {
+                ShowRepositories();
+            }
+
+            _gitSetup.Value.Refresh();
+            return;
+        }
+
+        if (!_restored)
+        {
+            RestoreTabs();
+            return;
+        }
+
+        if (wasMissing || PageHost.Content is null)
+        {
+            ShowRepositories();
+        }
     }
 
     protected override void OnClosing(WindowClosingEventArgs e)
@@ -188,7 +286,7 @@ public partial class MainWindow : MatWindow
     /// </summary>
     public event EventHandler? ExitRequested;
 
-    /// <summary>The X, Alt+F4 and Cmd+W: into the tray when "Anwendung ins Tray minimieren" is on (macOS: out of the Dock as well), else ThixGit ends.</summary>
+    /// <summary>The X and Alt+F4: into the tray when "Anwendung ins Tray minimieren" is on (macOS: out of the Dock as well), else ThixGit ends.</summary>
     public void CloseToTrayOrExit()
     {
         if (!TrayBehavior.MinimizeToTray)
@@ -214,10 +312,27 @@ public partial class MainWindow : MatWindow
     private void OnPreviewKeyDown(object? sender, KeyEventArgs e)
     {
         LastActivity = DateTime.UtcNow;
-        if (e.Key == Key.F5 && PageHost.Content is IThixGitPage page)
+        if (e.Key == Key.F5)
+        {
+            if (PageHost.Content is IThixGitPage page)
+            {
+                e.Handled = true;
+                page.Refresh();
+            }
+            else if (PageHost.Content is RepositoryView view)
+            {
+                e.Handled = true;
+                _ = view.RefreshAsync();
+            }
+
+            return;
+        }
+
+        // Ctrl+Tab / Ctrl+Shift+Tab: the next / previous repository tab (also on macOS, like a browser)
+        if (e.Key == Key.Tab && e.KeyModifiers.HasFlag(KeyModifiers.Control) && _tabs.Count > 0)
         {
             e.Handled = true;
-            page.Refresh();
+            ShowNeighbourTab(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1);
             return;
         }
 
@@ -233,6 +348,8 @@ public partial class MainWindow : MatWindow
             Key.D3 => ShowAccounts,
             Key.OemComma => () => ShowSettings(),
             Key.B when !e.KeyModifiers.HasFlag(KeyModifiers.Shift) => ToggleSidebar,
+            Key.W when CurrentTab is not null => () => CloseRepository(CurrentTab!.Root),
+            Key.F when PageHost.Content is RepositoryView => () => ((RepositoryView)PageHost.Content!).FocusSearch(),
             _ => null,
         };
         if (show is not null)
@@ -256,10 +373,26 @@ public partial class MainWindow : MatWindow
         {
             ShowAccounts();
         }
+        else if (_tabs.FirstOrDefault(tab => tab.Item == item) is { } tab)
+        {
+            ShowTab(tab);
+        }
         else
         {
             ShowRepositories();
         }
+    }
+
+    /// <summary>The menu: Repositories, the open repositories in tab order, Profile, Konten.</summary>
+    private void RebuildNav()
+    {
+        var current = Sidebar.Current;
+        Sidebar.Items.Clear();
+        Sidebar.Items.Add(_navRepositories);
+        Sidebar.Items.AddRange(_tabs.Select(tab => tab.Item));
+        Sidebar.Items.Add(_navProfiles);
+        Sidebar.Items.Add(_navAccounts);
+        Sidebar.Select(current);
     }
 
     // ---- The foot of the menu ---------------------------------------------------------------------------------------------
@@ -291,6 +424,7 @@ public partial class MainWindow : MatWindow
         CloudStatus.HorizontalContentAlignment = folded ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         Sidebar.UpdateVersion = UpdateService.LastResult is { IsUpdateAvailable: true, Manifest: { } manifest } ? manifest.Version : null;
         RefreshCloudStatus();
+        RefreshTabs();
     }
 
     private void RefreshCloudStatus()

@@ -88,12 +88,13 @@ public sealed class UiTests
     }
 
     [AvaloniaFact]
-    public void The_sections_are_placeholders_with_their_title_and_say_they_come_soon()
+    public void The_sections_show_their_pages_with_their_title()
     {
+        // the pages themselves: PagesUiTests
         using var data = new TestData();
         var window = Open();
         Assert.Same(window.RepositoriesPage, window.CurrentPage);
-        foreach (var (show, page, title) in new (Action, PlaceholderPage, string)[]
+        foreach (var (show, page, title) in new (Action, Control, string)[]
                  {
                      (window.ShowRepositories, window.RepositoriesPage, "Repositories"),
                      (window.ShowProfiles, window.ProfilesPage, "Profile"),
@@ -103,21 +104,9 @@ public sealed class UiTests
             show();
             Settle(window);
             Assert.Same(page, window.CurrentPage);
-            Assert.Equal(title, page.PageTitle);
             Assert.Contains(title, TextsOf(page));
-            Assert.StartsWith("Kommt gleich", page.Message);
         }
 
-        // two of the same page side by side work (the UI rule: several instances of a control on one page)
-        var first = new PlaceholderPage("Eins", "");
-        var second = new PlaceholderPage("Zwei", "");
-        var host = new Window { Content = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), Children = { first, second } } };
-        Grid.SetColumn(second, 1);
-        host.Show();
-        Settle(host);
-        Assert.Contains("Eins", TextsOf(first));
-        Assert.Contains("Zwei", TextsOf(second));
-        host.Close();
         window.Close();
     }
 
@@ -141,10 +130,10 @@ public sealed class UiTests
         page.ThemeChoice.SelectedIndex = (int)ThemeChoice.System;
         Settle(window);
 
-        // Git: comes with the git step
+        // Git: the program found (its version) – the tab itself: PagesUiTests
         window.ShowSettings(SettingsPage.GitTab);
         Settle(window);
-        Assert.StartsWith("Kommt gleich", page.GitMessage.Text);
+        Assert.StartsWith("Git ", page.GitVersionText.Text);
 
         // Updates: the full auto update is a switch of its own
         window.ShowSettings(SettingsPage.UpdatesTab);
@@ -176,12 +165,12 @@ public sealed class UiTests
         foreach (var theme in new[] { Avalonia.Styling.ThemeVariant.Light, Avalonia.Styling.ThemeVariant.Dark })
         {
             Application.Current!.RequestedThemeVariant = theme;
-            foreach (var (key, page) in new (Key, PlaceholderPage)[] { (Key.D1, window.RepositoriesPage), (Key.D2, window.ProfilesPage), (Key.D3, window.AccountsPage) })
+            foreach (var (key, page, title) in new (Key, Control, string)[] { (Key.D1, window.RepositoriesPage, "Repositories"), (Key.D2, window.ProfilesPage, "Profile"), (Key.D3, window.AccountsPage, "Konten") })
             {
                 window.KeyPressQwerty(PhysicalKey.Digit1 + (key - Key.D1), CommandModifier);
                 Settle(window);
                 Assert.Same(page, window.CurrentPage);
-                Save(window, $"{page.PageTitle}-{theme}");
+                Save(window, $"{title}-{theme}");
             }
 
             window.KeyPressQwerty(PhysicalKey.Comma, CommandModifier);
