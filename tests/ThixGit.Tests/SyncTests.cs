@@ -276,6 +276,81 @@ public sealed class SyncTests : IDisposable
         Assert.False(SettingsService.Get().Cloud.IsConnected);
     }
 
+    [Fact]
+    public async Task An_account_changed_elsewhere_does_not_take_this_computers_token_along_and_a_delete_forgets_it()
+    {
+        await _anna.ConnectAsync();
+        var account = AccountService.Create(new AccountInput { Name = "Firma", Kind = HostingKind.Gitea, BaseUrl = "https://git.firma.de", UserName = "anna", Token = Token });
+        await _anna.SyncAsync();
+        await _laptop.ConnectAsync();
+        await _laptop.SyncAsync();
+
+        // the laptop (no token there) points the account at another server; on ANNA-PC the token is not used for it
+        var onLaptop = AccountService.Get(account.Id)!;
+        AccountService.Update(account.Id, AccountService.ToInput(onLaptop) with { BaseUrl = "https://git.privat.example" });
+        await _laptop.SyncAsync();
+        await _anna.SyncAsync();
+        var moved = AccountService.Get(account.Id)!;
+        Assert.Equal("https://git.privat.example", moved.BaseUrl);
+        Assert.Null(AccountService.Token(moved));
+        Assert.True(AccountService.IsTokenForOtherAddress(moved));
+        Assert.Null(CredentialService.AnswerCredential(new CredentialRequest("https", "git.privat.example", null, "anna")));
+
+        // records of the cloud without a valid kind or address are not taken; an address is kept normalized
+        var json = System.Text.Json.JsonSerializer.Serialize(moved with { BaseUrl = "ftp://git.firma.de" }, ThixGitStore.Json);
+        _cloud.Put("accounts", account.Id.ToString("D"), json, moved.UpdateDate.AddMinutes(1));
+        _cloud.Put("accounts", account.Id.ToString("D"), json.Replace("ftp://git.firma.de", "https://git.firma.de", StringComparison.Ordinal).Replace("\"kind\":\"Gitea\"", "\"kind\":99", StringComparison.Ordinal), moved.UpdateDate.AddMinutes(2));
+        await _anna.SyncAsync();
+        Assert.Equal("https://git.privat.example", AccountService.Get(account.Id)!.BaseUrl);
+        var back = moved with { BaseUrl = "HTTPS://Git.Firma.DE/" };
+        _cloud.Put("accounts", account.Id.ToString("D"), System.Text.Json.JsonSerializer.Serialize(back, ThixGitStore.Json), moved.UpdateDate.AddMinutes(3));
+        await _anna.SyncAsync();
+        Assert.Equal("https://git.firma.de", AccountService.Get(account.Id)!.BaseUrl);
+        Assert.Equal(Token, AccountService.Token(AccountService.Get(account.Id)!)); // its own address again: the token works
+
+        // deleted on the laptop: the token on ANNA-PC goes with it
+        await _laptop.SyncAsync();
+        AppClock.Pin(moved.UpdateDate.AddMinutes(10)); // after the changes put into the cloud above
+        AccountService.Delete(account.Id);
+        await _laptop.SyncAsync();
+        await _anna.SyncAsync();
+        Assert.Null(AccountService.Get(account.Id));
+        Assert.False(SecretService.Has(HostingAccount.SecretKeyOf(account.Id)));
+    }
+
+    [Fact]
+    public async Task The_policy_DisableCloud_set_while_ThixGit_runs_stops_the_loop()
+    {
+        await _anna.ConnectAsync();
+        try
+        {
+            SyncService.Start();
+            await WaitForAsync(() => SyncService.Status.State == CloudState.Online);
+
+            AccessPolicy.UsePolicyReaderForTests(name => name == "DisableCloud");
+            var profile = ProfileService.Create(new ProfileInput { DisplayName = "Neu", UserName = "Anna", Email = "anna@example.com" }); // kicks the loop
+            await WaitForAsync(() => SyncService.Status.Message == "Durch Richtlinie deaktiviert");
+            Assert.Equal(CloudState.Off, SyncService.Status.State);
+            await Task.Delay(300);
+            Assert.DoesNotContain(_cloud.Items.Keys, key => key.Key == profile.Id.ToString("D")); // nothing more left the computer
+        }
+        finally
+        {
+            SyncService.Stop();
+            AccessPolicy.UsePolicyReaderForTests(null);
+        }
+    }
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        var until = DateTime.UtcNow.AddSeconds(20);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < until, "timed out");
+            await Task.Delay(50);
+        }
+    }
+
     private static T Save<T>(T entity) where T : ThixGitEntity
     {
         var now = AppClock.Stamp();

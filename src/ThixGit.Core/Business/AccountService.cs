@@ -8,6 +8,12 @@ namespace ThixGit.Core.Business;
 /// The accounts at hosters (synced with MatCloud – without the token). The token lives only in <see cref="SecretService"/> under
 /// <see cref="HostingAccount.SecretKeyOf"/> on the computer it was typed on; it is never in a record, a sync item or the log. Writes check
 /// <see cref="AccessPolicy.EnsureConfigurationEditable"/>, <see cref="TestAsync"/> checks <see cref="AccessPolicy.EnsureNetworkAllowed"/>.
+/// <para>
+/// The token is bound to the address it was typed for: the kind, scheme, host and port (<see cref="OriginOf"/>) are kept with it inside the
+/// protected value. When the record's address or kind changes on another computer (it arrives through the sync) the token here is no longer
+/// used – <see cref="Token"/> is null ("Adresse geändert – Token bitte neu eingeben") – so whoever controls a synced record never decides
+/// where this computer's token goes. Changing the address here keeps the token (the person does it on this computer).
+/// </para>
 /// </summary>
 public static class AccountService
 {
@@ -18,10 +24,78 @@ public static class AccountService
 
     public static HostingAccount? Get(Guid id) => ThixGitStore.Find<HostingAccount>(id);
 
-    public static bool HasToken(HostingAccount a) => SecretService.Has(a.SecretKey);
+    /// <summary>A token for the account's current address is on this computer.</summary>
+    public static bool HasToken(HostingAccount a) => Token(a) is not null;
 
-    /// <summary>The token on this computer (null: none here – "Token fehlt auf diesem Computer"). Never log it.</summary>
-    public static string? Token(HostingAccount a) => SecretService.Read(a.SecretKey);
+    /// <summary>
+    /// The token on this computer for the account's current address (null: none here – "Token fehlt auf diesem Computer" – or it was typed
+    /// for another address, <see cref="IsTokenForOtherAddress"/>). Never log it.
+    /// </summary>
+    public static string? Token(HostingAccount a)
+    {
+        if (SecretService.Read(a.SecretKey) is not { Length: > 0 } stored || BindingOf(a) is not { } binding)
+        {
+            return null;
+        }
+
+        var newline = stored.IndexOf('\n');
+        if (newline < 0)
+        {
+            // kept before tokens were bound to their address: bound to the address the account has now
+            SecretService.Save(a.SecretKey, binding + "\n" + stored);
+            return stored;
+        }
+
+        if (stored[..newline] == binding)
+        {
+            return stored[(newline + 1)..];
+        }
+
+        Log.Info($"Account {a.Id}: the token here belongs to another address – not used");
+        return null;
+    }
+
+    /// <summary>A token is here but was typed for another address or kind of the account (changed on another computer): type it again.</summary>
+    public static bool IsTokenForOtherAddress(HostingAccount a) => SecretService.Has(a.SecretKey) && Token(a) is null;
+
+    /// <summary>
+    /// Scheme, host and port (the scheme's default when none is given) of the account's address – github.com / gitlab.com when it is empty,
+    /// api.github.com counts as github.com; null when the address is no http(s) address.
+    /// </summary>
+    public static (string Scheme, string Host, int Port)? OriginOf(HostingAccount a)
+    {
+        var address = a.BaseUrl?.Trim() ?? "";
+        if (address.Length == 0)
+        {
+            address = DefaultBaseUrl(a.Kind);
+        }
+
+        if (address.Length == 0)
+        {
+            return null;
+        }
+
+        if (!address.Contains("://", StringComparison.Ordinal))
+        {
+            address = "https://" + address;
+        }
+
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) || uri.Host.Length == 0)
+        {
+            return null;
+        }
+
+        var host = uri.Host.ToLowerInvariant();
+        if (a.Kind == HostingKind.GitHub && host == "api.github.com")
+        {
+            host = "github.com";
+        }
+
+        return (uri.Scheme, host, uri.Port);
+    }
+
+    /// <summary>What a token is bound to: "GitHub|https://github.com:443".</summary>
+    private static string? BindingOf(HostingAccount a) => OriginOf(a) is { } origin ? $"{a.Kind}|{origin.Scheme}://{origin.Host}:{origin.Port}" : null;
 
     public static AccountInput ToInput(HostingAccount a) => new()
     {
@@ -88,7 +162,15 @@ public static class AccountService
         AccessPolicy.EnsureConfigurationEditable();
         var current = Get(id) ?? throw NotFound();
         var valid = Validate(input);
+        var kept = valid.Token is null ? Token(current) : null;
         var account = DataWrites.Save(Apply(current, valid));
+        if (kept is not null && BindingOf(account) != BindingOf(current))
+        {
+            // the address changed here, the token is kept: it now belongs to the new address
+            StoreToken(account, kept);
+            return account;
+        }
+
         StoreToken(account, valid.Token);
         return account;
     }
@@ -111,7 +193,9 @@ public static class AccountService
     {
         AccessPolicy.EnsureNetworkAllowed();
         var account = Get(id) ?? throw NotFound();
-        var token = Token(account) ?? throw new BusinessException("Auf diesem Computer ist für dieses Konto kein Token gespeichert.", nameof(AccountInput.Token));
+        var token = Token(account) ?? throw new BusinessException(IsTokenForOtherAddress(account)
+            ? "Die Adresse des Kontos hat sich geändert – bitte gib den Token auf diesem Computer neu ein."
+            : "Auf diesem Computer ist für dieses Konto kein Token gespeichert.", nameof(AccountInput.Token));
         HostingUser user;
         try
         {
@@ -205,7 +289,7 @@ public static class AccountService
         UserName = input.UserName,
     };
 
-    /// <summary>null: keep; "": forget; else: save (protected, this computer only).</summary>
+    /// <summary>null: keep; "": forget; else: save (protected, this computer only), bound to the account's address.</summary>
     private static void StoreToken(HostingAccount account, string? token)
     {
         if (token is null)
@@ -213,13 +297,13 @@ public static class AccountService
             return;
         }
 
-        if (token.Length == 0)
+        if (token.Length == 0 || BindingOf(account) is not { } binding)
         {
             SecretService.Forget(account.SecretKey);
             return;
         }
 
-        SecretService.Save(account.SecretKey, token);
+        SecretService.Save(account.SecretKey, binding + "\n" + token);
     }
 
     private static Uri? BaseUri(HostingAccount account)

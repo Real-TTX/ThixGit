@@ -8,7 +8,9 @@ namespace ThixGit.Core.Business;
 /// ThixGit's items in the general sync of MatCloud (app <see cref="AppInfo.CloudAppId"/>): the repositories (collection "repositories"), the
 /// profiles ("profiles") and the accounts ("accounts"), key = the GUID of the row, data = the record as JSON – the same JSON the store keeps.
 /// The last writer wins by UpdatedAt (MatCloud's rule). No secret is in an item: the token of an account stays in SecretService on its
-/// computer.
+/// computer, bound to the address it was typed for (AccountService.Token) – an account whose address or kind changes elsewhere does not take
+/// it along. An account from the cloud must have a known kind and a valid http(s) address (kept normalized); a deleted account takes its
+/// token here with it.
 /// </summary>
 internal static class ThixGitSyncItems
 {
@@ -56,6 +58,11 @@ internal static class ThixGitSyncItems
                 DataEvents.Raise(kind, id, isRemote: true);
             }
 
+            if (kind == EntityKind.Account)
+            {
+                SecretService.Forget(HostingAccount.SecretKeyOf(id)); // deleted on another computer: its token goes here too
+            }
+
             return;
         }
 
@@ -63,6 +70,17 @@ internal static class ThixGitSyncItems
         {
             Log.Warning($"Sync: item {item.Collection}/{item.Key} could not be read");
             return;
+        }
+
+        if (entity is HostingAccount account)
+        {
+            if (ValidAccount(account) is not { } valid)
+            {
+                Log.Warning($"Sync: account {item.Key} has no valid kind or address – not taken");
+                return;
+            }
+
+            entity = valid;
         }
 
         if (entity is RepositoryRecord repository && KeepOwnFolder(repository, id) is { } merged)
@@ -76,6 +94,24 @@ internal static class ThixGitSyncItems
 
         ThixGitStore.Save(entity with { UpdateDate = item.UpdatedAt }, SyncState.Synced);
         DataEvents.Raise(kind, id, isRemote: true);
+    }
+
+    /// <summary>An account of the cloud as AccountService would keep it (a defined kind, the address normalized); null when it is not valid.</summary>
+    private static HostingAccount? ValidAccount(HostingAccount account)
+    {
+        if (!Enum.IsDefined(account.Kind))
+        {
+            return null;
+        }
+
+        try
+        {
+            return account with { BaseUrl = AccountService.NormalizeBaseUrl(account.BaseUrl ?? "", account.Kind) };
+        }
+        catch (BusinessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

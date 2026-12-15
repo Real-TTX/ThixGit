@@ -484,12 +484,16 @@ public static partial class GitParsers
         return worktrees;
     }
 
-    /// <summary>A path git printed ("C:/x/y") as this system writes it.</summary>
+    /// <summary>
+    /// A path git printed ("C:/x/y") – or a folder the user named – as this system writes it: full, without a trailing separator; on macOS/Linux
+    /// with every symbolic link resolved like git does (<see cref="RealPath"/>: /var/folders/… → /private/var/folders/…), so both spellings of
+    /// one folder compare equal.
+    /// </summary>
     public static string NormalizePath(string path)
     {
         try
         {
-            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            return RealPath.Resolve(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)));
         }
         catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
         {

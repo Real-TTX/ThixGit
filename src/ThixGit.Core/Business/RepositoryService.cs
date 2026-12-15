@@ -404,18 +404,11 @@ public static class RepositoryService
         return File.Exists(Path.Combine(path, "HEAD")) && Directory.Exists(Path.Combine(path, "objects")) && Directory.Exists(Path.Combine(path, "refs"));
     }
 
-    /// <summary>A folder as it is kept: the full path without a trailing separator.</summary>
-    internal static string NormalizePath(string path)
-    {
-        try
-        {
-            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path.Trim()));
-        }
-        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return path.Trim();
-        }
-    }
+    /// <summary>
+    /// A folder as it is kept: the full path without a trailing separator, on macOS/Linux with its symbolic links resolved like git prints it
+    /// (<see cref="GitParsers.NormalizePath"/>) – a folder named through a link and the same folder from git are one entry.
+    /// </summary>
+    internal static string NormalizePath(string path) => GitParsers.NormalizePath(path.Trim());
 
     private static BusinessException NotFound() => new("Das Repository gibt es nicht mehr.");
 }

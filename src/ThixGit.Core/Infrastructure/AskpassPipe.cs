@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.IO.Pipes;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 
 namespace ThixGit.Core.Infrastructure;
@@ -19,6 +21,12 @@ namespace ThixGit.Core.Infrastructure;
 /// UI starts), asks the app through the pipe, prints the answer and a newline and ends with 0 – or prints nothing and ends with 1, so git
 /// fails at once instead of waiting.
 /// </para>
+/// <para>
+/// Credential helper (<see cref="RunCredentialHelper"/>): git runs "&lt;ThixGit&gt; --credential-helper get|store|erase" (configured per call by
+/// CredentialService) with its credential protocol on standard input. For "get" the program sends "credential\n" + those lines through the
+/// same pipe and prints the answer ("username=…\npassword=…\n") or nothing; "store" and "erase" are read and ignored (ThixGit keeps nothing
+/// git hands it). It always ends with 0 – an empty answer lets git ask the next helper or askpass.
+/// </para>
 /// Never logs a prompt's answer.
 /// </summary>
 public sealed class AskpassPipe : IDisposable
@@ -36,31 +44,42 @@ public sealed class AskpassPipe : IDisposable
     /// <summary>Optional first argument ("ThixGit --askpass &lt;prompt&gt;"); git itself passes only the prompt.</summary>
     public const string Argument = "--askpass";
 
+    /// <summary>The first argument of git's credential helper call ("ThixGit --credential-helper get").</summary>
+    public const string CredentialHelperArgument = "--credential-helper";
+
+    /// <summary>The first line of a credential helper request on the pipe (an askpass request starts with its mode).</summary>
+    internal const string CredentialRequestLine = "credential";
+
     private const int MaxFrameBytes = 64 * 1024;
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
 
     private readonly Func<string, bool, CancellationToken, Task<string?>> _answer;
+    private readonly Func<string, CancellationToken, Task<string?>>? _credential;
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _listening;
 
-    private AskpassPipe(string name, Func<string, bool, CancellationToken, Task<string?>> answer)
+    private AskpassPipe(string name, Func<string, bool, CancellationToken, Task<string?>> answer, Func<string, CancellationToken, Task<string?>>? credential)
     {
         Name = name;
         _answer = answer;
+        _credential = credential;
         _listening = Task.Run(ListenAsync);
     }
 
     /// <summary>The pipe's name (Windows) or socket path (Unix) – the value of <see cref="PipeVariable"/>.</summary>
     public string Name { get; }
 
-    /// <summary>Starts answering: <paramref name="answer"/>(prompt, interactive, cancellation) → the answer or null.</summary>
-    public static AskpassPipe Start(Func<string, bool, CancellationToken, Task<string?>> answer)
+    /// <summary>
+    /// Starts answering: <paramref name="answer"/>(prompt, interactive, cancellation) → the answer or null; <paramref name="credential"/>(git's
+    /// credential request lines, cancellation) → what the helper prints or null (none: helper requests get no answer).
+    /// </summary>
+    public static AskpassPipe Start(Func<string, bool, CancellationToken, Task<string?>> answer, Func<string, CancellationToken, Task<string?>>? credential = null)
     {
         ArgumentNullException.ThrowIfNull(answer);
         var id = Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
         var name = OperatingSystem.IsWindows() ? $"thixgit-askpass-{id}" : Path.Combine(Path.GetTempPath(), $"thixgit-{id}");
-        return new AskpassPipe(name, answer);
+        return new AskpassPipe(name, answer, credential);
     }
 
     public void Dispose()
@@ -143,19 +162,123 @@ public sealed class AskpassPipe : IDisposable
         }
     }
 
-    /// <summary>One question to the app behind <paramref name="pipeName"/>; null = no answer.</summary>
-    public static async Task<string?> AskAsync(string pipeName, string prompt, string mode, CancellationToken cancellationToken)
+    /// <summary>git started the program as its credential helper ("--credential-helper get") while ThixGit's pipe is in its environment.</summary>
+    public static bool IsCredentialHelperInvocation(string[] args, Func<string, string?>? environment = null)
     {
-        await using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        environment ??= Environment.GetEnvironmentVariable;
+        return args.Length > 0 && args[0] == CredentialHelperArgument && !string.IsNullOrEmpty(environment(PipeVariable));
+    }
+
+    /// <summary>
+    /// The credential helper: reads git's request from <paramref name="input"/>; for "get" asks the app and writes its answer as UTF-8 to
+    /// <paramref name="output"/>. Always 0 (an empty answer is git's "I don't know").
+    /// </summary>
+    public static int RunCredentialHelper(string[] args, Stream input, Stream output, Func<string, string?>? environment = null)
+    {
+        environment ??= Environment.GetEnvironmentVariable;
+        string request;
+        try
+        {
+            request = ReadRequest(input);
+        }
+        catch (Exception exception) when (exception is IOException or DecoderFallbackException or InvalidDataException)
+        {
+            return 0;
+        }
+
+        var pipe = environment(PipeVariable);
+        if (args.Length < 2 || args[1] != "get" || string.IsNullOrEmpty(pipe))
+        {
+            return 0; // store / erase: ThixGit keeps nothing git hands it
+        }
+
+        try
+        {
+            var answer = AskAsync(pipe, CredentialRequestLine + "\n" + request, CancellationToken.None).GetAwaiter().GetResult();
+            if (answer is not null)
+            {
+                output.Write(new UTF8Encoding(false).GetBytes(answer));
+                output.Flush();
+            }
+        }
+        catch (Exception exception) when (exception is IOException or TimeoutException or UnauthorizedAccessException or OperationCanceledException
+                                              or InvalidDataException or DecoderFallbackException)
+        {
+            // git shows a helper's error output: why ThixGit could not answer (never a secret)
+            try
+            {
+                Console.Error.WriteLine($"ThixGit credential helper: no answer from ThixGit ({exception.GetType().Name}: {exception.Message})");
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>git's request: lines up to an empty line or the end, at most one frame long.</summary>
+    private static string ReadRequest(Stream input)
+    {
+        using var reader = new StreamReader(input, new UTF8Encoding(false, throwOnInvalidBytes: true), detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+        var request = new StringBuilder();
+        while (reader.ReadLine() is { } line && line.Length > 0)
+        {
+            request.Append(line).Append('\n');
+            if (request.Length > MaxFrameBytes / 2)
+            {
+                throw new InvalidDataException("credential request too long");
+            }
+        }
+
+        return request.ToString();
+    }
+
+    /// <summary>One question to the app behind <paramref name="pipeName"/>; null = no answer.</summary>
+    public static Task<string?> AskAsync(string pipeName, string prompt, string mode, CancellationToken cancellationToken) =>
+        AskAsync(pipeName, mode + "\n" + prompt, cancellationToken);
+
+    private static async Task<string?> AskAsync(string pipeName, string request, CancellationToken cancellationToken)
+    {
+        // Windows checks the server's owner itself (EnsureServerOfThisUser): .NET's CurrentUserOnly compares it with the token's *owner*,
+        // which differs between an elevated ThixGit (owner Administrators) and a helper git starts through its sh (MSYS sets the user)
+        var options = PipeOptions.Asynchronous | (OperatingSystem.IsWindows() ? PipeOptions.None : PipeOptions.CurrentUserOnly);
+        await using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, options);
         using (var connect = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         {
             connect.CancelAfter(ConnectTimeout);
             await client.ConnectAsync(connect.Token);
         }
 
-        await WriteFrameAsync(client, mode + "\n" + prompt, cancellationToken);
+        if (OperatingSystem.IsWindows())
+        {
+            EnsureServerOfThisUser(client);
+        }
+
+        await WriteFrameAsync(client, request, cancellationToken);
         return await ReadFrameAsync(client, cancellationToken);
     }
+
+    /// <summary>Windows: the pipe must belong to this user (or, for an elevated user, to the Administrators the elevated ThixGit owns it as).</summary>
+    [SupportedOSPlatform("windows")]
+    private static void EnsureServerOfThisUser(NamedPipeClientStream client)
+    {
+        var owner = client.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+        using var identity = WindowsIdentity.GetCurrent();
+        if (!IsTrustedOwner(owner, identity.User, identity.Owner, new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)))
+        {
+            throw new UnauthorizedAccessException("The askpass pipe belongs to another user.");
+        }
+    }
+
+    /// <summary>
+    /// Whom the pipe may belong to: this user, the owner this process's token gives new objects, or – when this user is an elevated
+    /// administrator – the Administrators group (only an administrator can create an object owned by it). Never another user.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    internal static bool IsTrustedOwner(SecurityIdentifier? owner, SecurityIdentifier? user, SecurityIdentifier? tokenOwner, bool isElevatedAdministrator) =>
+        owner is not null
+        && (owner == user || owner == tokenOwner || (isElevatedAdministrator && owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid)));
 
     // ---- server ----------------------------------------------------------------------------------------------------
 
@@ -226,7 +349,9 @@ public sealed class AskpassPipe : IDisposable
                 string? answer;
                 try
                 {
-                    answer = await _answer(prompt, mode != BackgroundMode, _stop.Token);
+                    answer = mode == CredentialRequestLine
+                        ? _credential is null ? null : await _credential(prompt, _stop.Token)
+                        : await _answer(prompt, mode != BackgroundMode, _stop.Token);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
@@ -6,8 +5,10 @@ using System.Text;
 namespace ThixGit.Core.Infrastructure;
 
 /// <summary>
-/// Keeps secrets (the device token of the cloud, the passwords of SMB shares) where only this user can read them: Windows DPAPI (the protected value lives in
-/// settings.json), macOS Keychain (generic password "info.schmoldt.thixgit.cloud"). No secret ever goes into a log.
+/// Keeps secrets (the device token of the cloud, the tokens of the hosting accounts) where only this user can read them: Windows DPAPI (the
+/// protected value lives in settings.json), macOS Keychain (generic password "info.schmoldt.thixgit.cloud", written and read by ThixGit itself
+/// through the Security framework – <see cref="MacKeychain"/>: never a command line with the secret, and the item trusts ThixGit, not
+/// /usr/bin/security). No secret ever goes into a log.
 /// </summary>
 internal static class TokenStore
 {
@@ -33,7 +34,7 @@ internal static class TokenStore
 
         if (OperatingSystem.IsMacOS())
         {
-            RunSecurity("add-generic-password", "-U", "-a", account, "-s", KeychainService, "-w", token);
+            MacKeychain.Save(KeychainService, account, token);
             return "";
         }
 
@@ -56,13 +57,14 @@ internal static class TokenStore
 
             if (OperatingSystem.IsMacOS())
             {
-                var token = RunSecurity("find-generic-password", "-a", account, "-s", KeychainService, "-w").Trim();
-                return token.Length == 0 ? null : token;
+                var token = MacKeychain.Read(KeychainService, account)?.Trim();
+                return string.IsNullOrEmpty(token) ? null : token;
             }
 
             return protectedValue.Length == 0 ? null : Encoding.UTF8.GetString(Convert.FromBase64String(protectedValue));
         }
-        catch (Exception exception) when (exception is CryptographicException or FormatException or InvalidOperationException or IOException)
+        catch (Exception exception) when (exception is CryptographicException or FormatException or InvalidOperationException or IOException or DllNotFoundException
+                                              or EntryPointNotFoundException)
         {
             Log.Warning($"The device token could not be read: {exception.GetType().Name}");
             return null;
@@ -81,11 +83,11 @@ internal static class TokenStore
         {
             try
             {
-                RunSecurity("delete-generic-password", "-a", account, "-s", KeychainService);
+                MacKeychain.Delete(KeychainService, account);
             }
-            catch (InvalidOperationException)
+            catch (Exception exception) when (exception is InvalidOperationException or DllNotFoundException or EntryPointNotFoundException)
             {
-                // not there
+                Log.Warning($"The token could not be removed from the Keychain: {exception.GetType().Name}");
             }
         }
     }
@@ -106,29 +108,4 @@ internal static class TokenStore
     [SupportedOSPlatform("windows")]
     private static string Unprotect(byte[] data) =>
         Encoding.UTF8.GetString(ProtectedData.Unprotect(data, Entropy, DataProtectionScope.CurrentUser));
-
-    private static string RunSecurity(params string[] arguments)
-    {
-        var startInfo = new ProcessStartInfo("/usr/bin/security")
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        foreach (var argument in arguments)
-        {
-            startInfo.ArgumentList.Add(argument);
-        }
-
-        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("security could not be started");
-        var output = process.StandardOutput.ReadToEnd();
-        process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        if (process.ExitCode != 0)
-        {
-            throw new InvalidOperationException($"security {arguments[0]} failed ({process.ExitCode})");
-        }
-
-        return output;
-    }
 }

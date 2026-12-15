@@ -13,6 +13,15 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // git's credential helper ("ThixGit --credential-helper get|store|erase", git's credential protocol on stdin, THIXGIT_ASKPASS_PIPE set):
+        // ask the running app which account answers this protocol/host/port – no UI, no log, always exit code 0 (CredentialService).
+        if (ThixGit.Core.Infrastructure.AskpassPipe.IsCredentialHelperInvocation(args))
+        {
+            using var input = Console.OpenStandardInput();
+            using var output = Console.OpenStandardOutput();
+            return ThixGit.Core.Infrastructure.AskpassPipe.RunCredentialHelper(args, input, output);
+        }
+
         // git's / ssh's askpass (GIT_ASKPASS = SSH_ASKPASS = this program, the prompt as the only argument, THIXGIT_ASKPASS_PIPE set):
         // ask the running app through the pipe, print the answer – no UI, no log, nothing else (CredentialService, AskpassPipe).
         if (ThixGit.Core.Infrastructure.AskpassPipe.IsInvocation(args))

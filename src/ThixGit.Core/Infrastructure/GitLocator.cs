@@ -146,7 +146,8 @@ public static partial class GitLocator
             Add(Path.Combine(chosen, executable), "settings");
         }
 
-        foreach (var folder in (pathVariable ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        // the separator of the platform asked about (';' on Windows, ':' elsewhere), not of the host: a pure function of its parameters
+        foreach (var folder in (pathVariable ?? "").Split(windows ? ';' : ':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             if (mac && folder == "/usr/bin" && !hasXcodeTools())
             {
@@ -204,9 +205,27 @@ public static partial class GitLocator
         return output is null ? null : ParseVersion(output);
     }
 
-    private static bool? _hasXcodeTools;
+    private static bool _hasXcodeTools;
 
-    private static bool HasXcodeTools() => _hasXcodeTools ??= OperatingSystem.IsMacOS() && RunQuietly("/usr/bin/xcode-select", ["-p"]) is { Length: > 0 };
+    /// <summary>Asks whether the Xcode command line tools are installed (tests replace it).</summary>
+    internal static Func<bool> XcodeToolsProbe { get; set; } = () => OperatingSystem.IsMacOS() && RunQuietly("/usr/bin/xcode-select", ["-p"]) is { Length: > 0 };
+
+    /// <summary>
+    /// Only "installed" is remembered: after "Git installieren" (xcode-select --install returns at once, Apple's installer runs on) the next
+    /// "Erneut suchen" asks again and finds /usr/bin/git.
+    /// </summary>
+    internal static bool HasXcodeTools()
+    {
+        if (_hasXcodeTools)
+        {
+            return true;
+        }
+
+        _hasXcodeTools = XcodeToolsProbe();
+        return _hasXcodeTools;
+    }
+
+    internal static void ResetXcodeToolsForTests() => _hasXcodeTools = false;
 
     /// <summary>Runs a program for a short answer (10 s at most); null when it fails.</summary>
     private static string? RunQuietly(string fileName, string[] arguments)

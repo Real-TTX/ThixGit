@@ -49,6 +49,32 @@ public sealed class GitEngineReadTests : IDisposable
     }
 
     [Fact]
+    public async Task A_folder_named_through_a_symbolic_link_is_the_folder_git_prints()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // Windows keeps the path as named (no links resolved); macOS: /var → /private/var, /tmp, links to other volumes
+        }
+
+        _repo.Commit("Eins", ("a.txt", "1\n"));
+        var link = Path.Combine(_repo.Data.Folder, "verknuepft");
+        Directory.CreateSymbolicLink(link, _repo.Root);
+
+        // git prints the real folder; both spellings are one folder, also for a tail that does not exist yet
+        var info = await GitService.OpenAsync(link);
+        Assert.True(GitParsers.SamePath(link, info.Root));
+        Assert.Equal(GitParsers.NormalizePath(_repo.Root), GitParsers.NormalizePath(link));
+        Assert.Equal(Path.Combine(GitParsers.NormalizePath(_repo.Root), "neu", "tiefer"), GitParsers.NormalizePath(Path.Combine(link, "neu", "tiefer")));
+        Assert.True((await GitService.WorktreesAsync(link))[0].IsCurrent);
+
+        // the list knows the folder however it is spelt: adding it again through the link returns the same record
+        var added = await RepositoryService.AddExistingAsync(_repo.Root);
+        Assert.Equal(added.Id, RepositoryService.FindByPath(link)?.Id);
+        Assert.Equal(added.Id, (await RepositoryService.AddExistingAsync(link)).Id);
+        Assert.Single(RepositoryService.List());
+    }
+
+    [Fact]
     public async Task Status_lists_staged_unstaged_untracked_renames_with_counts()
     {
         _repo.Commit("Erster Commit", ("a.txt", "eins\nzwei\n"), ("alt name.txt", "bleibt gleich\nlang genug\nfür die Erkennung\n"), ("weg.txt", "x\n"));

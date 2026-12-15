@@ -46,7 +46,7 @@ public sealed class PagesUiTests
         // "Öffnen" (double click) opens a tab: an entry under Repositories with its name and branch, the view as the page, watched by the auto fetch
         Wait(window, page.OpenOrCloneAsync(first));
         var view = Assert.IsType<RepositoryView>(window.CurrentPage);
-        Assert.Equal(repo.Root, view.Root);
+        Assert.True(SamePath(repo.Root, view.Root));
         Assert.Equal(["Repositories", "repo", "Profile", "Konten"], window.NavItems.Select(item => item.Label));
         Assert.True(window.NavItemOf(repo.Root)!.IsCurrent);
         WaitUntil(window, () => window.BranchTextOf(repo.Root) == "feature/login");
@@ -565,8 +565,8 @@ public sealed class PagesUiTests
         Assert.Equal((HostingKind.Gitea, "https://git.example.com", "anna"), (account.Kind, account.BaseUrl, account.UserName));
         Assert.Equal("token-123", AccountService.Token(account));
 
-        // now the account answers git itself
-        Assert.Equal("token-123", Wait(CredentialService.AnswerAsync("Password for 'https://anna@git.example.com': ", allowDialog: false)));
+        // now the account answers git itself (git's credential helper request for that host)
+        Assert.Equal(("anna", "token-123"), CredentialService.AnswerCredential(new CredentialRequest("https", "git.example.com", null, "anna")));
 
         // an ssh passphrase: hidden, nothing to remember
         var passphrase = new CredentialDialog(new CredentialPrompt("Enter passphrase for key '/home/anna/.ssh/id_ed25519': ", null, true, true));
@@ -720,7 +720,8 @@ public sealed class PagesUiTests
         }
     }
 
-    private static string Normalize(string path) => Path.GetFullPath(path).TrimEnd('/', '\\').ToLowerInvariant();
+    /// <summary>A folder as git writes it (macOS: /var/folders/… → /private/var/folders/…), case ignored.</summary>
+    private static string Normalize(string path) => ThixGit.Core.Infrastructure.GitParsers.NormalizePath(path).ToLowerInvariant();
 
     private static bool SamePath(string a, string b) => Normalize(a) == Normalize(b);
 

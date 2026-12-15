@@ -287,9 +287,11 @@ public static class AutoFetchService
 
 public static class CredentialService
 {
-    /// <summary>Answers a git/ssh askpass prompt ("Username for 'https://github.com': ", "Password for 'https://user@github.com': ",
-    /// "Enter passphrase for key '…': "). From an account matching the host first; else asks the UI (PromptRequested) – null = cancel.</summary>
+    /// <summary>Answers a git/ssh askpass prompt ("Username for 'https://github.com': ", "Enter passphrase for key '…': ") with the UI
+    /// (PromptRequested) – null = cancel. Accounts never answer a prompt: they answer git's credential helper (AnswerCredential).</summary>
     public static Task<string?> AnswerAsync(string prompt);
+    /// <summary>git's credential helper request (protocol, host, port, user name – parsed by git) → the account's user name and token.</summary>
+    public static (string UserName, string Password)? AnswerCredential(CredentialRequest request);
     public static Func<CredentialPrompt, Task<string?>>? PromptRequested { get; set; }   // set by the app (dialog)
 }
 public sealed record CredentialPrompt(string Prompt, string? Host, bool IsSecret, bool IsPassphrase);
@@ -356,6 +358,9 @@ const int DefaultMarkerSize = 7; Task<int> MarkerSizeAsync(string root, string p
 // CredentialService
 void Start(string executablePath); void Stop(); bool IsStarted; IDisposable BeginBackground();   // background: accounts only, no dialog
 Task<string?> AnswerAsync(string prompt, bool allowDialog); ParsedCredentialPrompt Parse(string prompt); string UserNameFor(HostingAccount a);
+CredentialRequest? ParseCredentialRequest(string text); (string UserName, string Password)? AnswerCredential(CredentialRequest request);
+record CredentialRequest(string Protocol, string Host, int? Port, string? UserName);   // exact scheme + host + port (default port when none)
+// AccountService: Token(a) only for the address it was typed for; IsTokenForOtherAddress(a); OriginOf(a) → (Scheme, Host, Port)
 enum CredentialPromptKind { Username, Password, Passphrase, HostKey, Other }
 record ParsedCredentialPrompt(CredentialPromptKind Kind, string? Scheme, string? Host, int? Port, string? UserName) { IsSecret; IsHttp; }
 // AutoFetchService
@@ -363,7 +368,8 @@ Task<int> FetchNowAsync(); bool IsStarted; IReadOnlyList<string> WatchedRoots; T
 // AppSettings
 int AutoFetchMinutes = 10;                                          // 0 = off; SettingsService refuses < 0 and > MaxAutoFetchMinutes (1440)
 // Infrastructure
-sealed class AskpassPipe : IDisposable { Start(answer); Name; IsInvocation(args); RunClient(args, stdout); AskAsync(pipe, prompt, mode); }
+sealed class AskpassPipe : IDisposable { Start(answer[, credential]); Name; IsInvocation(args); RunClient(args, stdout); AskAsync(pipe, prompt, mode);
+    IsCredentialHelperInvocation(args); RunCredentialHelper(args, stdin, stdout); }   // "ThixGit --credential-helper get|store|erase"
 sealed record RepositoryWatcherOptions(TimeSpan Debounce) { Default = 300 ms }
 sealed class RepositoryWatcher(string root, RepositoryWatcherOptions? options = null) : IDisposable
     { event EventHandler<RepositoryChangeKind> Changed; string Root; bool IsWatching; static ClassifyGitPath(path); static Combine(a, b); }

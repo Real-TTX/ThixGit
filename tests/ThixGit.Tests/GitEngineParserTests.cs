@@ -333,6 +333,42 @@ public sealed class GitEngineParserTests
         Assert.Equal(["/opt/homebrew/bin/git"], withoutTools.Select(candidate => candidate.Path)); // the stub of /usr/bin only asks for the tools
         var withTools = GitLocator.Candidates("", "", windows: false, mac: true, null, null, "/data/git", () => true, macPresent.Contains);
         Assert.Equal([("/usr/bin/git", "Xcode"), ("/opt/homebrew/bin/git", "Homebrew")], withTools);
+
+        // PATH is split with the separator of the platform asked about, whatever the host is (':' on macOS, ';' on Windows)
+        var fromPath = GitLocator.Candidates("", "/nothing:/opt/tools/bin", windows: false, mac: true, null, null, "/data/git", () => false,
+            path => path == Path.Combine("/opt/tools/bin", "git"));
+        Assert.Equal([(Path.Combine("/opt/tools/bin", "git"), "PATH")], fromPath);
+    }
+
+    [Fact]
+    public void Missing_Xcode_tools_are_asked_for_again_until_they_are_installed()
+    {
+        var previous = GitLocator.XcodeToolsProbe;
+        var asked = 0;
+        var installed = false;
+        GitLocator.XcodeToolsProbe = () =>
+        {
+            asked++;
+            return installed;
+        };
+        GitLocator.ResetXcodeToolsForTests();
+        try
+        {
+            // before Apple's installer finished: missing – and asked again at the next search ("Erneut suchen" after "Git installieren")
+            Assert.False(GitLocator.HasXcodeTools());
+            Assert.False(GitLocator.HasXcodeTools());
+            installed = true;
+            Assert.True(GitLocator.HasXcodeTools());
+
+            // installed is remembered
+            Assert.True(GitLocator.HasXcodeTools());
+            Assert.Equal(3, asked);
+        }
+        finally
+        {
+            GitLocator.XcodeToolsProbe = previous;
+            GitLocator.ResetXcodeToolsForTests();
+        }
     }
 
     private const string ReleaseJson = """

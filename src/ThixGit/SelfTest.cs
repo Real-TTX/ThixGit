@@ -146,6 +146,7 @@ internal static class SelfTest
         }
 
         await Check("askpass (pipe, this program as git's askpass)", CheckAskpassAsync);
+        await Check("credential helper (pipe, this program as git's credential helper)", CheckCredentialHelperAsync);
 
         await Check("windows and bindings", async () =>
         {
@@ -250,6 +251,42 @@ internal static class SelfTest
         await process.WaitForExitAsync(timeout.Token);
         Ensure(process.ExitCode == 0, $"askpass ended with {process.ExitCode}");
         Ensure(output == "geheim-✓\n", "askpass printed something else than the answer");
+        return "";
+    }
+
+    /// <summary>
+    /// git's credential helper as git runs it: this executable with "--credential-helper get", git's request on standard input and the pipe in
+    /// its environment prints the app's answer (and nothing else) and ends with 0 – without starting any UI.
+    /// </summary>
+    private static async Task<string> CheckCredentialHelperAsync()
+    {
+        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("no process path");
+        if (!Path.GetFileNameWithoutExtension(executable).Equals(AppInfo.ProductName, StringComparison.OrdinalIgnoreCase))
+        {
+            return "skipped (not the ThixGit executable)";
+        }
+
+        using var pipe = AskpassPipe.Start((_, _, _) => Task.FromResult<string?>(null),
+            (request, _) => Task.FromResult<string?>(request == "protocol=https\nhost=selbsttest.invalid\n" ? "username=selbst\npassword=geheim-✓\n" : null));
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            StandardOutputEncoding = new UTF8Encoding(false),
+            CreateNoWindow = true,
+        };
+        start.ArgumentList.Add(AskpassPipe.CredentialHelperArgument);
+        start.ArgumentList.Add("get");
+        start.Environment[AskpassPipe.PipeVariable] = pipe.Name;
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("the credential helper did not start");
+        await process.StandardInput.BaseStream.WriteAsync(new UTF8Encoding(false).GetBytes("protocol=https\nhost=selbsttest.invalid\n\n"));
+        process.StandardInput.Close();
+        var output = await process.StandardOutput.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await process.WaitForExitAsync(timeout.Token);
+        Ensure(process.ExitCode == 0, $"the credential helper ended with {process.ExitCode}");
+        Ensure(output == "username=selbst\npassword=geheim-✓\n", "the credential helper printed something else than the answer");
         return "";
     }
 

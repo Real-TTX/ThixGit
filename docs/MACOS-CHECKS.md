@@ -11,7 +11,10 @@ ThixGit wird auf Windows entwickelt; der Mac-Teil läuft in der CI nur durch Bui
 4. **Bei der Anmeldung starten:** einschalten, abmelden, anmelden – ThixGit startet unsichtbar in der Menüleiste.
 5. **MatCloud:** Einstellungen › Cloud › „Im Browser anmelden“, Code im Browser bestätigen; der Status unten links zeigt „Synchronisiert“.
 6. **Nach einem Update:** startet ThixGit wieder in der Menüleiste; fragt macOS etwas neu ab (Ad-hoc-Signatur), bitte notieren.
-7. **Anmeldedaten für Git (askpass):** `ThixGit.app/Contents/MacOS/ThixGit --self-test /tmp/st.txt` – die Zeile „askpass“ muss ok sein.
+7. **Anmeldedaten für Git (askpass, Credential-Helper):** `ThixGit.app/Contents/MacOS/ThixGit --self-test /tmp/st.txt` – die Zeilen
+   „askpass“ und „credential helper“ müssen ok sein. Ein Token im Schlüsselbund schreibt ThixGit selbst (Security-Framework): ein Token,
+   den eine ältere Version über `security` gespeichert hat, fragt einmal „ThixGit möchte auf den Schlüsselbund zugreifen“ – „Immer
+   erlauben“; nach einem Update (Ad-hoc-Signatur) kann die Frage wiederkommen, bitte notieren.
    Mit einem Konto (GitHub-Token) ein privates https-Repository abrufen: es darf kein Terminal-Prompt kommen (notieren, ob der
    Schlüsselbund von git – osxkeychain – zuerst antwortet). Mit einem ssh-Schlüssel mit Passphrase: ThixGit fragt nach der Passphrase (sobald der Dialog da ist).
 8. **Änderungen von außen:** eine Datei im geöffneten Repository im Finder/Editor ändern – die Ansicht aktualisiert sich (FSEvents).

@@ -105,7 +105,7 @@ public sealed class SeamUiTests
                 Assert.Equal("Anmeldeformular", (await GitService.CommitDetailsAsync(sample.AtlasRoot, sample.DetailsSha)).Commit.Subject);
 
                 // the records point at the repositories; origin on GitHub matches the account and the made-up GitHub answers
-                Assert.Equal(sample.AtlasRoot, RepositoryService.LocalPath(sample.Atlas!), ignoreCase: true);
+                Assert.True(GitParsers.SamePath(sample.AtlasRoot, RepositoryService.LocalPath(sample.Atlas!)!));
                 Assert.Equal(["Atlas Web", "Begrüßer"], sample.OpenTabs.Select(record => record.Name));
                 var hosted = HostingService.Match(SampleRepositories.AtlasRemoteUrl);
                 Assert.NotNull(hosted);
