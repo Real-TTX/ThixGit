@@ -240,7 +240,9 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   `AskpassPipe.IsInvocation`: `THIXGIT_ASKPASS_PIPE` set and the first argument not a `--…` option (`--askpass <prompt>` works too); it asks
   the running app through the pipe, prints the answer + newline (UTF-8) and ends with 0 – else prints nothing and ends with 1, so git fails at
   once. No UI, no log, ~150 ms in the trimmed build. The pipe (`Infrastructure/AskpassPipe`): random name per start, Windows named pipe with
-  `CurrentUserOnly`, macOS/Linux a Unix socket `$TMPDIR/thixgit-<id>` (0600, peer user checked); one request per connection, frames = int32
+  `CurrentUserOnly` on the server – the client checks the owner itself (`IsTrustedOwner`: this user, the token's owner, or Administrators
+  for an elevated administrator – .NET's client check compares token owners, which differ for a helper git starts through its MSYS sh),
+  macOS/Linux a Unix socket `$TMPDIR/thixgit-<id>` (0600, peer user checked); one request per connection, frames = int32
   length + UTF-8 (`-1` = no answer), first line = askpass mode (`interactive`/`background`) or `credential`; hand-written for the trimmer.
   `CredentialService.Start(exe)` (App start-up, only when the process is ThixGit itself – never a test host) sets `GitCli.AskpassEnvironment`
   (+ `SSH_ASKPASS_REQUIRE=force`, `THIXGIT_ASKPASS_MODE`). Answers are never logged. The self test runs both round trips (askpass, helper).
