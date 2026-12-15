@@ -1,0 +1,233 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using MatDesktop;
+using ThixGit.Core.Business;
+using ThixGit.Core.Git;
+
+namespace ThixGit.Views;
+
+/// <summary>
+/// The right panel for a commit: its subject and body, the author with an initials avatar (the lane colour of the graph), the dates, the
+/// SHA with "Kopieren", the parents as links, and the changed files (flat or as a tree, +/− counts). A click on a file raises
+/// <see cref="FileActivated"/> – the view shows its diff in the centre. Also shows a comparison of two commits (<see cref="ShowComparison"/>).
+/// </summary>
+public sealed class CommitDetailsPanel : UserControl
+{
+    private readonly string _root;
+    private readonly TextBlock _caption = RepoUi.Caption("Commit");
+    private readonly SelectableTextBlock _sha = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _copy = RepoUi.IconButton("copy", "SHA kopieren", 26, 14);
+    private readonly SelectableTextBlock _subject = new() { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold };
+    private readonly SelectableTextBlock _body = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly ContentControl _avatar = new();
+    private readonly TextBlock _author = new() { FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _authored = RepoUi.Muted();
+    private readonly TextBlock _committed = RepoUi.Muted();
+    private readonly WrapPanel _parents = new() { Orientation = Orientation.Horizontal };
+    private readonly StackPanel _parentsRow;
+    private readonly StackPanel _person;
+    private readonly TextBlock _filesSummary = RepoUi.Muted();
+    private readonly Button _flat = RepoUi.IconButton("list", "Als Liste", 26, 14);
+    private readonly Button _tree = RepoUi.IconButton("folder", "Als Baum (nach Ordnern)", 26, 14);
+    private readonly TextBlock _loading = RepoUi.Muted("Lädt …");
+    private int _version;
+
+    public CommitDetailsPanel(string root)
+    {
+        _root = root;
+        _sha.Use(SelectableTextBlock.FontFamilyProperty, "Mat.Mono").Use(SelectableTextBlock.FontSizeProperty, "Mat.FontSizeSm")
+            .Use(SelectableTextBlock.ForegroundProperty, "Mat.TextMuted");
+        _subject.Use(SelectableTextBlock.FontSizeProperty, "Mat.FontSizeLg").Use(SelectableTextBlock.ForegroundProperty, "Mat.Text");
+        _body.Use(SelectableTextBlock.FontSizeProperty, "Mat.FontSizeSm").Use(SelectableTextBlock.ForegroundProperty, "Mat.TextMuted");
+        _author.Use(TextBlock.FontSizeProperty, "Mat.FontSizeSm");
+        _copy.Click += async (_, _) =>
+        {
+            if (Sha is { } sha)
+            {
+                await Ui.CopyTextAsync(this, sha);
+            }
+        };
+        _flat.Click += (_, _) => SetTree(false);
+        _tree.Click += (_, _) => SetTree(true);
+        Files.FileActivated += (_, file) => FileActivated?.Invoke(this, file);
+
+        var shaRow = new DockPanel { Children = { _caption } };
+        DockPanel.SetDock(_caption, Dock.Left);
+        _caption.Margin = new Thickness(0, 0, 10, 0);
+        DockPanel.SetDock(_copy, Dock.Right);
+        shaRow.Children.Add(_copy);
+        shaRow.Children.Add(_sha);
+
+        var names = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { _author, _authored, _committed } };
+        _person = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _avatar, names } };
+        _parentsRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { RepoUi.Muted("Eltern"), _parents },
+        };
+
+        var header = new StackPanel
+        {
+            Spacing = 12,
+            Margin = new Thickness(18, 16, 18, 12),
+            Children = { shaRow, _subject, _body, _person, _parentsRow },
+        };
+
+        var filesHead = new DockPanel { Margin = new Thickness(18, 10, 12, 6) };
+        var switches = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { _flat, _tree } };
+        DockPanel.SetDock(switches, Dock.Right);
+        filesHead.Children.Add(switches);
+        filesHead.Children.Add(_filesSummary);
+
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*") };
+        layout.Children.Add(new ScrollViewer { Content = header, MaxHeight = 320, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        var line = RepoUi.Line();
+        Grid.SetRow(line, 1);
+        layout.Children.Add(line);
+        Grid.SetRow(filesHead, 2);
+        layout.Children.Add(filesHead);
+        Files.Margin = new Thickness(8, 0, 8, 8);
+        Grid.SetRow(Files, 3);
+        layout.Children.Add(Files);
+        _loading.Margin = new Thickness(18);
+        _loading.IsVisible = false;
+        Grid.SetRow(_loading, 3);
+        layout.Children.Add(_loading);
+        Content = layout;
+        AutomationProperties.SetName(this, "Commit-Details");
+        SetTree(false);
+    }
+
+    /// <summary>The commit shown (null: nothing yet, or a comparison).</summary>
+    public string? Sha { get; private set; }
+
+    /// <summary>The comparison shown (from, to) – null for a single commit.</summary>
+    public (string From, string To)? Comparison { get; private set; }
+
+    public CommitDetails? Details { get; private set; }
+
+    public ChangeList Files { get; } = new(ChangeListKind.Commit);
+
+    public string SubjectText => _subject.Text ?? "";
+
+    public string BodyText => _body.Text ?? "";
+
+    /// <summary>A file of the commit was clicked.</summary>
+    public event EventHandler<FileChange>? FileActivated;
+
+    /// <summary>A parent was clicked: select it in the graph.</summary>
+    public event EventHandler<string>? ParentActivated;
+
+    /// <summary>Loading failed (the view shows the error).</summary>
+    public event EventHandler<Exception>? Failed;
+
+    /// <summary>Loads and shows a commit (nothing happens when it is shown already, unless <paramref name="force"/>).</summary>
+    public async Task ShowAsync(string sha, int laneColor, bool force = false)
+    {
+        if (!force && Sha == sha && Comparison is null && Details is not null)
+        {
+            return;
+        }
+
+        var version = ++_version;
+        Sha = sha;
+        Comparison = null;
+        _loading.IsVisible = Details is null;
+        try
+        {
+            var details = await GitService.CommitDetailsAsync(_root, sha);
+            if (version == _version)
+            {
+                Show(details, laneColor);
+            }
+        }
+        catch (Exception exception) when (exception is GitException or Core.Models.BusinessException)
+        {
+            if (version == _version)
+            {
+                Failed?.Invoke(this, exception);
+            }
+        }
+        finally
+        {
+            if (version == _version)
+            {
+                _loading.IsVisible = false;
+            }
+        }
+    }
+
+    /// <summary>Shows loaded details (tests, snapshots).</summary>
+    public void Show(CommitDetails details, int laneColor)
+    {
+        var commit = details.Commit;
+        Details = details;
+        Sha = commit.Sha;
+        Comparison = null;
+        _caption.Text = commit.IsMerge ? "MERGE-COMMIT" : "COMMIT";
+        _sha.Text = commit.Sha[..Math.Min(10, commit.Sha.Length)];
+        ToolTip.SetTip(_sha, commit.Sha);
+        _subject.Text = commit.Subject;
+        _body.Text = commit.Body.Trim();
+        _body.IsVisible = _body.Text.Length > 0;
+        _avatar.Content = RepoUi.Avatar(commit.Author.Name, laneColor);
+        _author.Text = commit.Author.Name;
+        ToolTip.SetTip(_author, commit.Author.Email);
+        _authored.Text = $"{commit.Author.Email} · {Ui.FormatDateTime(commit.Author.When)}";
+        var committedApart = commit.Committer.Name != commit.Author.Name || commit.Committer.When != commit.Author.When;
+        _committed.Text = committedApart ? $"Committet von {commit.Committer.Name} · {Ui.FormatDateTime(commit.Committer.When)}" : "";
+        _committed.IsVisible = committedApart;
+        _person.IsVisible = true;
+        _parents.Children.Clear();
+        foreach (var parent in commit.Parents)
+        {
+            var link = new Button { Content = parent[..Math.Min(7, parent.Length)], FontFamily = MatTheme.MonoFont() }.Themed("MatButton.Link");
+            AutomationProperties.SetName(link, "Eltern-Commit " + parent);
+            ToolTip.SetTip(link, "Diesen Commit zeigen");
+            link.Click += (_, _) => ParentActivated?.Invoke(this, parent);
+            _parents.Children.Add(link);
+        }
+
+        _parentsRow.IsVisible = commit.Parents.Count > 0;
+        ShowFiles(details.Files);
+    }
+
+    /// <summary>Shows the files that differ between two commits ("Mit HEAD vergleichen").</summary>
+    public void ShowComparison(string from, string to, IReadOnlyList<FileChange> files)
+    {
+        ++_version;
+        Sha = null;
+        Details = null;
+        Comparison = (from, to);
+        _caption.Text = "VERGLEICH";
+        _sha.Text = $"{Short(from)} ↔ {Short(to)}";
+        _subject.Text = $"Unterschiede zwischen {Short(from)} und {Short(to)}";
+        _body.IsVisible = false;
+        _person.IsVisible = false;
+        _parentsRow.IsVisible = false;
+        ShowFiles(files);
+    }
+
+    private void ShowFiles(IReadOnlyList<FileChange> files)
+    {
+        var additions = files.Where(file => file.Additions > 0).Sum(file => file.Additions);
+        var deletions = files.Where(file => file.Deletions > 0).Sum(file => file.Deletions);
+        _filesSummary.Text = files.Count == 0
+            ? "Keine Dateien geändert"
+            : $"{Texts.Count(files.Count, "Datei", "Dateien")} geändert{(additions > 0 ? $"   +{additions}" : "")}{(deletions > 0 ? $"  −{deletions}" : "")}";
+        Files.Files = files;
+    }
+
+    private void SetTree(bool tree)
+    {
+        Files.IsTree = tree;
+        _flat.Opacity = tree ? 0.55 : 1;
+        _tree.Opacity = tree ? 1 : 0.55;
+    }
+
+    private static string Short(string sha) => sha.Length > 7 && sha.All(Uri.IsHexDigit) ? sha[..7] : sha;
+}

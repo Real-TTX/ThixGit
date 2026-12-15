@@ -1,0 +1,322 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using MatDesktop;
+using ThixGit.Core.Business;
+using ThixGit.Core.Git;
+
+namespace ThixGit.Views;
+
+/// <summary>
+/// The right panel for the WIP row: conflicts (resolve in the editor, ours, theirs, resolved), the unstaged and the staged files (stage,
+/// unstage, discard per file, "Alle stagen" / "Alle zurücknehmen"), and the commit message – a summary with a 72-character counter, a
+/// description, "Amend" (loads the last message) and the commit button with the number of files; Ctrl/Cmd+Enter commits. The panel only
+/// raises requests; the view runs them (errors, refresh).
+/// </summary>
+public sealed class StagingPanel : UserControl
+{
+    /// <summary>The length of a summary line git tools show in full.</summary>
+    public const int SummaryLimit = 72;
+
+    private readonly string _root;
+    private readonly TextBlock _title = new() { FontWeight = FontWeight.SemiBold };
+    private readonly TextBlock _subtitle = RepoUi.Muted();
+    private readonly TextBlock _conflictsHead = RepoUi.Caption("Konflikte");
+    private readonly TextBlock _unstagedHead = RepoUi.Caption("Nicht gestaged");
+    private readonly TextBlock _stagedHead = RepoUi.Caption("Gestaged");
+    private readonly Border _conflictsArea;
+    private readonly TextBlock _emptyUnstaged = RepoUi.Faint("Keine Änderungen");
+    private readonly TextBlock _emptyStaged = RepoUi.Faint("Noch nichts gestaged – stage Dateien mit +");
+    private string _savedSummary = "";
+    private string _savedDescription = "";
+    private int _amendVersion;
+
+    public StagingPanel(string root)
+    {
+        _root = root;
+        _title.Use(TextBlock.FontSizeProperty, "Mat.FontSizeLg").Use(TextBlock.ForegroundProperty, "Mat.Text");
+        AutomationProperties.SetName(SummaryBox, "Zusammenfassung");
+        AutomationProperties.SetName(DescriptionBox, "Beschreibung");
+        DescriptionBox.AcceptsReturn = true;
+        DescriptionBox.TextWrapping = TextWrapping.Wrap;
+        DescriptionBox.MinHeight = 76;
+        DescriptionBox.MaxHeight = 160;
+        SummaryBox.TextChanged += (_, _) => UpdateCommitState();
+        AmendBox.IsCheckedChanged += async (_, _) => await AmendChangedAsync();
+        CommitButton.Click += (_, _) => RequestCommit();
+        StageAllButton.Click += (_, _) => StageAllRequested?.Invoke(this, EventArgs.Empty);
+        UnstageAllButton.Click += (_, _) => UnstageAllRequested?.Invoke(this, EventArgs.Empty);
+        foreach (var box in new[] { SummaryBox, DescriptionBox })
+        {
+            box.AddHandler(KeyDownEvent, OnMessageKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        }
+
+        Conflicts.PrimaryRequested += (_, file) => ResolveRequested?.Invoke(this, file);
+        Conflicts.SideRequested += (_, request) => SideRequested?.Invoke(this, request);
+        Conflicts.ResolvedRequested += (_, file) => MarkResolvedRequested?.Invoke(this, file);
+        Conflicts.FileActivated += (_, file) => FileActivated?.Invoke(this, (file, ChangeListKind.Conflicted));
+        Unstaged.PrimaryRequested += (_, file) => StageRequested?.Invoke(this, [file.Path]);
+        Unstaged.DiscardRequested += (_, file) => DiscardRequested?.Invoke(this, [file]);
+        Unstaged.FileActivated += (_, file) => FileActivated?.Invoke(this, (file, ChangeListKind.Unstaged));
+        Staged.PrimaryRequested += (_, file) => UnstageRequested?.Invoke(this, [file.Path]);
+        Staged.FileActivated += (_, file) => FileActivated?.Invoke(this, (file, ChangeListKind.Staged));
+        Unstaged.FileContextRequested += (_, item) => FileContextRequested?.Invoke(this, (item.File, ChangeListKind.Unstaged, item.Anchor));
+        Staged.FileContextRequested += (_, item) => FileContextRequested?.Invoke(this, (item.File, ChangeListKind.Staged, item.Anchor));
+        Conflicts.FileContextRequested += (_, item) => FileContextRequested?.Invoke(this, (item.File, ChangeListKind.Conflicted, item.Anchor));
+
+        var header = new StackPanel { Spacing = 2, Margin = new Thickness(18, 16, 18, 10), Children = { _title, _subtitle } };
+
+        _conflictsArea = new Border
+        {
+            Margin = new Thickness(10, 0, 10, 8),
+            Padding = new Thickness(0, 8, 0, 4),
+            BorderThickness = new Thickness(1),
+            Child = new DockPanel { Children = { Head(_conflictsHead, null), Conflicts } },
+        }.Use(Border.BackgroundProperty, "Mat.DangerBg").Use(Border.CornerRadiusProperty, "Mat.RadiusLg").Use(Border.BorderBrushProperty, "Mat.DangerLine");
+        Conflicts.MaxHeight = 200;
+
+        var unstaged = Area(_unstagedHead, StageAllButton, Unstaged, _emptyUnstaged);
+        var staged = Area(_stagedHead, UnstageAllButton, Staged, _emptyStaged);
+
+        Counter.HorizontalAlignment = HorizontalAlignment.Right;
+        var summaryLabel = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+        DockPanel.SetDock(Counter, Dock.Right);
+        summaryLabel.Children.Add(Counter);
+        summaryLabel.Children.Add(new TextBlock { Text = "Commit-Nachricht" }.Themed("MatText.FieldLabel"));
+        var commitRow = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+        DockPanel.SetDock(CommitButton, Dock.Right);
+        commitRow.Children.Add(CommitButton);
+        AmendBox.VerticalAlignment = VerticalAlignment.Center;
+        commitRow.Children.Add(AmendBox);
+        var hint = RepoUi.Faint($"{Ui.CommandKey.Name}+Enter committet");
+        hint.HorizontalAlignment = HorizontalAlignment.Right;
+        var commitBox = new StackPanel
+        {
+            Spacing = 8,
+            Margin = new Thickness(18, 12, 18, 16),
+            Children = { summaryLabel, SummaryBox, DescriptionBox, commitRow, hint },
+        };
+
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto,*,Auto,Auto") };
+        layout.Children.Add(header);
+        Grid.SetRow(_conflictsArea, 1);
+        layout.Children.Add(_conflictsArea);
+        Grid.SetRow(unstaged, 2);
+        layout.Children.Add(unstaged);
+        var middle = RepoUi.Line();
+        middle.Margin = new Thickness(18, 4, 18, 4);
+        Grid.SetRow(middle, 3);
+        layout.Children.Add(middle);
+        Grid.SetRow(staged, 4);
+        layout.Children.Add(staged);
+        var bottom = RepoUi.Line();
+        Grid.SetRow(bottom, 5);
+        layout.Children.Add(bottom);
+        Grid.SetRow(commitBox, 6);
+        layout.Children.Add(commitBox);
+        Content = layout;
+        AutomationProperties.SetName(this, "Staging");
+        UpdateCommitState();
+    }
+
+    public ChangeList Conflicts { get; } = new(ChangeListKind.Conflicted);
+
+    public ChangeList Unstaged { get; } = new(ChangeListKind.Unstaged);
+
+    public ChangeList Staged { get; } = new(ChangeListKind.Staged);
+
+    public TextBox SummaryBox { get; } = new() { Watermark = "Zusammenfassung (Pflicht)" };
+
+    public TextBox DescriptionBox { get; } = new() { Watermark = "Beschreibung (optional)" };
+
+    public CheckBox AmendBox { get; } = new() { Content = "Amend" };
+
+    public Button CommitButton { get; } = new Button { Content = new Controls.IconLabel { Icon = "check", Text = "Commit" } }.Themed("MatButton.Primary");
+
+    public Button StageAllButton { get; } = RepoUi.SmallButton("plus", "Alle stagen");
+
+    public Button UnstageAllButton { get; } = RepoUi.SmallButton("minus", "Alle zurücknehmen");
+
+    /// <summary>"23 / 72" – amber beyond the limit.</summary>
+    public TextBlock Counter { get; } = new TextBlock { VerticalAlignment = VerticalAlignment.Center }.Use(TextBlock.FontSizeProperty, "Mat.FontSizeXs");
+
+    public WorkingTreeStatus? Status { get; private set; }
+
+    /// <summary>The full message: summary, an empty line, the description.</summary>
+    public string Message
+    {
+        get
+        {
+            var summary = (SummaryBox.Text ?? "").Trim();
+            var description = (DescriptionBox.Text ?? "").Trim();
+            return description.Length == 0 ? summary : $"{summary}\n\n{description}";
+        }
+    }
+
+    public event EventHandler<IReadOnlyList<string>>? StageRequested;
+
+    public event EventHandler<IReadOnlyList<string>>? UnstageRequested;
+
+    public event EventHandler<IReadOnlyList<FileChange>>? DiscardRequested;
+
+    public event EventHandler? StageAllRequested;
+
+    public event EventHandler? UnstageAllRequested;
+
+    public event EventHandler<FileChange>? ResolveRequested;
+
+    public event EventHandler<(FileChange File, ConflictSide Side)>? SideRequested;
+
+    public event EventHandler<FileChange>? MarkResolvedRequested;
+
+    public event EventHandler<(FileChange File, ChangeListKind Kind)>? FileActivated;
+
+    public event EventHandler<(FileChange File, ChangeListKind Kind, Control Anchor)>? FileContextRequested;
+
+    public event EventHandler<CommitRequest>? CommitRequested;
+
+    /// <summary>Reading the last message for Amend failed.</summary>
+    public event EventHandler<Exception>? Failed;
+
+    /// <summary>Shows the state of the working tree (the message the person typed stays).</summary>
+    public void Update(WorkingTreeStatus status)
+    {
+        Status = status;
+        var changes = status.Staged.Count + status.Unstaged.Count + status.Conflicted.Count;
+        _title.Text = changes == 0 ? "Keine Änderungen" : $"{Texts.Count(changes, "Änderung", "Änderungen")}";
+        _subtitle.Text = status.Branch is { } branch ? $"Arbeitskopie auf {branch}" : "Arbeitskopie (losgelöster HEAD)";
+        Conflicts.Files = status.Conflicted;
+        Unstaged.Files = status.Unstaged;
+        Staged.Files = status.Staged;
+        _conflictsArea.IsVisible = status.Conflicted.Count > 0;
+        _conflictsHead.Text = $"KONFLIKTE · {status.Conflicted.Count}";
+        _unstagedHead.Text = $"NICHT GESTAGED · {status.Unstaged.Count}";
+        _stagedHead.Text = $"GESTAGED · {status.Staged.Count}";
+        _emptyUnstaged.IsVisible = status.Unstaged.Count == 0;
+        _emptyStaged.IsVisible = status.Staged.Count == 0;
+        StageAllButton.IsEnabled = status.Unstaged.Count > 0;
+        UnstageAllButton.IsEnabled = status.Staged.Count > 0;
+        if (status.Operation == RepositoryOperation.Merge && SummaryBox.Text is null or "" && status.OperationDetail is { Length: > 0 } merged)
+        {
+            SummaryBox.Text = $"Merge {merged}";
+        }
+
+        UpdateCommitState();
+    }
+
+    /// <summary>After a commit: empty boxes, Amend off.</summary>
+    public void ClearMessage()
+    {
+        _amendVersion++;
+        _savedSummary = _savedDescription = "";
+        AmendBox.IsChecked = false;
+        SummaryBox.Text = "";
+        DescriptionBox.Text = "";
+        UpdateCommitState();
+    }
+
+    /// <summary>Commits as the button does (when it is enabled).</summary>
+    public void RequestCommit()
+    {
+        UpdateCommitState();
+        if (!CommitButton.IsEnabled)
+        {
+            return;
+        }
+
+        CommitRequested?.Invoke(this, new CommitRequest(Message, Amend: AmendBox.IsChecked == true, AllowEmpty: Status?.Operation == RepositoryOperation.Merge));
+    }
+
+    private void OnMessageKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(Ui.CommandKey.Modifier))
+        {
+            e.Handled = true;
+            RequestCommit();
+        }
+    }
+
+    private void UpdateCommitState()
+    {
+        var length = (SummaryBox.Text ?? "").Trim().Length;
+        Counter.Text = $"{length} / {SummaryLimit}";
+        Counter.Use(TextBlock.ForegroundProperty, length > SummaryLimit ? "Mat.WarningText" : "Mat.TextFaint");
+        ToolTip.SetTip(Counter, length > SummaryLimit ? "Die Zusammenfassung ist länger als 72 Zeichen – viele Werkzeuge kürzen sie." : "Zeichen der Zusammenfassung");
+        var staged = Status?.Staged.Count ?? 0;
+        var amend = AmendBox.IsChecked == true;
+        var conflicts = Status?.Conflicted.Count ?? 0;
+        var merging = Status?.Operation == RepositoryOperation.Merge;
+        CommitButton.IsEnabled = length > 0 && conflicts == 0 && (staged > 0 || amend || merging);
+        var text = amend
+            ? staged > 0 ? $"Amend mit {Texts.Count(staged, "Datei", "Dateien")}" : "Commit ändern"
+            : staged > 0 ? $"{Texts.Count(staged, "Datei", "Dateien")} committen" : merging ? "Merge committen" : "Commit";
+        CommitButton.Content = new Controls.IconLabel { Icon = "check", Text = text };
+        AutomationProperties.SetName(CommitButton, text);
+        ToolTip.SetTip(CommitButton, conflicts > 0 ? "Erst die Konflikte lösen" : staged == 0 && !amend && !merging ? "Stage zuerst Dateien" : $"{text} ({Ui.CommandKey.Name}+Enter)");
+    }
+
+    private async Task AmendChangedAsync()
+    {
+        var version = ++_amendVersion;
+        if (AmendBox.IsChecked != true)
+        {
+            SummaryBox.Text = _savedSummary;
+            DescriptionBox.Text = _savedDescription;
+            UpdateCommitState();
+            return;
+        }
+
+        _savedSummary = SummaryBox.Text ?? "";
+        _savedDescription = DescriptionBox.Text ?? "";
+        try
+        {
+            var message = await GitService.LastCommitMessageAsync(_root);
+            if (version != _amendVersion)
+            {
+                return;
+            }
+
+            var lines = message.Replace("\r", "", StringComparison.Ordinal).Split('\n');
+            SummaryBox.Text = lines[0];
+            DescriptionBox.Text = string.Join('\n', lines.Skip(1)).Trim();
+        }
+        catch (Exception exception) when (exception is GitException or Core.Models.BusinessException)
+        {
+            AmendBox.IsChecked = false;
+            Failed?.Invoke(this, exception);
+        }
+
+        UpdateCommitState();
+    }
+
+    private static DockPanel Head(TextBlock caption, Button? button)
+    {
+        var head = new DockPanel { Margin = new Thickness(18, 0, 14, 4), Height = 30 };
+        if (button is not null)
+        {
+            DockPanel.SetDock(button, Dock.Right);
+            head.Children.Add(button);
+        }
+
+        head.Children.Add(caption);
+        DockPanel.SetDock(head, Dock.Top);
+        return head;
+    }
+
+    private static Grid Area(TextBlock caption, Button button, ChangeList list, TextBlock empty)
+    {
+        var area = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), MinHeight = 90 };
+        area.Children.Add(Head(caption, button));
+        list.Margin = new Thickness(8, 0, 8, 0);
+        Grid.SetRow(list, 1);
+        area.Children.Add(list);
+        empty.Margin = new Thickness(18, 4, 18, 0);
+        empty.VerticalAlignment = VerticalAlignment.Top;
+        Grid.SetRow(empty, 1);
+        area.Children.Add(empty);
+        return area;
+    }
+}

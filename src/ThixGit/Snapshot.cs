@@ -17,7 +17,7 @@ namespace ThixGit;
 /// pictures of the design system and of docs/images, in MatDesktop's look. It works in a temporary data folder (Program sets it) with a pinned
 /// clock, version 1.0.0 on the release channel and a fixed computer name: no git, tray icon, registry value, network or update check is touched.
 /// </summary>
-internal static class Snapshot
+internal static partial class Snapshot
 {
     public const string Argument = "--snapshot";
 
