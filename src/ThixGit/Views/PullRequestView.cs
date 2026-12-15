@@ -41,7 +41,10 @@ public sealed class PullRequestView : UserControl
         };
         var facts = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("Auto,Auto,Auto"), ColumnSpacing = 18, RowSpacing = 8 };
         AddFact(facts, 0, "Autor", pull.Author);
-        AddFact(facts, 1, "Stand", $"{Texts.Ago(pull.UpdatedAt)} · {Ui.FormatDateTime(pull.UpdatedAt)}");
+        // "vor 12 Min. · Heute, 10:12" – once the relative words name the day themselves, the date and time alone
+        var ago = Texts.Ago(pull.UpdatedAt);
+        var full = Ui.FormatDateTime(pull.UpdatedAt);
+        AddFact(facts, 1, "Stand", ago.StartsWith("vor ", StringComparison.Ordinal) || ago == "gerade eben" ? $"{ago} · {full}" : full);
         AddFact(facts, 2, "Adresse", pull.WebUrl);
 
         OpenButton = PageLayout.Primary("external", "Im Browser öffnen");

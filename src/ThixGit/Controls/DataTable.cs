@@ -319,6 +319,14 @@ public sealed class DataTable : Grid
 
     /// <summary>A small badge ("Home Assistant", "UniFi-Konsole").</summary>
     public static Border Badge(string text, bool soft = true) => new Border { Child = new TextBlock { Text = text }, HorizontalAlignment = HorizontalAlignment.Left }.Themed(soft ? "MatBadge.Soft" : "MatBadge");
+
+    /// <summary>A badge quieter than <see cref="Badge"/>: no fill, a hairline and the muted text (beside a soft one it reads as "the other way").</summary>
+    public static Border QuietBadge(string text)
+    {
+        var label = new TextBlock { Text = text }.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
+        return new Border { Child = label, HorizontalAlignment = HorizontalAlignment.Left, BorderThickness = new Thickness(1) }
+            .Themed("MatBadge.Soft").Use(Border.BackgroundProperty, "Mat.Surface").Use(Border.BorderBrushProperty, "Mat.Border");
+    }
 }
 
 /// <summary>

@@ -91,9 +91,12 @@ public sealed record RepositoryFolder : ThixGitEntity
     public const int MinScanDepth = 1;
     public const int MaxScanDepth = 8;
 
-    /// <summary>The folder names a scan never goes into by default (build output, packages, caches).</summary>
+    /// <summary>
+    /// The folder names a scan never goes into by default (build output, packages). Hidden folders (".venv", ".cache" …) need no entry: a
+    /// scan never goes into them.
+    /// </summary>
     public static readonly IReadOnlyList<string> DefaultExcludes =
-        ["node_modules", "bin", "obj", ".venv", "vendor", "target", "dist", "build", ".cache", "Library"];
+        ["node_modules", "bin", "obj", "vendor", "target", "dist", "build", "Library"];
 
     public string Name { get; init; } = "";
 

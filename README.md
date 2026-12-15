@@ -16,7 +16,8 @@ bleiben auf dem Computer.
 ## Was ThixGit kann
 
 - **Ein Repository, schnell gewechselt:** oben in der Titelleiste steht das offene Repository mit Status-Punkt und Branch; ein Klick (oder
-  Strg/⌘+O) zeigt die anderen – Favoriten zuerst, dann zuletzt geöffnet, mit Suche bei vielen –, dazu Hinzufügen, Klonen, Neu. Strg+Tab
+  Strg/⌘+O) zeigt die anderen – Favoriten zuerst, dann je Projektordner, dann die übrigen, mit Suche bei vielen –, dazu Hinzufügen,
+  Projektordner hinzufügen, Klonen, Neu. Strg+Tab
   springt zum vorigen zurück; die letzten drei bleiben geladen. Das offene Repository kommt beim nächsten Start wieder, F5 lädt neu.
 - **Tabs wie in einem Editor:** „Verlauf“ und „Änderungen“ stehen fest, dazu öffnest du Commits (Doppelklick im Graph), Stashes, Vergleiche,
   Dateiverlauf, Blame und Pull Requests in eigenen Tabs – Schließen mit ×, mittlerer Maustaste oder Strg/⌘+W, wechseln mit Strg+Bild auf/ab.
@@ -38,6 +39,11 @@ bleiben auf dem Computer.
   farbig getrennt) mit „Konflikt lösen …“, „Unsere Seite nehmen“, „Ihre Seite nehmen“; Konflikt-Editor mit Ours / Basis / Theirs je
   Konflikt und frei bearbeitbarem Ergebnis.
 - **Interaktives Rebase:** Reihenfolge ändern, Übernehmen, Umformulieren, Zusammenfassen, Verwerfen – mit Vorschau, was bleibt.
+- **Projektordner:** statt jedes Repository einzeln hinzuzufügen, wählst du den Ordner, in dem sie liegen (z. B. `C:\Users\Anna\Source`).
+  ThixGit findet darin alle Repositories selbst – bis zur gewählten Tiefe, ohne `node_modules`, `bin`, `obj` & Co. –, nimmt neue von
+  allein auf (oder fragt erst, wenn du es so willst), merkt, wenn eins verschwindet, und meldet sich im Infobereich („2 neue Repositories in
+  Source“). Ein entferntes Repository nimmt der Ordner nicht wieder auf, bis du „Wieder aufnehmen“ wählst. Mit der MatCloud hat jeder
+  Computer seinen eigenen Ordner; ein Repository, das ein anderer Computer schon kennt, wird übernommen statt doppelt angelegt.
 - **Klonen, Neues Repository, Hinzufügen:** klonen aus einer Adresse oder direkt aus deinem Konto, neue Repositories mit .gitignore und README.
 - **Profile** (Name, E-Mail, Signieren mit SSH oder OpenPGP) je Repository und **Konten** bei GitHub, GitLab, Gitea und MatGit: Tokens für
   Pull, Push und Pull Requests, sicher auf dem Computer (DPAPI / Schlüsselbund). Fragt git doch nach einem Passwort, fragt ThixGit – und
@@ -53,7 +59,11 @@ bleiben auf dem Computer.
 
 | Tabs für Geöffnetes | Repository wechseln |
 |---|---|
-| ![Ein Commit, ein Dateiverlauf und ein Pull Request als Tabs](docs/images/main-repository-tabs-dark.png) | ![Die Auswahl in der Titelleiste: Favoriten, zuletzt geöffnet, Klonen](docs/images/main-repository-picker-light.png) |
+| ![Ein Commit, ein Dateiverlauf und ein Pull Request als Tabs](docs/images/main-repository-tabs-dark.png) | ![Die Auswahl in der Titelleiste: Favoriten, je Projektordner, die übrigen, Klonen](docs/images/main-repository-picker-light.png) |
+
+| Projektordner | Was ein Projektordner gefunden hat |
+|---|---|
+| ![Die Projektordner Source und Kunden mit Anzahl, letzter Suche und „Neue aufnehmen“](docs/images/main-folders-light.png) | ![Aufgenommen, Bekannt, Ausgelassen; die Repositories des Ordners und „Wieder aufnehmen“](docs/images/main-folder-repositories-dark.png) |
 
 | Diff mit markierten Wörtern | Nebeneinander |
 |---|---|
@@ -85,7 +95,7 @@ Alle Bilder (hell und dunkel) liegen in [docs/images](docs/images); `ThixGit --s
 
 **In Arbeit (Nightly).** Fertig: Git-Engine (git-CLI), Commit-Graph, Repository-Ansicht (Layout 2: Auswahl in der Titelleiste, Gruppen im
 Menü, Tabs Verlauf / Änderungen), Diff, Blame,
-Dateiverlauf, Konflikt-Editor, interaktives Rebase, Rückgängig/Wiederholen, Klonen/Neu/Hinzufügen, Profile, Konten mit Pull Requests,
+Dateiverlauf, Konflikt-Editor, interaktives Rebase, Rückgängig/Wiederholen, Klonen/Neu/Hinzufügen, Projektordner, Profile, Konten mit Pull Requests,
 MatCloud-Abgleich, Setup, Updates. Auf dem Mac noch nicht von Hand geprüft ([docs/MACOS-CHECKS.md](docs/MACOS-CHECKS.md)). Das Konzept steht in
 [docs/CONCEPT.md](docs/CONCEPT.md).
 

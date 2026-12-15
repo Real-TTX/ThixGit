@@ -12,15 +12,28 @@ using ThixGit.Dialogs;
 namespace ThixGit.Pages;
 
 /// <summary>
-/// "Repositories": every repository of the list – on this computer and, with MatCloud, on the others (a record without a folder here offers
-/// "Hier klonen"). The toolbar above (search; filter Alle / Favoriten / Auf diesem Computer / a group; sort Name / Zuletzt geöffnet / Gruppe),
-/// the table, the actions below (Öffnen, Hinzufügen …, Klonen …, Neu …, Bearbeiten … Entfernen) and the create/update page of one
-/// (<see cref="RepositoryForm"/>). Opening is the window's business (<see cref="OpenRequested"/>).
+/// "Repositories" with two tabs. Repositories: every repository of the list – on this computer and, with MatCloud, on the others (a record
+/// without a folder here offers "Hier klonen"). The toolbar above (search; filter Alle / Favoriten / Auf diesem Computer / a Projektordner /
+/// Ohne Projektordner / a group; sort Name / Zuletzt geöffnet / Gruppe / Projektordner), the table (the folder column names the Projektordner),
+/// the actions below (Öffnen, Hinzufügen …, Klonen …, Neu …, Bearbeiten … Entfernen – a repository of a Projektordner is "Nicht mehr
+/// aufnehmen") and the create/update page of one (<see cref="RepositoryForm"/>). Projektordner: the folders in which ThixGit finds the
+/// repositories itself (<see cref="FolderList"/>, the page of one <see cref="FolderForm"/>). Tabs, not a menu entry of their own: a
+/// Projektordner is a way of filling this list, and the menu stays at its three pages. Opening is the window's business
+/// (<see cref="OpenRequested"/>).
 /// </summary>
 public sealed class RepositoriesPage : UserControl, IThixGitPage
 {
     private static readonly string[] FixedFilters = ["Alle", "Favoriten", "Auf diesem Computer"];
-    private static readonly string[] Sorts = ["Nach Name", "Zuletzt geöffnet", "Nach Gruppe"];
+    private static readonly string[] Sorts = ["Nach Name", "Zuletzt geöffnet", "Nach Gruppe", "Nach Projektordner"];
+
+    /// <summary>The filter entry of the repositories without a Projektordner.</summary>
+    public const string WithoutFolderFilter = "Ohne Projektordner";
+
+    private const string RepositoriesIntro =
+        "Deine Repositories – mit MatCloud auf jedem Computer dieselbe Liste, jeder mit seinem eigenen Ordner. Doppelklick öffnet eins – oben in der Titelleiste wechselst du zwischen ihnen.";
+
+    private const string FoldersIntro =
+        "Ordner, in denen deine Repositories liegen: ThixGit findet sie dort selbst, nimmt neue auf und merkt, wenn eins verschwindet. Jeder Computer hat seinen eigenen Ordner.";
 
     private readonly ListToolbar _toolbar = new("Repositories suchen", FixedFilters, Sorts);
     private readonly DataTable _table;
@@ -33,9 +46,18 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
     private readonly Button _editButton = PageLayout.Button("edit", "Bearbeiten");
     private readonly Button _removeButton = PageLayout.Delete("Entfernen");
     private readonly Control _listView;
+    private readonly TabControl _tabs = new();
+    private readonly TabItem _repositoriesTab;
+    private readonly TabItem _foldersTab;
+    private readonly TextBlock _intro = new() { Text = RepositoriesIntro };
     private readonly RepositoryForm _form = new();
+    private readonly FolderList _folders;
+    private readonly FolderForm _folderForm = new();
+    private Func<string, string> _pathDisplay = path => path;
     private IReadOnlyList<RepositoryRecord> _repositories = [];
-    private IReadOnlyList<string> _groups = [];
+    private Dictionary<Guid, RepositoryFolder> _folderById = [];
+    private IReadOnlyList<(string Key, string Label, Func<RepositoryRecord, bool>? Match)> _filters = [];
+    private int _refreshQueued;
 
     public RepositoriesPage()
     {
@@ -79,10 +101,51 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
             }
         };
         _form.OpenRequested += (_, record) => OpenRequested?.Invoke(this, record);
+        _folders = new FolderList(this);
+        _folders.NewRequested += (_, _) => ShowNewFolder();
+        _folders.EditRequested += (_, folder) => ShowFolderEdit(folder);
+        _folderForm.Closed += (_, result) =>
+        {
+            ShowFolders();
+            if (result is not null)
+            {
+                _folders.Message.Show(result.Message, InfoSeverity.Success);
+            }
+            else
+            {
+                _folders.Message.Hide();
+            }
+
+            if (result?.Select is { } id)
+            {
+                _folders.Select(id);
+            }
+        };
         _toolbar.Changed += (_, _) => Show();
-        _listView = BuildList();
+        _repositoriesTab = new TabItem { Header = "Repositories", Content = BuildList() };
+        _foldersTab = new TabItem { Header = "Projektordner", Content = _folders.Body };
+        _tabs.ItemsSource = new[] { _repositoriesTab, _foldersTab };
+        _tabs.SelectionChanged += (_, e) =>
+        {
+            if (e.Source == _tabs)
+            {
+                _intro.Text = _tabs.SelectedItem == _foldersTab ? FoldersIntro : RepositoriesIntro;
+            }
+        };
+        _listView = PageLayout.Tabbed("Repositories", _intro, _tabs);
         Content = _listView;
-        DataEvents.Changed += (_, _) => Ui.Post(Refresh);
+        DataEvents.Changed += (_, _) =>
+        {
+            // one reload per burst: a scan adds its repositories one by one (each a DataEvent, from its thread)
+            if (Interlocked.Exchange(ref _refreshQueued, 1) == 0)
+            {
+                Ui.Post(() =>
+                {
+                    Interlocked.Exchange(ref _refreshQueued, 0);
+                    Refresh();
+                });
+            }
+        };
         PickFolder = Pickers.For(this, "Repository-Ordner wählen");
         Load();
     }
@@ -94,11 +157,27 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
     public Func<string, Task<string?>> PickFolder
     {
         get => _form.PickFolder;
-        set => _form.PickFolder = value;
+        set
+        {
+            _form.PickFolder = value;
+            _folderForm.PickFolder = value;
+        }
     }
 
     /// <summary>How a folder is shown (the snapshots show a typical one instead of the temporary folder).</summary>
-    public Func<string, string> PathDisplay { get; set; } = path => path;
+    public Func<string, string> PathDisplay
+    {
+        get => _pathDisplay;
+        set
+        {
+            _pathDisplay = value;
+            _folders.PathDisplay = value;
+            _folderForm.PathDisplay = value;
+        }
+    }
+
+    /// <summary>Asks before repositories leave the list (tests answer and read the question; null: the dialog).</summary>
+    public Func<string, Task<bool>>? ConfirmRemove { get; set; }
 
     /// <summary>Makes the dialogs before they are shown (tests fill and drive them).</summary>
     public Action<ShellDialog>? DialogOpening { get; set; }
@@ -108,6 +187,27 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
     public InfoBar Message => _message;
 
     public RepositoryForm Form => _form;
+
+    /// <summary>The tabs Repositories | Projektordner.</summary>
+    public TabControl Tabs => _tabs;
+
+    public TabItem RepositoriesTab => _repositoriesTab;
+
+    public TabItem FoldersTab => _foldersTab;
+
+    /// <summary>The tab Projektordner (its table, toolbar and actions).</summary>
+    public FolderList Folders => _folders;
+
+    /// <summary>The page of one Projektordner.</summary>
+    public FolderForm FolderForm => _folderForm;
+
+    public bool IsFolderFormShown => Content == _folderForm;
+
+    /// <summary>The words under the title (they follow the tab).</summary>
+    public string IntroText => _intro.Text ?? "";
+
+    /// <summary>The entries of the filter (tests).</summary>
+    public IReadOnlyList<string> FilterLabels => _filters.Select(filter => filter.Label).ToList();
 
     public ListToolbar Toolbar => _toolbar;
 
@@ -146,6 +246,68 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
         Content = _listView;
         Load();
     }
+
+    /// <summary>The tab Projektordner.</summary>
+    public void ShowFolders()
+    {
+        Content = _listView;
+        _tabs.SelectedItem = _foldersTab;
+        Load();
+    }
+
+    /// <summary>
+    /// The tab Repositories (leaving a form or a folder's page): the picker's "Repository hinzufügen …", "Klonen …", "Neues Repository …" and
+    /// "Repositories verwalten …" – their results show in this tab's message.
+    /// </summary>
+    public void ShowRepositoryList()
+    {
+        Content = _listView;
+        _tabs.SelectedItem = _repositoriesTab;
+        Load();
+    }
+
+    /// <summary>The tab Repositories filtered to one Projektordner (a notification "2 neue Repositories in Source" leads here).</summary>
+    public void ShowFolderRepositories(Guid folderId)
+    {
+        Content = _listView;
+        _tabs.SelectedItem = _repositoriesTab;
+        Load();
+        if (RepositoryFolderService.Get(folderId) is null)
+        {
+            return;
+        }
+
+        _toolbar.Search.Text = "";
+        var index = _filters.ToList().FindIndex(filter => filter.Key == FolderFilterKey(folderId));
+        if (index >= 0)
+        {
+            _toolbar.FilterIndex = index;
+        }
+    }
+
+    /// <summary>"Projektordner hinzufügen …": the page of a new one.</summary>
+    public void ShowNewFolder()
+    {
+        Content = _folderForm;
+        _folderForm.Load(null, new RepositoryFolderInput());
+    }
+
+    /// <summary>The page of a Projektordner (<paramref name="showRepositories"/>: on its tab Repositories – what a scan found).</summary>
+    public void ShowFolderEdit(RepositoryFolder folder, bool showRepositories = false)
+    {
+        Content = _folderForm;
+        _folderForm.Load(folder, RepositoryFolderService.ToInput(folder));
+        if (showRepositories)
+        {
+            _folderForm.ShowRepositoriesTab();
+        }
+    }
+
+    /// <summary>The filter entry of a Projektordner ("Projektordner: Source").</summary>
+    public static string FolderFilterLabel(RepositoryFolder folder) => $"Projektordner: {folder.Name}";
+
+    /// <summary>The filter entry's key of a Projektordner: its id (two with one name – synced from two computers – stay apart).</summary>
+    private static string FolderFilterKey(Guid folderId) => $"folder:{folderId:N}";
 
     public void ShowNew(string folder = "")
     {
@@ -257,39 +419,69 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
         _removeButton.Click += async (_, _) => await RemoveAsync();
         ToolTip.SetTip(_addButton, "Einen Ordner dieses Computers in die Liste aufnehmen");
         ToolTip.SetTip(_initButton, "Ein neues, leeres Repository anlegen");
-        return PageLayout.List("Repositories",
-            "Deine Repositories – mit MatCloud auf jedem Computer dieselbe Liste, jeder mit seinem eigenen Ordner. Doppelklick öffnet eins – oben in der Titelleiste wechselst du zwischen ihnen.",
-            _toolbar, _message, _table,
+        return PageLayout.ListBody(_toolbar, _message, _table,
             new ActionBar { Children = { _openButton, _addButton, _cloneButton, _initButton, _editButton, _removeButton } }, _count);
     }
 
     private void Load()
     {
         _repositories = RepositoryService.List();
-        var groups = RepositoryService.Groups();
-        if (!groups.SequenceEqual(_groups) && _toolbar.Filter is { } filter)
+        LoadFolders();
+        _folders.Load();
+        var filters = new List<(string Key, string Label, Func<RepositoryRecord, bool>? Match)>
         {
-            var selected = filter.SelectedItem as string;
-            _groups = groups;
-            filter.ItemsSource = FixedFilters.Concat(groups.Select(group => $"Gruppe: {group}")).ToList();
-            filter.SelectedItem = selected is not null && ((IEnumerable<string>)filter.ItemsSource).Contains(selected) ? selected : FixedFilters[0];
+            (FixedFilters[0], FixedFilters[0], null),
+            (FixedFilters[1], FixedFilters[1], record => record.IsFavorite),
+            (FixedFilters[2], FixedFilters[2], RepositoryService.ExistsHere),
+        };
+        foreach (var folder in _folderById.Values.OrderBy(folder => folder.Name, StringComparer.CurrentCultureIgnoreCase))
+        {
+            var id = folder.Id;
+            filters.Add((FolderFilterKey(id), FolderFilterLabel(folder), record => record.FolderId == id));
+        }
+
+        if (_folderById.Count > 0)
+        {
+            filters.Add((WithoutFolderFilter, WithoutFolderFilter, record => FolderOf(record) is null));
+        }
+
+        foreach (var group in RepositoryService.Groups())
+        {
+            var label = $"Gruppe: {group}";
+            filters.Add((label, label, record => string.Equals(record.Group.Trim(), group, StringComparison.CurrentCultureIgnoreCase)));
+        }
+
+        if (!filters.Select(entry => (entry.Key, entry.Label)).SequenceEqual(_filters.Select(entry => (entry.Key, entry.Label))) && _toolbar.Filter is { } filter)
+        {
+            // the entry chosen stays chosen by its key (a renamed Projektordner keeps its filter), else Alle
+            var selectedKey = _toolbar.FilterIndex >= 0 && _toolbar.FilterIndex < _filters.Count ? _filters[_toolbar.FilterIndex].Key : null;
+            _filters = filters;
+            filter.ItemsSource = filters.Select(entry => entry.Label).ToList();
+            filter.SelectedIndex = Math.Max(0, filters.FindIndex(entry => entry.Key == selectedKey));
+        }
+        else
+        {
+            _filters = filters;
         }
 
         Show();
     }
 
+    private void LoadFolders() => _folderById = RepositoryFolderService.List().ToDictionary(folder => folder.Id);
+
+    /// <summary>The Projektordner that brought the repository (null: added by hand, or its folder is gone).</summary>
+    private RepositoryFolder? FolderOf(RepositoryRecord record) =>
+        record.FolderId is { } id && _folderById.TryGetValue(id, out var folder) ? folder : null;
+
     private void Show()
     {
         IEnumerable<RepositoryRecord> shown = _repositories.Where(record =>
-            _toolbar.Matches(record.Name, record.Description, record.Group, record.RemoteUrl, RepositoryService.LocalPath(record)));
+            _toolbar.Matches(record.Name, record.Description, record.Group, record.RemoteUrl, RepositoryService.LocalPath(record), FolderOf(record)?.Name));
         var filter = _toolbar.FilterIndex;
-        shown = filter switch
+        if (filter < _filters.Count && _filters[filter].Match is { } match)
         {
-            1 => shown.Where(record => record.IsFavorite),
-            2 => shown.Where(RepositoryService.ExistsHere),
-            >= 3 when filter - 3 < _groups.Count => shown.Where(record => string.Equals(record.Group.Trim(), _groups[filter - 3], StringComparison.CurrentCultureIgnoreCase)),
-            _ => shown,
-        };
+            shown = shown.Where(match);
+        }
         var byName = StringComparer.CurrentCultureIgnoreCase;
         var rows = new List<object>();
         switch (_toolbar.SortIndex)
@@ -303,6 +495,16 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
                     var members = group.OrderByDescending(record => record.IsFavorite).ThenBy(record => record.Name, byName).ToList();
                     rows.Add(new TableGroup(group.Key.Length == 0 ? "-" : group.Key, group.Key.Length == 0 ? "Ohne Gruppe" : group.Key,
                         Texts.Count(members.Count, "Repository", "Repositories"), "layers"));
+                    rows.AddRange(members);
+                }
+
+                break;
+            case 3:
+                foreach (var group in shown.GroupBy(FolderOf).OrderBy(group => group.Key is null).ThenBy(group => group.Key?.Name, byName))
+                {
+                    var members = group.OrderByDescending(record => record.IsFavorite).ThenBy(record => record.Name, byName).ToList();
+                    rows.Add(new TableGroup(group.Key?.Id.ToString() ?? "-", group.Key?.Name ?? WithoutFolderFilter,
+                        Texts.Count(members.Count, "Repository", "Repositories"), group.Key is null ? "list" : "folder"));
                     rows.AddRange(members);
                 }
 
@@ -351,21 +553,21 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
             return;
         }
 
-        var what = records.Count == 1 ? $"„{records[0].Name}“" : $"{records.Count} Repositories";
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Aus der Liste entfernen?",
-                $"{what} verschwinden aus der Liste – auf allen deinen Computern. Die Ordner und ihre Dateien bleiben unangetastet.", "Entfernen", isDestructive: true))
+        var question = RepositoryRemoval.Question(records);
+        if (!await (ConfirmRemove ?? (text => ConfirmDialog.AskAsync(Ui.WindowOf(this), "Aus der Liste entfernen?", text, "Entfernen", isDestructive: true)))(question))
         {
             return;
         }
 
         try
         {
+            var folders = records.Select(RepositoryFolderService.FolderContaining).ToList();
             foreach (var record in records)
             {
-                RepositoryService.Delete(record.Id);
+                RepositoryRemoval.Remove(record);
             }
 
-            _message.Show(records.Count == 1 ? $"„{records[0].Name}“ ist aus der Liste entfernt. Der Ordner bleibt." : $"{records.Count} Repositories sind aus der Liste entfernt. Die Ordner bleiben.", InfoSeverity.Success);
+            _message.Show(RepositoryRemoval.Done(records, folders), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -436,23 +638,33 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
         return new IconLabel { Icon = "git", Text = record.DefaultBranch, IconSize = 14, Spacing = 6 };
     }
 
+    /// <summary>The folder on this computer – and, for a repository a Projektordner brought, that folder's name under it.</summary>
     private Control FolderCell(RepositoryRecord record)
     {
+        Control where;
         if (RepositoryService.LocalPath(record) is not { } path)
         {
-            var away = new IconLabel { Icon = "cloud", Text = "Nicht auf diesem Computer", IconSize = 14, Spacing = 6 };
-            away.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
-            return away;
+            where = new IconLabel { Icon = "cloud", Text = "Nicht auf diesem Computer", IconSize = 14, Spacing = 6 }.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         }
-
-        if (!RepositoryService.ExistsHere(record))
+        else if (!RepositoryService.ExistsHere(record))
         {
-            var missing = new IconLabel { Icon = "alert", Text = "Ordner nicht gefunden", IconSize = 14, Spacing = 6 };
-            missing.Use(TextBlock.ForegroundProperty, "Mat.WarningText");
-            ToolTip.SetTip(missing, PathDisplay(path));
-            return missing;
+            where = new IconLabel { Icon = "alert", Text = record.IsMissingHere ? "Fehlt im Projektordner" : "Ordner nicht gefunden", IconSize = 14, Spacing = 6 }
+                .Use(TextBlock.ForegroundProperty, "Mat.WarningText");
+            ToolTip.SetTip(where, PathDisplay(path));
+        }
+        else
+        {
+            where = DataTable.Text(PathDisplay(path), muted: true);
         }
 
-        return DataTable.Text(PathDisplay(path), muted: true);
+        if (FolderOf(record) is not { } folder)
+        {
+            return where;
+        }
+
+        var label = new IconLabel { Icon = "folder", Text = folder.Name, IconSize = 12, Spacing = 5 }
+            .Use(TextBlock.ForegroundProperty, "Mat.TextFaint").Use(TextBlock.FontSizeProperty, "Mat.FontSizeXs");
+        ToolTip.SetTip(label, $"Aus dem Projektordner „{folder.Name}“");
+        return new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { where, label } };
     }
 }

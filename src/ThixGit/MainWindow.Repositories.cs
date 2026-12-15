@@ -250,25 +250,31 @@ public partial class MainWindow
         Picker.CloneRequested += (_, record) =>
         {
             ClosePicker();
-            ShowRepositories();
+            ShowRepositoryList();
             _ = record is null ? RepositoriesPage.CloneAsync() : RepositoriesPage.OpenOrCloneAsync(record);
         };
         Picker.AddRequested += (_, _) =>
         {
             ClosePicker();
-            ShowRepositories();
+            ShowRepositoryList();
             _ = RepositoriesPage.AddFolderAsync();
+        };
+        Picker.AddFolderRequested += (_, _) =>
+        {
+            ClosePicker();
+            ShowRepositories();
+            RepositoriesPage.ShowNewFolder();
         };
         Picker.InitRequested += (_, _) =>
         {
             ClosePicker();
-            ShowRepositories();
+            ShowRepositoryList();
             _ = RepositoriesPage.InitAsync();
         };
         Picker.ManageRequested += (_, _) =>
         {
             ClosePicker();
-            ShowRepositories();
+            ShowRepositoryList();
         };
         Picker.CloseRequested += (_, _) =>
         {

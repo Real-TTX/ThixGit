@@ -32,6 +32,7 @@ public sealed class StatTile : Border
         _detail.Themed("MatText.Muted");
         _detail.TextWrapping = TextWrapping.NoWrap; // after the theme: MatText.Muted wraps
         _detail.FontSize = MatTokens.Type.FsXs;
+        _detail.IsVisible = false; // no line until there is a detail (SetDetail)
         var headerIcon = new MatIcon { Icon = icon, Size = 14, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 6, 0) }.Use(MatIcon.ForegroundProperty, "Mat.TextMuted");
         var header = new DockPanel { Children = { headerIcon, _label } };
         DockPanel.SetDock(headerIcon, Dock.Left);

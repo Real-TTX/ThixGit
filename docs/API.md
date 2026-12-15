@@ -580,7 +580,7 @@ repositories; the general sync takes any collection, so the MatCloud contract ne
 public sealed record RepositoryFolder : ThixGitEntity
 {
     public const int DefaultScanDepth = 3, MinScanDepth = 1, MaxScanDepth = 8;
-    public static readonly IReadOnlyList<string> DefaultExcludes;   // node_modules, bin, obj, .venv, vendor, target, dist, build, .cache, Library
+    public static readonly IReadOnlyList<string> DefaultExcludes;   // node_modules, bin, obj, vendor, target, dist, build, Library (hidden ones never)
     public string Name { get; init; } public string Description { get; init; }
     public IReadOnlyDictionary<Guid, string> Paths { get; init; }  // computer id → folder
     public int ScanDepth { get; init; } = 3;                        // levels below the folder (1 = its direct subfolders)
@@ -608,12 +608,13 @@ public sealed record RepositoryFolderInput
     public string? Group { get; init; }                             // null → the folder's name, "" → none
     public Guid? ProfileId { get; init; }
     public bool RemoveMissing { get; init; }
-    public IReadOnlyList<string> Ignored { get; init; } = [];       // remove an entry → the next scan adds it again
+    public IReadOnlyList<string>? Ignored { get; init; }            // null (also ToInput's): Update keeps the stored list, Create none;
+                                                                    // a list replaces it (a form never sends one: Ignore/UnignoreRepository)
 }
 // Models/FolderScan.cs
 public sealed record FolderScanResult
 {
-    Guid FolderId; string FolderName; string? Root; bool IsBackground;
+    Guid FolderId; string FolderName; string? Root; bool IsBackground; DateTimeOffset ScannedAt /* when it ended (AppClock) */;
     IReadOnlyList<RepositoryRecord> Added, Adopted, Known, Missing, Removed;
     IReadOnlyList<string> Ignored /* relative paths */, NotAdded /* full paths */;
     IReadOnlyList<FolderScanError> Errors; string? Problem /* not scanned at all: not set here, folder gone */;
@@ -633,19 +634,25 @@ public static class RepositoryFolderService
     public static string? LocalPath(RepositoryFolder folder);       // this computer's folder, null = not set here
     public static IReadOnlyList<RepositoryRecord> Repositories(Guid folderId);   // records with that FolderId
     public static RepositoryFolder? FolderOf(string path);          // the project folder that is or contains the path (this computer)
+    public static RepositoryFolder? FolderContaining(RepositoryRecord record); // the folder the record lies in (its own first; any computer) –
+                                                                    // removing it from the list is then "Nicht mehr aufnehmen"
+    public static string? RelativePath(RepositoryFolder folder, RepositoryRecord record); // "team/web" ('/'), null: not inside
+    public static FolderScanResult? LastScan(Guid folderId);        // the last scan since ThixGit started (also in the background); memory only
     public static RepositoryFolderInput ToInput(RepositoryFolder folder);
 
-    public static RepositoryFolder Create(RepositoryFolderInput input);
-    public static RepositoryFolder Update(Guid id, RepositoryFolderInput input);
+    public static RepositoryFolder Create(RepositoryFolderInput input, bool scanFollows = false);   // scanFollows: the caller scans right
+                                                                    // after – no background scan of this write (the form)
+    public static RepositoryFolder Update(Guid id, RepositoryFolderInput input, bool scanFollows = false);
     public static void Delete(Guid id, bool removeRepositories);    // false: they stay, FolderId cleared; true: they leave the list. Never files.
     public static void IgnoreRepository(Guid repositoryId);         // remove + remember in its folder's Ignored ("Nicht mehr aufnehmen")
+    public static RepositoryFolder UnignoreRepository(Guid folderId, string relative); // "Wieder aufnehmen": only this entry leaves Ignored
 
     public static Task<FolderScanResult> ScanAsync(Guid folderId, IProgress<FolderScanProgress>? progress = null, CancellationToken cancellationToken = default);
     public static Task<IReadOnlyList<FolderScanResult>> ScanAllAsync(IProgress<FolderScanProgress>? progress = null, CancellationToken cancellationToken = default);
 
     public static bool IsRunning { get; }
     public static void Start();                                     // App start-up: watchers + a scan of all now and every 15 minutes
-    public static void Stop();                                      // exit
+    public static void Stop();                                      // exit: also cancels the person's ScanAsync/ScanAllAsync
 }
 public sealed class RepositoryFolderWatcher : IDisposable           // Infrastructure; the service makes one per folder
 {
@@ -658,24 +665,32 @@ public sealed class RepositoryFolderWatcher : IDisposable           // Infrastru
 Rules worth knowing:
 - **Validation** (fields = the input's properties): `LocalPath` – required when creating ("Bitte wähle einen Ordner."), a full path (`~` =
   home), existing, neither the same as, inside nor containing another project folder of this computer; `Name` (≤ 100; empty = the folder's
-  name), `Description` (≤ 2000), `Group` (≤ 100), `ScanDepth` 1–8, `Excludes` (≤ 100 patterns of ≤ 100 characters, no `/` `\` control
+  name; unique among the project folders, case ignored – the filter, the picker's sections and the notifications show it), `Description`
+  (≤ 2000), `Group` (≤ 100), `ScanDepth` 1–8, `Excludes` (≤ 100 patterns of ≤ 100 characters, no `/` `\` control
   characters, not `.`/`..`; trimmed, duplicates dropped), `Ignored` (relative, no `..`/`.`/drive; `\` becomes `/`), `ProfileId` must exist.
-  Every write checks `AccessPolicy.EnsureConfigurationEditable` (also `ScanAsync`/`ScanAllAsync`/`IgnoreRepository`).
+  Every write checks `AccessPolicy.EnsureConfigurationEditable` (also `ScanAsync`/`ScanAllAsync`/`IgnoreRepository`/`UnignoreRepository`).
 - **Scan**: walks this computer's folder up to `ScanDepth`; a folder with `.git` (folder, or a file – worktree, submodule) is a repository and
   is not gone into (submodules and nested repositories are not added on their own); bare repositories are skipped; excluded names and hidden
   folders (`.` names, the Hidden attribute on Windows) are left out; links (symbolic links, junctions) are followed after the direct folders,
   each real folder once (loops end; a folder seen directly keeps its direct path); unreadable folders → `Errors`. A folder already in the list
-  here is `Known` without running git; on the `Ignored` list → `Ignored`; else `RepositoryService.AddExistingAsync`'s logic (validation,
+  here is `Known` without running git – one without a project folder (added by hand, or its project folder is gone) **joins** this one in a
+  scan that writes (`FolderId`; the folder's group and profile only where its own are empty; not one on the `Ignored` list); on the `Ignored`
+  list → `Ignored`; else `RepositoryService.AddExistingAsync`'s logic (validation,
   origin without credentials, known by root, **adopts** a record with the same origin and no folder here) – a NEW record gets `FolderId`,
-  the folder's `Group` and `ProfileId`; an adopted one keeps its fields (only this computer's folder is added). Scans run one at a time.
+  the folder's `Group` and `ProfileId`; an adopted one keeps its fields (only this computer's folder is added). Scans run one at a time. A
+  project folder removed while its scan runs gets nothing more (`Problem`). `Stop` cancels the person's scans too (the app ends before the
+  store closes). Every record that leaves the list (Delete, IgnoreRepository, Delete with its repositories, RemoveMissing) goes through
+  `RepositoryService.DeleteRecord`, which also forgets its `CollapsedNavGroups`.
 - **Missing**: a record with this `FolderId` whose folder here lies inside the project folder and is gone (or holds no repository any more):
   `Missing` (marked; `IsMissingHere` in the list) – with `RemoveMissing` this computer's folder goes from the record and the record itself when
   no computer is left (`Removed`). A project folder that is gone or not set here is a `Problem`: nothing is marked or removed.
 - **Ignored**: `RepositoryService.Delete` of a record with a `FolderId` puts its relative path on the folder's list; `IgnoreRepository` does it
-  for any repository inside a project folder (also one added by hand), else BusinessException.
+  for any repository inside a project folder (also one added by hand), else BusinessException; `UnignoreRepository` takes one entry off
+  ("Wieder aufnehmen"). `Update` with `Ignored = null` keeps the stored list, so a page open while another computer adds to it loses nothing.
 - **Background** (`Start`): one `RepositoryFolderWatcher` per folder set here (folders created/deleted/renamed up to the depth and `.git`
   files one deeper; nothing inside a repository, a `.git` folder, an excluded or hidden name), 2 s debounce → a scan of that folder; a scan of
-  all at start and every 15 minutes; a new or changed folder (DataEvents) gets its watcher and a scan. Background scans add only with
+  all at start and every 15 minutes; a new or changed folder (DataEvents) gets its watcher and a scan – not when the write said
+  `scanFollows` (the caller scans it itself; two scans would race and the person's would find nothing new). Background scans add only with
   `AutoAdd` and write nothing under LockConfiguration (then `NotAdded`); they never throw. Tests never start it unless they test it.
 
 ## 5. Rules for all

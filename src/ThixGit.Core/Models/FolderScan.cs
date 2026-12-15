@@ -16,13 +16,19 @@ public sealed record FolderScanResult
     /// <summary>A scan in the background (the watcher, every 15 minutes) – not one the person started.</summary>
     public bool IsBackground { get; init; }
 
+    /// <summary>When the scan ended (AppClock).</summary>
+    public DateTimeOffset ScannedAt { get; init; }
+
     /// <summary>New records (with the folder's group, profile and <see cref="RepositoryRecord.FolderId"/>).</summary>
     public IReadOnlyList<RepositoryRecord> Added { get; init; } = [];
 
     /// <summary>Records of another computer with the same origin and no folder here that got this computer's folder.</summary>
     public IReadOnlyList<RepositoryRecord> Adopted { get; init; } = [];
 
-    /// <summary>Repositories already in the list with this folder (nothing written).</summary>
+    /// <summary>
+    /// Repositories already in the list with this folder. One without a project folder (added by hand, or its project folder is gone) joins
+    /// this one in a scan that writes: <see cref="RepositoryRecord.FolderId"/>, and the folder's group and profile where its own are empty.
+    /// </summary>
     public IReadOnlyList<RepositoryRecord> Known { get; init; } = [];
 
     /// <summary>The folder's repositories whose folder here is gone – marked (<see cref="RepositoryRecord.IsMissingHere"/>), still in the list.</summary>

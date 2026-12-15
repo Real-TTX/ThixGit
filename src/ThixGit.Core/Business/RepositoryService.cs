@@ -126,12 +126,7 @@ public static class RepositoryService
             return;
         }
 
-        DataWrites.Delete(record);
-        if (LocalPath(record) is { } root)
-        {
-            ForgetCollapsedNavGroups(root);
-        }
-
+        DeleteRecord(record);
         Log.Info($"Repository {id} removed from the list");
         if (record.FolderId is not null)
         {
@@ -283,8 +278,21 @@ public static class RepositoryService
     /// <summary>How many repositories' folded menu groups are kept before the ones not in the list go.</summary>
     public const int MaxRememberedNavGroups = 50;
 
-    /// <summary>Forgets the folded menu groups of a folder (its record was removed from the list).</summary>
-    private static void ForgetCollapsedNavGroups(string root)
+    /// <summary>
+    /// The one way a record leaves the list (Delete, a project folder's "Nicht mehr aufnehmen", a folder removed with its repositories, a missing
+    /// one with RemoveMissing): the tombstone, and this computer's folded menu groups of it go too. The caller checked the policy.
+    /// </summary>
+    internal static void DeleteRecord(RepositoryRecord record)
+    {
+        DataWrites.Delete(record);
+        if (LocalPath(record) is { } root)
+        {
+            ForgetCollapsedNavGroups(root);
+        }
+    }
+
+    /// <summary>Forgets the folded menu groups of a folder (its record was removed from the list, or this computer's folder of it).</summary>
+    internal static void ForgetCollapsedNavGroups(string root)
     {
         var key = NormalizePath(root);
         SettingsService.Remember(settings => settings.CollapsedNavGroups.Keys.Any(each => string.Equals(each, key, PathComparison))

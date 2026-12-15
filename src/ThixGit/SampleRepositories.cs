@@ -11,7 +11,9 @@ namespace ThixGit;
 /// <summary>
 /// The one sample of every snapshot picture: real git repositories built with git commands in a folder of the snapshot's data folder (an
 /// isolated global config – never the person's –, fixed authors, dates relative to <see cref="Snapshot.Moment"/>), and the list, profiles and
-/// accounts that point at them (<see cref="RegisterAsync"/>). The folders show as C:\Users\Anna\Git\… (<see cref="Display"/>).
+/// accounts that point at them (<see cref="RegisterAsync"/>). The folders show as C:\Users\Anna\Source\… and C:\Users\Anna\Git\…
+/// (<see cref="Display"/>). Two Projektordner: "Source" (atlas-web, begruesser, konflikt – added by its scan) and "Kunden" (AutoAdd off: its
+/// shop-api found in the background but not taken in).
 /// <list type="bullet">
 ///   <item><b>atlas-web</b> (the repository of the main window, the repository view and its dialogs): five people, main, feature/login and fix/header,
 ///   a merge, the tags v0.1 and v0.2, a stash, an origin on GitHub (anna-berger/atlas-web – its pull requests come from <see cref="Hoster"/>, never
@@ -19,7 +21,8 @@ namespace ThixGit;
 ///   <item><b>begruesser</b> (the diff, blame, file history and interactive rebase): a C# class changed by four people over November, a binary
 ///   logo, an uncommitted change of both.</item>
 ///   <item><b>konflikt</b> (the conflict editor): stopped in a merge with two diff3 conflicts.</item>
-///   <item><b>dotfiles</b>: a small one for the list.</item>
+///   <item><b>dotfiles</b>: a small one for the list (no Projektordner).</item>
+///   <item><b>shop-api</b> in Kunden: found, not added; <b>archiv/prototyp</b> in Source: on its list "Nicht mehr aufnehmen".</item>
 /// </list>
 /// Disposing gives git its environment back and deletes the folders.
 /// </summary>
@@ -52,6 +55,8 @@ internal sealed class SampleRepositories : IDisposable
     {
         Folder = folder;
         Base = Path.Combine(folder, "Git");
+        SourceBase = Path.Combine(folder, "Source");
+        CustomersBase = Path.Combine(folder, "Kunden");
         _home = Path.Combine(folder, "home");
         _remotes = Path.Combine(folder, "remotes");
         _previousEnvironment = GitCli.EnvironmentForTests;
@@ -63,14 +68,27 @@ internal sealed class SampleRepositories : IDisposable
     /// <summary>The folder of the repositories (shown as C:\Users\Anna\Git).</summary>
     public string Base { get; }
 
+    /// <summary>The Projektordner "Source" (shown as C:\Users\Anna\Source): atlas-web, begruesser, konflikt.</summary>
+    public string SourceBase { get; }
+
+    /// <summary>The Projektordner "Kunden" (shown as C:\Users\Anna\Kunden): shop-api, found but not added (AutoAdd off).</summary>
+    public string CustomersBase { get; }
+
     /// <summary>False when git is missing: then only the records without a folder are made.</summary>
     public bool HasRepositories { get; private set; }
 
-    public string AtlasRoot => Path.Combine(Base, "atlas-web");
+    public string AtlasRoot => Path.Combine(SourceBase, "atlas-web");
 
-    public string GreeterRoot => Path.Combine(Base, "begruesser");
+    public string GreeterRoot => Path.Combine(SourceBase, "begruesser");
 
-    public string ConflictRoot => Path.Combine(Base, "konflikt");
+    public string ConflictRoot => Path.Combine(SourceBase, "konflikt");
+
+    public string ShopRoot => Path.Combine(CustomersBase, "shop-api");
+
+    /// <summary>A repository in Source on its list "Nicht mehr aufnehmen" (relative to Source).</summary>
+    public const string PrototypeRelative = "archiv/prototyp";
+
+    public string PrototypeRoot => Path.Combine(SourceBase, "archiv", "prototyp");
 
     public string DotfilesRoot => Path.Combine(Base, "dotfiles");
 
@@ -91,6 +109,12 @@ internal sealed class SampleRepositories : IDisposable
     public HostingAccount GitHub { get; private set; } = null!;
 
     public HostingAccount Gitea { get; private set; } = null!;
+
+    /// <summary>The Projektordner "Source" (null without git).</summary>
+    public RepositoryFolder? Source { get; private set; }
+
+    /// <summary>The Projektordner "Kunden" with AutoAdd off (null without git).</summary>
+    public RepositoryFolder? Customers { get; private set; }
 
     /// <summary>Builds the repositories in <paramref name="folder"/> (nothing without git) and sets git's environment for them.</summary>
     public static async Task<SampleRepositories> CreateAsync(string folder)
@@ -117,14 +141,23 @@ internal sealed class SampleRepositories : IDisposable
     /// <summary>A folder of the sample as the pictures show it.</summary>
     public string Display(string path)
     {
-        var shown = OperatingSystem.IsMacOS() ? "/Users/anna/Git" : @"C:\Users\Anna\Git";
-        return path.StartsWith(Base, StringComparison.OrdinalIgnoreCase) ? shown + path[Base.Length..] : path;
+        var home = OperatingSystem.IsMacOS() ? "/Users/anna" : @"C:\Users\Anna";
+        var separator = OperatingSystem.IsMacOS() ? "/" : @"\";
+        foreach (var (folder, name) in new[] { (Base, "Git"), (SourceBase, "Source"), (CustomersBase, "Kunden") })
+        {
+            if (path.StartsWith(folder, StringComparison.OrdinalIgnoreCase))
+            {
+                return home + separator + name + path[folder.Length..];
+            }
+        }
+
+        return path;
     }
 
     public void Dispose()
     {
         GitCli.EnvironmentForTests = _previousEnvironment;
-        foreach (var root in new[] { AtlasRoot, GreeterRoot, ConflictRoot, DotfilesRoot })
+        foreach (var root in new[] { AtlasRoot, GreeterRoot, ConflictRoot, DotfilesRoot, ShopRoot, PrototypeRoot })
         {
             UndoService.Clear(root);
         }
@@ -173,8 +206,18 @@ internal sealed class SampleRepositories : IDisposable
         var records = new List<RepositoryRecord>();
         if (HasRepositories)
         {
-            var atlas = await RepositoryService.AddExistingAsync(AtlasRoot);
-            var greeter = await RepositoryService.AddExistingAsync(GreeterRoot);
+            // the Projektordner "Source" finds atlas-web, begruesser and konflikt (a scan twelve minutes ago); dotfiles is added by hand
+            Source = RepositoryFolderService.Create(new RepositoryFolderInput
+            {
+                Name = "Source", Description = "Meine Projekte", LocalPath = SourceBase, Group = "", ProfileId = Profile.Id, Ignored = [PrototypeRelative],
+            });
+            AppClock.Pin(Snapshot.Moment.AddMinutes(-12));
+            var scan = await RepositoryFolderService.ScanAsync(Source.Id);
+            AppClock.Pin(Snapshot.Moment);
+            RepositoryRecord Found(string root) => scan.Added.Single(record => GitParsers.SamePath(RepositoryService.LocalPath(record)!, root));
+            var atlas = Found(AtlasRoot);
+            var greeter = Found(GreeterRoot);
+            var conflict = Found(ConflictRoot);
             var dotfiles = await RepositoryService.AddExistingAsync(DotfilesRoot);
             Atlas = await RepositoryService.UpdateAsync(atlas.Id, RepositoryService.ToInput(atlas) with
             {
@@ -190,8 +233,22 @@ internal sealed class SampleRepositories : IDisposable
             {
                 Description = "Shell, Editor und Git-Konfiguration", Color = "6", RemoteUrl = "git@github.com:anna-berger/dotfiles.git", DefaultBranch = "main",
             });
-            records.AddRange([Atlas, begruesser, dots]);
+            var konflikt = await RepositoryService.UpdateAsync(conflict.Id, RepositoryService.ToInput(conflict) with
+            {
+                Description = "Übungsrepository für Merge-Konflikte", Color = "5", DefaultBranch = "main",
+            });
+            records.AddRange([Atlas, begruesser, dots, konflikt]);
             OpenTabs = [Atlas, begruesser];
+
+            // the Projektordner "Kunden" only reports what it finds: its scan in the background two hours ago found shop-api
+            Customers = RepositoryFolderService.Create(new RepositoryFolderInput
+            {
+                Name = "Kunden", Description = "Aufträge, nach Kunde sortiert", LocalPath = CustomersBase, Group = "Kunden", AutoAdd = false, ScanDepth = 2,
+                ProfileId = work.Id,
+            });
+            AppClock.Pin(Snapshot.Moment.AddHours(-2));
+            await RepositoryFolderService.ScanInBackgroundAsync(Customers.Id, CancellationToken.None);
+            AppClock.Pin(Snapshot.Moment);
         }
 
         records.Add(await RepositoryService.CreateAsync(new RepositoryInput
@@ -204,7 +261,7 @@ internal sealed class SampleRepositories : IDisposable
         }));
 
         // opened at different times (the column "Zuletzt geöffnet" and the tray's recent repositories)
-        var hoursAgo = new[] { 2.0, 26, 5 * 24, 0.5, 9 * 24 };
+        var hoursAgo = new[] { 2.0, 26, 5 * 24, 3 * 24, 0.5, 9 * 24 };
         for (var index = 0; index < records.Count; index++)
         {
             AppClock.Pin(Snapshot.Moment.AddHours(-hoursAgo[index % hoursAgo.Length]));
@@ -228,6 +285,8 @@ internal sealed class SampleRepositories : IDisposable
     private async Task BuildAsync()
     {
         Directory.CreateDirectory(Base);
+        Directory.CreateDirectory(SourceBase);
+        Directory.CreateDirectory(CustomersBase);
         Directory.CreateDirectory(_home);
         Directory.CreateDirectory(_remotes);
         var config = Path.Combine(_home, ".gitconfig");
@@ -256,6 +315,10 @@ internal sealed class SampleRepositories : IDisposable
         await BuildGreeterAsync();
         await BuildConflictAsync();
         await BuildDotfilesAsync();
+        await BuildShopAsync();
+        await Git(SourceBase, "init", "-q", "-b", "main", PrototypeRoot);
+        Write(PrototypeRoot, "README.md", "# Prototyp\n\nDer erste Versuch – liegt nur noch im Archiv.\n");
+        await CommitAt(PrototypeRoot, "Erster Versuch", People[0], November(3, 18, 0));
         _author = People[0];
         _clock = Snapshot.Moment.AddMinutes(-20);
         HasRepositories = true;
@@ -372,6 +435,17 @@ internal sealed class SampleRepositories : IDisposable
         await CommitAt(root, "Erste Version", People[0], November(12, 20, 15));
         Write(root, ".bashrc", "export EDITOR=nano\nalias gs='git status'\nalias gl='git log --oneline'\n");
         await CommitAt(root, "Aufgeräumt", People[0], November(25, 21, 40));
+    }
+
+    /// <summary>shop-api (in the Projektordner "Kunden"): two commits – found by its scan, not added.</summary>
+    private async Task BuildShopAsync()
+    {
+        var root = ShopRoot;
+        await Git(CustomersBase, "init", "-q", "-b", "main", root);
+        Write(root, "README.md", "# Shop-API\n\nBestellungen und Rechnungen für den Shop.\n");
+        await CommitAt(root, "Projektgerüst", People[3], November(20, 9, 30));
+        Write(root, "src/orders.ts", "export interface Order {\n  id: string;\n  total: number;\n}\n");
+        await CommitAt(root, "Bestellungen", People[3], November(27, 16, 5));
     }
 
     private static DateTimeOffset November(int day, int hour, int minute) => new(2026, 11, day, hour, minute, 0, TimeSpan.FromHours(1));

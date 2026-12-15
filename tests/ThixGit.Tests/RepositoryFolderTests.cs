@@ -458,10 +458,19 @@ public sealed class RepositoryFolderTests : IDisposable
             await WaitForAsync(() => RepositoryService.List().Count == 1); // the scan at start
             Repo(Path.Combine("team", "neu"));
             await WaitForAsync(() => RepositoryService.List().Count == 2); // the watcher
+            // the record is saved before the scan ends: Scanned of that scan follows a moment later
+            bool AddedNeu()
+            {
+                lock (results)
+                {
+                    return results.Any(result => result.FolderId == folder.Id && result.Added.Any(record => record.Name == "neu"));
+                }
+            }
+
+            await WaitForAsync(AddedNeu);
             lock (results)
             {
                 Assert.All(results, result => Assert.True(result.IsBackground));
-                Assert.Contains(results, result => result.FolderId == folder.Id && result.Added.Any(record => record.Name == "neu"));
             }
 
             RepositoryFolderService.Stop();
@@ -470,6 +479,210 @@ public sealed class RepositoryFolderTests : IDisposable
         finally
         {
             RepositoryFolderService.Scanned -= OnScanned;
+        }
+    }
+
+    [Fact]
+    public async Task Repositories_already_in_the_list_join_the_folder_their_own_group_and_profile_stay()
+    {
+        // the usual way in: C:\Source\* is in the list by hand, then C:\Source becomes a Projektordner
+        var atlas = await RepositoryService.AddExistingAsync(Repo("atlas"));
+        var private_ = await RepositoryService.AddExistingAsync(Repo(Path.Combine("team", "begruesser")));
+        private_ = await RepositoryService.UpdateAsync(private_.Id, RepositoryService.ToInput(private_) with { Group = "Privat" });
+        var orphan = Save((await RepositoryService.AddExistingAsync(Repo("waise"))) with { FolderId = Guid.NewGuid() }); // its folder is gone
+        var ignored = await RepositoryService.AddExistingAsync(Repo("eigene"));
+        var profile = ProfileService.Create(new ProfileInput { DisplayName = "Arbeit", UserName = "Anna", Email = "anna@example.com" });
+        var folder = CreateFolder(input => input with { ProfileId = profile.Id, Ignored = ["eigene"] });
+
+        // a scan in the background that may not write joins nothing
+        AccessPolicy.UsePolicyReaderForTests(name => name == "LockConfiguration");
+        try
+        {
+            await RepositoryFolderService.ScanInBackgroundAsync(folder.Id, CancellationToken.None);
+            Assert.Empty(RepositoryFolderService.Repositories(folder.Id));
+        }
+        finally
+        {
+            AccessPolicy.UsePolicyReaderForTests(_ => false);
+        }
+
+        var result = await RepositoryFolderService.ScanAsync(folder.Id);
+        Assert.Empty(result.Added);
+        Assert.Equal(["atlas", "begruesser", "eigene", "waise"], Names(result.Known));
+        Assert.Equal(["atlas", "begruesser", "waise"], Names(RepositoryFolderService.Repositories(folder.Id)));
+        Assert.Equal(("projects", profile.Id), (RepositoryService.Get(atlas.Id)!.Group, RepositoryService.Get(atlas.Id)!.ProfileId));
+        Assert.Equal("Privat", RepositoryService.Get(private_.Id)!.Group);
+        Assert.Equal(folder.Id, RepositoryService.Get(orphan.Id)!.FolderId);
+        Assert.Null(RepositoryService.Get(ignored.Id)!.FolderId); // added by hand although "Nicht mehr aufnehmen": it stays the person's
+        Assert.Equal(4, RepositoryService.List().Count);
+
+        // the next scan has nothing to do
+        var again = await RepositoryFolderService.ScanAsync(folder.Id);
+        Assert.Equal("projects", RepositoryService.Get(atlas.Id)!.Group);
+        Assert.Equal(4, again.Known.Count);
+    }
+
+    [Fact]
+    public async Task Every_way_out_of_the_list_forgets_the_folded_menu_groups()
+    {
+        var one = Repo("eins");
+        var two = Repo("zwei");
+        var three = Repo("drei");
+        var folder = CreateFolder();
+        await RepositoryFolderService.ScanAsync(folder.Id);
+        foreach (var root in new[] { one, two, three })
+        {
+            RepositoryService.RememberCollapsedNavGroups(root, ["Tags", "Branches"]);
+        }
+
+        RepositoryFolderService.IgnoreRepository(RepositoryService.FindByPath(one)!.Id);
+        Assert.Null(RepositoryService.CollapsedNavGroups(one));
+        RepositoryService.Delete(RepositoryService.FindByPath(two)!.Id);
+        Assert.Null(RepositoryService.CollapsedNavGroups(two));
+        RepositoryFolderService.Delete(folder.Id, removeRepositories: true);
+        Assert.Null(RepositoryService.CollapsedNavGroups(three));
+        Assert.Empty(RepositoryService.List());
+    }
+
+    [Fact]
+    public void Update_keeps_the_stored_ignored_list_and_Unignore_takes_one_entry_off()
+    {
+        var folder = CreateFolder(input => input with { Ignored = ["a", "team/b"] });
+        var shown = RepositoryFolderService.ToInput(folder); // a page opens …
+        Assert.Null(shown.Ignored);
+        Save(RepositoryFolderService.Get(folder.Id)! with { Ignored = ["a", "team/b", "c"] }); // … another computer adds one meanwhile …
+        RepositoryFolderService.Update(folder.Id, shown with { Description = "Gespeichert" }); // … and the page saves
+        Assert.Equal(["a", "team/b", "c"], RepositoryFolderService.Get(folder.Id)!.Ignored);
+
+        Assert.Equal(["a", "c"], RepositoryFolderService.UnignoreRepository(folder.Id, @"team\b").Ignored);
+        Assert.Equal(["a", "c"], RepositoryFolderService.UnignoreRepository(folder.Id, "nicht-da").Ignored);
+        Assert.Throws<BusinessException>(() => RepositoryFolderService.UnignoreRepository(Guid.NewGuid(), "a"));
+        AccessPolicy.UsePolicyReaderForTests(name => name == "LockConfiguration");
+        try
+        {
+            Assert.Throws<BusinessException>(() => RepositoryFolderService.UnignoreRepository(folder.Id, "a"));
+        }
+        finally
+        {
+            AccessPolicy.UsePolicyReaderForTests(_ => false);
+        }
+    }
+
+    [Fact]
+    public void Two_project_folders_cannot_share_a_name()
+    {
+        var first = RepositoryFolderService.Create(new RepositoryFolderInput { LocalPath = Directory.CreateDirectory(Path.Combine(_projects, "a")).FullName, Name = "Source" });
+        var second = Path.Combine(_repo.Base, "zweite", "Source");
+        Directory.CreateDirectory(second);
+        var twin = Assert.Throws<BusinessException>(() => RepositoryFolderService.Create(new RepositoryFolderInput { LocalPath = second, Name = " source " }));
+        Assert.Equal("Name", twin.Field);
+        Assert.Contains("„Source“", twin.Message);
+        Assert.Equal("Name", Assert.Throws<BusinessException>(() => RepositoryFolderService.Create(new RepositoryFolderInput { LocalPath = second })).Field); // the folder's name
+        var other = RepositoryFolderService.Create(new RepositoryFolderInput { LocalPath = second, Name = "Kunden" });
+        Assert.Equal("Name", Assert.Throws<BusinessException>(() => RepositoryFolderService.Update(other.Id, RepositoryFolderService.ToInput(other) with { Name = "SOURCE" })).Field);
+        RepositoryFolderService.Update(first.Id, RepositoryFolderService.ToInput(first) with { Description = "seinen eigenen Namen behält er" });
+    }
+
+    [Fact]
+    public async Task A_write_whose_caller_scans_right_after_starts_no_second_scan_in_the_background()
+    {
+        Repo("atlas");
+        var first = CreateFolder();
+        var second = Path.Combine(_repo.Base, "zweite");
+        await GitService.InitAsync(Path.Combine(second, "dotfiles"));
+        await GitService.InitAsync(Path.Combine(second, "tief", "unten", "noch")); // level 3
+        var results = new List<FolderScanResult>();
+        void OnScanned(object? sender, FolderScanResult result)
+        {
+            lock (results)
+            {
+                results.Add(result);
+            }
+        }
+
+        List<FolderScanResult> Background(Guid id)
+        {
+            lock (results)
+            {
+                return results.Where(result => result.FolderId == id && result.IsBackground).ToList();
+            }
+        }
+
+        RepositoryFolderService.Scanned += OnScanned;
+        try
+        {
+            RepositoryFolderService.Start();
+            await WaitForAsync(() => Background(first.Id).Count > 0); // the scan at start is over
+
+            // the form: Create(…, scanFollows: true), then its own scan – it adds what is there, and no background scan races it
+            var created = RepositoryFolderService.Create(new RepositoryFolderInput { LocalPath = second, Name = "Zweite", ScanDepth = 1 }, scanFollows: true);
+            var own = await RepositoryFolderService.ScanAsync(created.Id);
+            Assert.Equal(["dotfiles"], Names(own.Added));
+            await Task.Delay(1500);
+            Assert.Empty(Background(created.Id));
+
+            // the same with Update (the depth changed, then "Jetzt durchsuchen")
+            RepositoryFolderService.Update(created.Id, RepositoryFolderService.ToInput(created) with { ScanDepth = 2 }, scanFollows: true);
+            Assert.Empty((await RepositoryFolderService.ScanAsync(created.Id)).Added);
+            await Task.Delay(1500);
+            Assert.Empty(Background(created.Id));
+
+            // a change without a scan after it (the list's Speichern, the sync) is scanned in the background as before
+            RepositoryFolderService.Update(created.Id, RepositoryFolderService.ToInput(RepositoryFolderService.Get(created.Id)!) with { ScanDepth = 3 });
+            await WaitForAsync(() => Background(created.Id).Count > 0);
+            Assert.Equal(["noch"], Names(Background(created.Id).Single().Added));
+        }
+        finally
+        {
+            RepositoryFolderService.Scanned -= OnScanned;
+        }
+    }
+
+    [Fact]
+    public async Task Stop_cancels_a_scan_the_person_started_and_a_folder_removed_during_its_scan_gets_nothing_more()
+    {
+        Repo("atlas");
+        Repo("begruesser");
+        var folder = CreateFolder();
+
+        // the app ends while the person's scan waits (or runs): it stops before the store closes
+        var hold = await RepositoryFolderService.HoldScansForTestsAsync();
+        Task<FolderScanResult> waiting;
+        try
+        {
+            waiting = RepositoryFolderService.ScanAsync(folder.Id);
+            RepositoryFolderService.Stop();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        }
+        finally
+        {
+            hold.Dispose();
+        }
+
+        Assert.Empty(RepositoryService.List());
+
+        // the folder goes while its scan walks: nothing is added with its id and group
+        var removing = new RemoveOnFirstReport(folder.Id);
+        var result = await RepositoryFolderService.ScanAsync(folder.Id, removing);
+        Assert.True(removing.Removed);
+        Assert.Equal("Den Projektordner gibt es nicht mehr.", result.Problem);
+        Assert.Empty(result.Added);
+        Assert.Empty(RepositoryService.List());
+        Assert.Null(RepositoryFolderService.LastScan(folder.Id));
+    }
+
+    /// <summary>A progress that removes the folder at the walk's first report (on the walk's thread, before anything is added).</summary>
+    private sealed class RemoveOnFirstReport(Guid folderId) : IProgress<FolderScanProgress>
+    {
+        public bool Removed { get; private set; }
+
+        public void Report(FolderScanProgress value)
+        {
+            if (!Removed)
+            {
+                Removed = true;
+                RepositoryFolderService.Delete(folderId, removeRepositories: false);
+            }
         }
     }
 
