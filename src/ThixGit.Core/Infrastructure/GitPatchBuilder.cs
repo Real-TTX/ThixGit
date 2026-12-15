@@ -8,7 +8,8 @@ namespace ThixGit.Core.Infrastructure;
 /// Forward (stage: index → work tree): an unselected '-' line stays in the file and becomes context, an unselected '+' line is left out.
 /// Reverse (unstage with --cached -R, discard with -R): the "new" side must match what is there now, so an unselected '+' line becomes
 /// context and an unselected '-' line is left out. A partial patch of a new or deleted file becomes a change of the file (its header is
-/// rewritten); hunk starts are recounted so later hunks still fit.
+/// rewritten), a partial patch of a renamed or copied file a change of the new path (only the whole file keeps the rename); hunk starts are
+/// recounted so later hunks still fit. "\ No newline at end of file" stays only where its line is still the last of its side.
 /// </summary>
 public static class GitPatchBuilder
 {
@@ -27,43 +28,39 @@ public static class GitPatchBuilder
         var oldSideHasLines = false;
         var newSideHasLines = false;
         var anyChange = false;
+        var everyChangeSelected = true;
 
         for (var hunkIndex = 0; hunkIndex < diff.Hunks.Count; hunkIndex++)
         {
             var hunk = diff.Hunks[hunkIndex];
-            var text = new StringBuilder();
-            int oldCount = 0, newCount = 0;
-            var hasChange = false;
+            var entries = new List<Entry>();
             var lastEmitted = false;
             for (var lineIndex = 0; lineIndex < hunk.Lines.Count; lineIndex++)
             {
                 var line = hunk.Lines[lineIndex];
                 var selected = wholeHunks.Contains(hunkIndex) || lines.Contains((hunkIndex, lineIndex));
+                if (line.Kind is (DiffLineKind.Removed or DiffLineKind.Added) && !selected)
+                {
+                    everyChangeSelected = false;
+                }
+
                 switch (line.Kind)
                 {
                     case DiffLineKind.Context:
-                        Emit(text, ' ', line);
-                        oldCount++;
-                        newCount++;
+                        entries.Add(new Entry(' ', line, lineIndex));
                         lastEmitted = true;
                         break;
                     case DiffLineKind.Removed when selected:
-                        Emit(text, '-', line);
-                        oldCount++;
-                        hasChange = true;
+                        entries.Add(new Entry('-', line, lineIndex));
                         lastEmitted = true;
                         break;
                     case DiffLineKind.Added when selected:
-                        Emit(text, '+', line);
-                        newCount++;
-                        hasChange = true;
+                        entries.Add(new Entry('+', line, lineIndex));
                         lastEmitted = true;
                         break;
                     case DiffLineKind.Removed when !reverse:
                     case DiffLineKind.Added when reverse:
-                        Emit(text, ' ', line);
-                        oldCount++;
-                        newCount++;
+                        entries.Add(new Entry(' ', line, lineIndex));
                         lastEmitted = true;
                         break;
                     case DiffLineKind.Removed:
@@ -71,9 +68,27 @@ public static class GitPatchBuilder
                         lastEmitted = false;
                         break;
                     case DiffLineKind.NoNewlineAtEnd when lastEmitted:
-                        text.Append("\\ No newline at end of file\n");
+                        entries[^1].NoNewline = true;
+                        entries[^1].MarkerIndex = lineIndex;
                         break;
                 }
+            }
+
+            FixMissingNewlines(entries, hunk);
+            int oldCount = 0, newCount = 0;
+            var hasChange = false;
+            var text = new StringBuilder();
+            foreach (var entry in entries)
+            {
+                text.Append(entry.Prefix).Append(entry.Line.Text).Append(entry.Line.HasCarriageReturn ? "\r\n" : "\n");
+                if (entry.NoNewline)
+                {
+                    text.Append("\\ No newline at end of file\n");
+                }
+
+                oldCount += entry.Prefix is ' ' or '-' ? 1 : 0;
+                newCount += entry.Prefix is ' ' or '+' ? 1 : 0;
+                hasChange |= entry.Prefix != ' ';
             }
 
             if (!hasChange)
@@ -105,15 +120,67 @@ public static class GitPatchBuilder
             return null;
         }
 
-        return Header(diff.RawPatchHeader, oldSideHasLines, newSideHasLines) + body;
+        return Header(diff.RawPatchHeader, oldSideHasLines, newSideHasLines, everyChangeSelected) + body;
     }
 
     /// <summary>The bytes for git apply's standard input, in the encoding the diff was read with.</summary>
     public static byte[] Encode(FileDiff diff, string patch) =>
         diff.TextEncoding == "latin1" ? Encoding.Latin1.GetBytes(patch) : new UTF8Encoding(false).GetBytes(patch);
 
-    private static void Emit(StringBuilder text, char prefix, DiffLine line) =>
-        text.Append(prefix).Append(line.Text).Append(line.HasCarriageReturn ? "\r\n" : "\n");
+    /// <summary>
+    /// "\ No newline at end of file" says that the line before it is the last line of its side. A partial selection can put more lines of that
+    /// side after it – git apply would then glue the two lines together and still report success. Such a line gets its newline on that side:
+    /// a context line (an unselected '-' line of a stage) that selected '+' lines follow becomes "-line \ +line" (git's '+' partner of the
+    /// line when that comes next, else the line once more); a '-' line (a removal taken back by discard/unstage) that context follows keeps
+    /// its newline – unless that context is git's partner of the line (the same text with a newline), then the removal goes.
+    /// </summary>
+    private static void FixMissingNewlines(List<Entry> entries, DiffHunk hunk)
+    {
+        for (var index = 0; index < entries.Count; index++)
+        {
+            var entry = entries[index];
+            if (!entry.NoNewline)
+            {
+                continue;
+            }
+
+            var partner = entry.MarkerIndex + 1 < hunk.Lines.Count && hunk.Lines[entry.MarkerIndex + 1] is { Kind: DiffLineKind.Added } next
+                          && next.Text == entry.Line.Text && next.HasCarriageReturn == entry.Line.HasCarriageReturn
+                ? entry.MarkerIndex + 1
+                : -1;
+            var later = entries.Skip(index + 1).ToList();
+            var moreOld = entry.Prefix is ' ' or '-' && later.Any(other => other.Prefix is ' ' or '-');
+            var moreNew = entry.Prefix is ' ' or '+' && later.Any(other => other.Prefix is ' ' or '+');
+            if (entry.Prefix == ' ' && moreNew && !moreOld)
+            {
+                entry.Prefix = '-';
+                if (later.FirstOrDefault(other => other.Prefix == '+') is not { } firstAdded || firstAdded.LineIndex != partner)
+                {
+                    entries.Insert(index + 1, new Entry('+', entry.Line, -1));
+                }
+
+                continue;
+            }
+
+            if (entry.Prefix == '-' && moreOld)
+            {
+                if (later.FirstOrDefault(other => other.Prefix == ' ') is { } firstContext && firstContext.LineIndex == partner)
+                {
+                    entries.RemoveAt(index);
+                    index--;
+                    continue;
+                }
+
+                entry.NoNewline = false;
+                continue;
+            }
+
+            if (moreOld || moreNew)
+            {
+                entry.NoNewline = false;
+            }
+        }
+    }
 
     /// <summary>A hunk start: git writes "-0,0" for an empty side (the line after which), "-1,n" once the side has lines.</summary>
     private static int Start(int original, int originalCount, int count)
@@ -133,13 +200,24 @@ public static class GitPatchBuilder
 
     /// <summary>
     /// The header for the patch. A new file whose patch now has lines on the old side (some lines stay unselected) is a change of an existing
-    /// file; a deleted file whose patch keeps lines on the new side is a change too.
+    /// file; a deleted file whose patch keeps lines on the new side is a change too. A renamed or copied file with only some of its lines
+    /// selected becomes a change of the new path – the rename header would take the whole rename along (unstaging one line of a staged
+    /// rename would put the old path back).
     /// </summary>
-    private static string Header(string rawHeader, bool oldSideHasLines, bool newSideHasLines)
+    private static string Header(string rawHeader, bool oldSideHasLines, bool newSideHasLines, bool everyChangeSelected)
     {
         var lines = rawHeader.Replace("\r", "").Split('\n', StringSplitOptions.RemoveEmptyEntries).ToList();
         var isNew = lines.Any(line => line.StartsWith("new file mode ", StringComparison.Ordinal)) || lines.Contains("--- /dev/null");
         var isDeleted = lines.Any(line => line.StartsWith("deleted file mode ", StringComparison.Ordinal)) || lines.Contains("+++ /dev/null");
+        var isRenameOrCopy = lines.Any(line => line.StartsWith("rename from ", StringComparison.Ordinal) || line.StartsWith("copy from ", StringComparison.Ordinal));
+        var plus = lines.FirstOrDefault(line => line.StartsWith("+++ ", StringComparison.Ordinal));
+        if (isRenameOrCopy && !everyChangeSelected && plus is not null && plus != "+++ /dev/null")
+        {
+            var newPath = plus["+++ ".Length..];
+            var oldPath = SwapSide(newPath, 'b', 'a');
+            return $"diff --git {oldPath} {newPath}\n--- {oldPath}\n{plus}\n";
+        }
+
         var convert = (isNew && oldSideHasLines) || (isDeleted && newSideHasLines);
         if (!convert)
         {
@@ -147,7 +225,6 @@ public static class GitPatchBuilder
         }
 
         var minus = lines.FirstOrDefault(line => line.StartsWith("--- ", StringComparison.Ordinal));
-        var plus = lines.FirstOrDefault(line => line.StartsWith("+++ ", StringComparison.Ordinal));
         var result = new List<string>();
         foreach (var line in lines)
         {
@@ -184,5 +261,19 @@ public static class GitPatchBuilder
         }
 
         return path.StartsWith($"{from}/", StringComparison.Ordinal) ? $"{to}/" + path[2..] : path;
+    }
+
+    /// <summary>One line of a hunk as the patch writes it (LineIndex: its index in the hunk, -1 for a line the builder added).</summary>
+    private sealed class Entry(char prefix, DiffLine line, int lineIndex)
+    {
+        public char Prefix { get; set; } = prefix;
+
+        public DiffLine Line { get; } = line;
+
+        public int LineIndex { get; } = lineIndex;
+
+        public bool NoNewline { get; set; }
+
+        public int MarkerIndex { get; set; } = -1;
     }
 }
