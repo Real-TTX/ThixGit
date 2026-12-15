@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using ThixGit.Core.Business;
 using ThixGit.Core.Git;
 
 namespace ThixGit.Core.Infrastructure;
@@ -62,8 +64,10 @@ public sealed class GitResult(int exitCode, byte[] outputBytes, string error)
 /// <summary>
 /// Runs the git CLI: the arguments one by one (ArgumentList, never one joined string), UTF-8, English messages (LC_ALL=C) to recognise
 /// failures, no prompts on the terminal (GIT_TERMINAL_PROMPT=0; credentials come through askpass, <see cref="AskpassEnvironment"/>), no
-/// pager, no colours, no quoted paths. Cancelling kills git with all its children. Every call is logged with its duration – never a
-/// password or token (user:pass@ in URLs is stripped) and never standard input (commit messages, patches).
+/// pager, no colours, no quoted paths. Cancelling stops git (macOS/Linux: SIGTERM first, so git removes its lock files) and kills it with all
+/// its children; after a cancelled write the lock files it left are removed. Under DisableNetwork git keeps to the computer
+/// (<see cref="NetworkDisabled"/>); on macOS git's children find Homebrew (<see cref="MacChildPath"/>). Every call is logged with its
+/// duration – never a password or token (user:pass@ in URLs is stripped) and never standard input (commit messages, patches).
 /// </summary>
 public static partial class GitCli
 {
@@ -125,6 +129,7 @@ public static partial class GitCli
         }
 
         var watch = Stopwatch.StartNew();
+        var started = DateTime.UtcNow;
         var commandLine = Describe(arguments);
         using var process = new Process { StartInfo = startInfo };
         try
@@ -156,8 +161,14 @@ public static partial class GitCli
         }
         catch (OperationCanceledException)
         {
-            Kill(process);
+            await StopAsync(process).ConfigureAwait(false);
             Log.Info($"{commandLine}: {(cancellationToken.IsCancellationRequested ? "cancelled" : "timed out")} after {watch.ElapsedMilliseconds} ms");
+            // a clone runs in the parent folder (which may lie in another repository); CloneAsync removes the half clone itself
+            if (!options.IsRead && workingDirectory is not null && arguments.FirstOrDefault() != "clone")
+            {
+                await RemoveLeftLocksAsync(workingDirectory, started).ConfigureAwait(false);
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
             throw new GitException($"Git hat nicht rechtzeitig geantwortet ({timeout?.TotalSeconds:0} s).", commandLine, -1) { Failure = GitFailure.Timeout };
         }
@@ -195,6 +206,12 @@ public static partial class GitCli
             all.Add(setting);
         }
 
+        if (NetworkDisabled())
+        {
+            // DisableNetwork: git itself refuses every transport but local folders (lazy fetch of a partial clone, submodules …)
+            all.AddRange(["-c", "protocol.allow=never", "-c", "protocol.file.allow=always"]);
+        }
+
         if (options.LiteralPathspecs)
         {
             all.Add("--literal-pathspecs");
@@ -203,6 +220,14 @@ public static partial class GitCli
         all.AddRange(arguments);
         return all;
     }
+
+    /// <summary>
+    /// Whether the DisableNetwork policy holds (<see cref="AccessPolicy.IsNetworkDisabled"/>). The services refuse fetch, pull, push and clone
+    /// themselves; GitCli makes git keep to the computer in local operations too: no lazy fetch of missing objects (GIT_NO_LAZY_FETCH, and
+    /// protocol.allow=never with only file allowed), Git LFS smudges only objects that are already here (GIT_LFS_SKIP_SMUDGE – missing ones
+    /// stay pointer files), no askpass.
+    /// </summary>
+    internal static Func<bool> NetworkDisabled { get; set; } = () => AccessPolicy.IsNetworkDisabled;
 
     /// <summary>The environment of a call: English, no terminal prompts, no editor that waits, askpass, the call's own variables.</summary>
     internal static Dictionary<string, string> Environment(GitRunOptions options)
@@ -222,7 +247,19 @@ public static partial class GitCli
             environment["GIT_OPTIONAL_LOCKS"] = "0";
         }
 
-        foreach (var source in new[] { AskpassEnvironment, EnvironmentForTests })
+        var networkDisabled = NetworkDisabled();
+        if (networkDisabled)
+        {
+            environment["GIT_NO_LAZY_FETCH"] = "1";
+            environment["GIT_LFS_SKIP_SMUDGE"] = "1";
+        }
+
+        if (OperatingSystem.IsMacOS())
+        {
+            environment["PATH"] = MacChildPath(GitLocator.Current?.Path, System.Environment.GetEnvironmentVariable("PATH"));
+        }
+
+        foreach (var source in new[] { networkDisabled ? null : AskpassEnvironment, EnvironmentForTests })
         {
             foreach (var (name, value) in source?.Invoke() ?? new Dictionary<string, string>())
             {
@@ -336,15 +373,123 @@ public static partial class GitCli
         }
     }
 
-    private static void Kill(Process process)
+    /// <summary>
+    /// The PATH of git's children on macOS: a program started from Finder, the Dock or a LaunchAgent gets launchd's PATH (/usr/bin:/bin:…),
+    /// so git would not find gpg, git-lfs or credential helpers of Homebrew. The folder of the git in use, Homebrew's folders and /usr/local/bin
+    /// come first, then the inherited PATH (each folder once).
+    /// </summary>
+    internal static string MacChildPath(string? gitPath, string? inherited)
+    {
+        var folders = new List<string>();
+        if (gitPath is { Length: > 0 } && gitPath.LastIndexOf('/') is > 0 and var slash)
+        {
+            folders.Add(gitPath[..slash]);
+        }
+
+        folders.AddRange(["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin"]);
+        folders.AddRange((inherited ?? "/usr/bin:/bin:/usr/sbin:/sbin").Split(':', StringSplitOptions.RemoveEmptyEntries));
+        return string.Join(':', folders.Distinct(StringComparer.Ordinal));
+    }
+
+    /// <summary>How long git may take to stop by itself (removing its lock files) before it is killed.</summary>
+    private static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Ends a cancelled or timed-out git: on macOS/Linux first SIGTERM (git removes its lock files itself and ends), after a short wait – and
+    /// always on Windows, where a console program of a GUI cannot be interrupted cleanly – the process tree is killed.
+    /// </summary>
+    private static async Task StopAsync(Process process)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            try
+            {
+                if (!process.HasExited && SendSignal(process.Id, SignalTerminate) == 0)
+                {
+                    using var grace = new CancellationTokenSource(StopGrace);
+                    await process.WaitForExitAsync(grace.Token).ConfigureAwait(false);
+                }
+            }
+            catch (Exception exception) when (exception is OperationCanceledException or InvalidOperationException or DllNotFoundException or EntryPointNotFoundException)
+            {
+                // still running (or no libc): kill it
+            }
+        }
+
+        try
+        {
+            process.Kill(entireProcessTree: true); // also the children (remote helpers, editors) of an ended git
+            using var gone = new CancellationTokenSource(StopGrace);
+            await process.WaitForExitAsync(gone.Token).ConfigureAwait(false); // the handles on its files are closed afterwards
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or Win32Exception or NotSupportedException or OperationCanceledException)
+        {
+            // already gone (or it does not go: the lock files then stay)
+        }
+    }
+
+    private const int SignalTerminate = 15; // SIGTERM on macOS and Linux
+
+    [LibraryImport("libc", EntryPoint = "kill", SetLastError = true)]
+    private static partial int SendSignal(int processId, int signal);
+
+    /// <summary>
+    /// After a killed write: the lock files git could not remove (index.lock, HEAD.lock, packed-refs.lock, refs/**.lock …) that came into being
+    /// during this call go – every later write would fail with "index.lock exists". A lock another git still holds open cannot be deleted
+    /// (Windows) and stays; older locks stay too.
+    /// </summary>
+    private static async Task RemoveLeftLocksAsync(string workingDirectory, DateTime startedUtc)
     {
         try
         {
-            process.Kill(entireProcessTree: true);
+            var result = await RunAsync(workingDirectory, ["rev-parse", "--absolute-git-dir", "--git-common-dir"],
+                new GitRunOptions { IsRead = true, Check = false, Timeout = TimeSpan.FromSeconds(10) }, CancellationToken.None).ConfigureAwait(false);
+            if (!result.Succeeded)
+            {
+                return;
+            }
+
+            var lines = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var folders = lines.Select(line => Path.GetFullPath(Path.Combine(workingDirectory, line))).Distinct().ToList();
+            foreach (var lockFile in folders.SelectMany(LockFiles).Distinct())
+            {
+                RemoveIfNew(lockFile, startedUtc);
+            }
         }
-        catch (Exception exception) when (exception is InvalidOperationException or Win32Exception or NotSupportedException)
+        catch (Exception exception) when (exception is GitException or IOException or UnauthorizedAccessException or ArgumentException)
         {
-            // already gone
+            Log.Warning($"Lock files after a cancelled git in {workingDirectory} could not be checked: {exception.Message}");
+        }
+    }
+
+    private static IEnumerable<string> LockFiles(string gitDir)
+    {
+        if (!Directory.Exists(gitDir))
+        {
+            return [];
+        }
+
+        var top = Directory.EnumerateFiles(gitDir, "*.lock", SearchOption.TopDirectoryOnly);
+        var refs = Path.Combine(gitDir, "refs");
+        return Directory.Exists(refs) ? top.Concat(Directory.EnumerateFiles(refs, "*.lock", SearchOption.AllDirectories)) : top;
+    }
+
+    private static void RemoveIfNew(string lockFile, DateTime startedUtc)
+    {
+        try
+        {
+            var info = new FileInfo(lockFile);
+            if (!info.Exists || info.LastWriteTimeUtc < startedUtc.AddSeconds(-2))
+            {
+                return;
+            }
+
+            info.Delete();
+            Log.Info($"Removed the lock file {lockFile} a cancelled git left behind");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Log.Info($"The lock file {lockFile} stays ({exception.Message})");
         }
     }
 }

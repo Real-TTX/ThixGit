@@ -128,7 +128,11 @@ public sealed record RebaseStep(RebaseAction Action, string Sha, string Subject,
 
 public sealed record GitOperationResult(bool Success, bool HasConflicts, string Output, string? NewHeadSha = null);
 
-public sealed record GitProgress(string Phase, int? Percent, string Line);   // Phase: "Receiving objects", "Resolving deltas", …
+public sealed record GitProgress(string Phase, int? Percent, string Line)   // Phase: "Receiving objects", "Resolving deltas", …
+{
+    /// <summary>False once the action changes the working tree and must not be cancelled any more (Pull's merge/rebase): hide "Abbrechen".</summary>
+    public bool CanCancel { get; init; } = true;
+}
 
 /// <summary>git itself failed (exit code ≠ 0, not a conflict). Message is German for the person; Details is git's stderr.</summary>
 public sealed class GitException(string message, string details, int exitCode) : Exception(message)
@@ -177,6 +181,9 @@ public sealed record ConflictFile(IReadOnlyList<ConflictBlock> Blocks, string Li
 {
     /// <summary>The last line ended with <see cref="LineEnding"/> (false: "no newline at end of file" – Compose keeps it so).</summary>
     public bool EndsWithLineEnding { get; init; } = true;
+
+    /// <summary>How long the markers are (7, or the file's conflict-marker-size attribute); Compose writes unresolved regions with it.</summary>
+    public int MarkerSize { get; init; } = 7;
 
     /// <summary>The conflict regions in order (one choice each for Compose).</summary>
     public IReadOnlyList<ConflictRegion> Regions => Blocks.OfType<ConflictRegion>().ToList();

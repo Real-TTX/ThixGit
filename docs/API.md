@@ -136,6 +136,7 @@ public sealed record RebaseStep(RebaseAction Action, string Sha, string Subject,
 public sealed record GitOperationResult(bool Success, bool HasConflicts, string Output, string? NewHeadSha = null);
 
 public sealed record GitProgress(string Phase, int? Percent, string Line);   // Phase: "Receiving objects", "Resolving deltas", …
+//   GitProgress.CanCancel { get; init; } = true – false once the action must not be cancelled any more (Pull's merge/rebase): hide "Abbrechen"
 
 /// <summary>git itself failed (exit code ≠ 0, not a conflict). Message is German for the person; Details is git's stderr.</summary>
 public sealed class GitException(string message, string details, int exitCode) : Exception(message)
@@ -185,10 +186,12 @@ public static class GitService
 
     // working tree
     public static Task StageAsync(string root, IReadOnlyList<string> paths);
-    public static Task UnstageAsync(string root, IReadOnlyList<string> paths);
+    public static Task UnstageAsync(string root, IReadOnlyList<string> paths);   // a staged rename goes out with its old path
     public static Task StageAllAsync(string root);
     public static Task UnstageAllAsync(string root);
-    public static Task DiscardAsync(string root, IReadOnlyList<string> paths);   // tracked → restore, untracked → delete (UI confirms)
+    public static Task DiscardAsync(string root, IReadOnlyList<string> paths);   // EVERY change: staged → index + tree from HEAD (staged new file
+                                                                                 // deleted, rename undone), unstaged → restore, untracked → delete
+    public static Task DiscardWorkingTreeAsync(string root, IReadOnlyList<string> paths);   // only the unstaged part (staged stays); UI confirms both
     public static Task StagePatchAsync(string root, FileDiff diff, PatchSelection selection);      // diff from WorkingTree
     public static Task UnstagePatchAsync(string root, FileDiff diff, PatchSelection selection);    // diff from Index
     public static Task DiscardPatchAsync(string root, FileDiff diff, PatchSelection selection);    // diff from WorkingTree
@@ -221,8 +224,9 @@ public static class GitService
 
     // remotes (network – AccessPolicy.EnsureNetworkAllowed)
     public static Task FetchAsync(string root, string? remote, bool prune, IProgress<GitProgress>? progress);   // remote null = --all
-    public static Task<GitOperationResult> PullAsync(string root, PullMode mode, IProgress<GitProgress>? progress);
-    public static Task PushAsync(string root, PushRequest request, IProgress<GitProgress>? progress);
+    public static Task<GitOperationResult> PullAsync(string root, PullMode mode, IProgress<GitProgress>? progress);   // fetch (cancellable),
+                                                                                 // then merge/rebase of the upstream (not cancellable, CanCancel = false)
+    public static Task PushAsync(string root, PushRequest request, IProgress<GitProgress>? progress);   // force = --force-with-lease --force-if-includes
     public static Task PushTagAsync(string root, string remote, string tag, IProgress<GitProgress>? progress);
     public static Task DeleteRemoteTagAsync(string root, string remote, string tag);
     public static Task AddRemoteAsync(string root, string name, string url);
@@ -230,11 +234,14 @@ public static class GitService
     public static Task RemoveRemoteAsync(string root, string name);
     public static Task<string> CloneAsync(string url, string targetFolder, IProgress<GitProgress>? progress);   // → root
     public static Task<string> InitAsync(string folder, string initialBranch = "main");
+    // Clone/Init/AddWorktree: "~" / "~/…" = the home folder, anything else must be a full path (BusinessException on the folder field)
 
     // stashes
-    public static Task StashAsync(string root, string? message, bool includeUntracked);
+    public static Task StashAsync(string root, string? message, bool includeUntracked);   // git saved nothing → BusinessException, no undo entry
     public static Task<GitOperationResult> StashApplyAsync(string root, int index, bool pop);
+    public static Task<GitOperationResult> StashApplyAsync(string root, StashInfo stash, bool pop);   // refused when stash@{n} is no longer that sha
     public static Task StashDropAsync(string root, int index);
+    public static Task StashDropAsync(string root, StashInfo stash);                     // refused when stash@{n} is no longer that sha
 
     // submodules, worktrees, config
     public static Task UpdateSubmodulesAsync(string root, IProgress<GitProgress>? progress);
@@ -257,6 +264,7 @@ public static class UndoService
 public static class ConflictService
 {
     public static ConflictFile Parse(string text);          // markers <<<<<<< ||||||| ======= >>>>>>> (diff3 and merge style)
+    public static ConflictFile Parse(string text, int markerSize);   // the conflict-marker-size attribute (LoadAsync reads it: MarkerSizeAsync)
     public static string Compose(ConflictFile file, IReadOnlyList<ConflictChoice> choices);
     public static Task<ConflictFile> LoadAsync(string root, string path);
     public static Task SaveResolvedAsync(string root, string path, string text);   // write + git add
@@ -337,13 +345,14 @@ Added by the engine extras (15.12.2026; the shapes above are unchanged):
 
 ```csharp
 // GitTypes
-ConflictFile.EndsWithLineEnding { get; init; } = true;  ConflictFile.Regions;  ConflictRegion.BaseLabel { get; init; } = "";
+ConflictFile.EndsWithLineEnding { get; init; } = true;  ConflictFile.MarkerSize { get; init; } = 7;  ConflictFile.Regions;  ConflictRegion.BaseLabel { get; init; } = "";
 UndoEntry.Kind { get; init; }                                       // UndoKind of the action
 // UndoService
 const int Capacity = 20; string? WhyNotRedo(root); Task<string?> WhyNotUndoAsync(root); Task<string?> WhyNotRedoAsync(root);
 void Record(string root, UndoAction action); void Clear(string root);   // Record: GitService only
 // ConflictService
-bool HasConflictMarkers(string text);
+bool HasConflictMarkers(string text);   // a complete region with markers of any size from 7 up
+const int DefaultMarkerSize = 7; Task<int> MarkerSizeAsync(string root, string path);   // git check-attr conflict-marker-size
 // CredentialService
 void Start(string executablePath); void Stop(); bool IsStarted; IDisposable BeginBackground();   // background: accounts only, no dialog
 Task<string?> AnswerAsync(string prompt, bool allowDialog); ParsedCredentialPrompt Parse(string prompt); string UserNameFor(HostingAccount a);

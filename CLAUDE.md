@@ -122,28 +122,47 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   push, no delete, no reset of any mode that would drop the upstream's commit), records an `UndoAction` and raises `RepositoryChanged`.
   Conflicts are results (`GitOperationResult.HasConflicts`), not exceptions; a failure while an operation stays in progress (e.g. an empty
   cherry-pick) is `Success=false, HasConflicts=false`.
+- **Details that matter** (review 15.12.2026, `GitEngineEdgeCaseTests`): `DiscardAsync` throws EVERY change of the paths away (staged ones
+  with `restore --source=HEAD --staged --worktree`: a staged new file leaves index and folder, a staged rename brings the old path back;
+  no commit yet → `rm -f`), `DiscardWorkingTreeAsync` only the unstaged part; `UnstageAsync` takes a staged rename's old path out too.
+  Force push = `--force-with-lease=refs/heads/<target> --force-if-includes` (commits the auto fetch brought but nobody integrated are not
+  overwritten). `StashApplyAsync`/`StashDropAsync` with a `StashInfo` refuse when stash@{n} is no longer that sha (the UI should pass the
+  StashInfo); `StashAsync` refuses (no undo entry) when git saved nothing (only a dirty submodule). `PullAsync` = `fetch <remote>`
+  (cancellable) + `merge`/`merge --ff-only`/`rebase` of the upstream WITHOUT the token, its progress `GitProgress.CanCancel = false`.
+  Clone/Init/AddWorktree: `~` = home, else a full path (`FullFolderPath`, "Bitte einen vollständigen Ordnerpfad angeben."). The git-dir
+  cache compares paths case-sensitively.
 - **GitCli** (Infrastructure): arguments one by one (ArgumentList), UTF-8, `LC_ALL=C` (English messages so `GitErrors` can recognise them →
   `GitException` with a German message, git's stderr as Details and `GitFailure`), `GIT_TERMINAL_PROMPT=0`, no pager/colours/quoted paths,
-  reads with `GIT_OPTIONAL_LOCKS=0` and a 2-minute timeout; cancelling kills git with its children. Every call is logged with its duration –
-  never stdin (messages, patches), never `user:pass@` (`GitCli.StripCredentials`).
+  reads with `GIT_OPTIONAL_LOCKS=0` and a 2-minute timeout. Cancelling (or a timeout): macOS/Linux send SIGTERM first (git removes its own
+  lock files, 3 s), then the process tree is killed (Windows: at once – a GUI cannot interrupt a console program cleanly); after a cancelled
+  WRITE the lock files newer than the call (`*.lock` in the git dir and common dir, `refs/**.lock`) are deleted – one another git still
+  holds open stays. Under DisableNetwork (`GitCli.NetworkDisabled` → AccessPolicy) every call gets `GIT_NO_LAZY_FETCH=1`,
+  `GIT_LFS_SKIP_SMUDGE=1` (LFS uses what is here, missing objects stay pointers), `-c protocol.allow=never -c protocol.file.allow=always` and
+  no askpass – git itself opens no connection. macOS: git's children get PATH = folder of git, /opt/homebrew/bin, /opt/homebrew/sbin,
+  /usr/local/bin, then the inherited one (`MacChildPath`; a Finder start has launchd's PATH – gpg, git-lfs, credential helpers). Every call
+  is logged with its duration – never stdin (messages, patches), never `user:pass@` (`GitCli.StripCredentials`).
 - **GitLocator**: `AppSettings.GitPath` → PATH → the usual places (Git for Windows, ThixGit's MinGit in `<data>/git`; macOS `/usr/bin/git`
   only with the Xcode command line tools, Homebrew, /usr/local); older than `MinimumVersion` counts as missing (`GitService.MissingGitReason`).
   `GitService.InstallGitAsync`: Windows downloads MinGit from the git-for-windows release (`MinGitInstaller`, hash checked), macOS runs
   `xcode-select --install`; both refused under DisableNetwork.
 - **Diffs**: `GitDiffParser` (CRLF kept apart in `DiffLine.HasCarriageReturn`, `FileDiff.TextEncoding` utf-8/latin1, > 5 MB or > 20 000
-  lines = `IsTooLarge`); partial staging builds a patch with `GitPatchBuilder` (forward for stage, reverse for unstage/discard) and runs
-  `git apply --recount`.
+  lines = `IsTooLarge`; with Latin-1 content the header paths are read as UTF-8 again); partial staging builds a patch with
+  `GitPatchBuilder` (forward for stage, reverse for unstage/discard) and runs `git apply --recount`. "\ No newline at end of file" stays only
+  where its line is still the last of its side (else: stage → `-line \ +line`, discard → the removal keeps its newline or goes with git's
+  partner line); a partial selection of a renamed/copied file is a change of the new path (only the whole file keeps the rename header).
 - **Interactive rebase** (`InteractiveRebase`): ThixGit writes git's todo into a plan file; `GIT_SEQUENCE_EDITOR` = `'<ThixGit.exe>'
   --sequence-editor '<plan>'` (the mode `Program.Main` handles first, no UI) – in tests `cp '<plan>'`, replaceable via
-  `SequenceEditorOverride`. Reword / squash with a message of its own = `pick` + `exec '<git>' commit --amend --only --allow-empty -F
-  '<file>'`; the message files stay in `<data>/temp/rebase/<id>` while a conflict holds the rebase (older than 7 days are cleaned up). A stop
-  at an `edit` step is Success without conflicts; `StatusAsync` then shows RebaseInteractive "n/m" (a plain rebase is told apart by
+  `SequenceEditorOverride`. Reword / squash with a message of its own = `exec '<git>' rev-parse HEAD > '<file>.head'` before the group,
+  `pick` …, then `exec read before < '<file>.head'; test "$('<git>' rev-parse HEAD)" = "$before" || '<git>' commit --amend --only
+  --allow-empty -F '<file>'` (no amend when the pick was skipped – the commit before keeps its message); the message files stay in
+  `<data>/temp/rebase/<id>` while a conflict holds the rebase (older than 7 days are cleaned up). A stop at an `edit` step is Success without conflicts; `StatusAsync` then shows RebaseInteractive "n/m" (a plain rebase is told apart by
   `rebase-merge/drop_redundant_commits`).
 - **What UndoService gets** (`UndoAction` fields): Checkout – RefName = the branch now checked out (null detached), RefSha = new HEAD,
   OtherName = a tracking branch the checkout created; CreateBranch – RefName, RefSha; DeleteBranch – RefName, RefSha, OtherName = upstream;
   RenameBranch – RefName = new, OtherName = old; CreateTag/DeleteTag – RefSha (the tag object of an annotated tag) + TagMessage; Reset –
-  OtherName = mode; Merge/Rebase – OtherName = the source; CherryPick/Revert – RefSha = the commit; Stash – RefName `stash@{0}`, RefSha.
-  `ContinueAsync` records nothing.
+  OtherName = mode; Merge/Rebase – OtherName = the source (also `CreateCommitAsync` while a merge is in progress: the commit that finishes it
+  is a Merge, undone with `reset --keep`, never a soft reset that would lose the second parent); CherryPick/Revert – RefSha = the commit;
+  Stash – RefName `stash@{0}`, RefSha (only when refs/stash moved). `ContinueAsync` records nothing.
 - The self test runs init, commit, status, log, diff, partial staging and an interactive rebase through the exe's `--sequence-editor` mode.
 
 ## The commit graph
@@ -191,9 +210,13 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
 - **UndoService**: GitService records every write that worked (`UndoService.Record(root, UndoAction)`); per repository the last 20 in memory,
   undo + redo stacks, a new action clears redo. Undo/redo run git themselves (never GitService, so they record nothing; `Suppress()` guards
   anyway) and check first that HEAD, the branch and the refs are as left and that no local change would be lost (`WhyNotUndo`, German).
-  Commit/Amend → `reset --soft`, Reset → same mode (hard/keep → `--keep`), Merge/Rebase/Cherry-Pick/Revert → `reset --keep`, Stash → `stash
-  pop --index`, branches/tags recreated with `update-ref` (annotated tags keep their tag object). Protected branches apply.
-- **ConflictService**: markers line by line with exactly seven characters (`ConflictFile.EndsWithLineEnding`, `ConflictRegion.BaseLabel`);
+  Commit/Amend → `reset --soft`, Reset → same mode (hard/keep → `--keep`; mixed is refused when a staged file was changed again – that
+  staging exists nowhere else), Merge/Rebase/Cherry-Pick/Revert → `reset --keep`, Stash → `stash pop --index`, branches/tags recreated with
+  `update-ref` (annotated tags keep their tag object). Protected branches apply. A history version counts the records: an action recorded
+  while an undo/redo runs (another flow) makes the entry that ran drop instead of landing on redo above the newer action.
+- **ConflictService**: markers line by line with exactly the marker size – 7, or the path's `conflict-marker-size` attribute (`LoadAsync`
+  asks `git check-attr`, `ConflictFile.MarkerSize`, Compose writes it back); `HasConflictMarkers` finds regions of any size ≥ 7
+  (`ConflictFile.EndsWithLineEnding`, `ConflictRegion.BaseLabel`);
   Load/Save keep a UTF-8 BOM and Latin-1 files; Save = write + `GitService.MarkResolvedAsync`.
 - **Credentials (askpass)** – decided 15.12.2026: GIT_ASKPASS = SSH_ASKPASS = **ThixGit's own executable**, no wrapper script. git and ssh
   run askpass as a program (no shell) with the prompt as the only argument; a `.cmd` is not reliably runnable by Git for Windows /

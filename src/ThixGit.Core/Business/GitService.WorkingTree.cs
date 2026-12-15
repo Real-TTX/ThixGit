@@ -15,12 +15,30 @@ public static partial class GitService
         RaiseChanged(root, RepositoryChangeKind.Status);
     }
 
+    /// <summary>Takes files out of the index; a staged rename goes out with its old path too (else the deletion of the old path stayed staged).</summary>
     public static async Task UnstageAsync(string root, IReadOnlyList<string> paths, CancellationToken cancellationToken = default)
     {
         EnsureRoot(root);
         var list = ValidatePaths(paths);
-        await WriteAsync(root, ["reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul"], cancellationToken, PathInput(list));
+        var status = await StatusAsync(root, cancellationToken);
+        var withOldPaths = WithRenamedFrom(list, status.Staged);
+        await WriteAsync(root, ["reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul"], cancellationToken, PathInput(withOldPaths));
         RaiseChanged(root, RepositoryChangeKind.Status);
+    }
+
+    /// <summary>The paths plus the old path of every staged rename among them.</summary>
+    private static List<string> WithRenamedFrom(IReadOnlyList<string> paths, IReadOnlyList<FileChange> staged)
+    {
+        var result = paths.ToList();
+        foreach (var change in staged.Where(change => change.Kind == FileChangeKind.Renamed && change.OldPath is not null && paths.Contains(change.Path, StringComparer.Ordinal)))
+        {
+            if (!result.Contains(change.OldPath!, StringComparer.Ordinal))
+            {
+                result.Add(change.OldPath!);
+            }
+        }
+
+        return result;
     }
 
     public static async Task StageAllAsync(string root, CancellationToken cancellationToken = default)
@@ -37,18 +55,37 @@ public static partial class GitService
         RaiseChanged(root, RepositoryChangeKind.Status);
     }
 
-    /// <summary>Tracked files get the content of the index back (git restore --worktree); untracked files are deleted (git clean). The UI asks first.</summary>
-    public static async Task DiscardAsync(string root, IReadOnlyList<string> paths, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Throws every change of the files away, staged ones included (the WIP row's "Alle Änderungen verwerfen"): files with staged changes get
+    /// index and working tree back from HEAD (git restore --staged --worktree --source=HEAD – a staged new file leaves index and folder, a
+    /// staged rename brings the old path back), files with only unstaged changes the content of the index, untracked files are deleted
+    /// (git clean). For the unstaged part alone use <see cref="DiscardWorkingTreeAsync"/>. The UI asks first.
+    /// </summary>
+    public static Task DiscardAsync(string root, IReadOnlyList<string> paths, CancellationToken cancellationToken = default) =>
+        DiscardAsync(root, paths, includeStaged: true, cancellationToken);
+
+    /// <summary>Throws only the unstaged changes away: tracked files get the content of the index back (git restore --worktree), untracked files are deleted.</summary>
+    public static Task DiscardWorkingTreeAsync(string root, IReadOnlyList<string> paths, CancellationToken cancellationToken = default) =>
+        DiscardAsync(root, paths, includeStaged: false, cancellationToken);
+
+    private static async Task DiscardAsync(string root, IReadOnlyList<string> paths, bool includeStaged, CancellationToken cancellationToken)
     {
         EnsureRoot(root);
         var list = ValidatePaths(paths);
         var status = await StatusAsync(root, cancellationToken);
         var untracked = status.Unstaged.Where(change => change.Kind == FileChangeKind.Untracked).Select(change => change.Path).ToHashSet(StringComparer.Ordinal);
+        var staged = includeStaged ? status.Staged.Select(change => change.Path).ToHashSet(StringComparer.Ordinal) : [];
         var toDelete = list.Where(untracked.Contains).ToList();
-        var toRestore = list.Where(path => !untracked.Contains(path)).ToList();
-        if (toRestore.Count > 0)
+        var fromHead = WithRenamedFrom(list.Where(staged.Contains).ToList(), status.Staged);
+        var fromIndex = list.Where(path => !untracked.Contains(path) && !staged.Contains(path)).ToList();
+        if (fromHead.Count > 0)
         {
-            await WriteAsync(root, ["restore", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul"], cancellationToken, PathInput(toRestore));
+            await DiscardStagedAsync(root, fromHead, status, cancellationToken);
+        }
+
+        if (fromIndex.Count > 0)
+        {
+            await WriteAsync(root, ["restore", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul"], cancellationToken, PathInput(fromIndex));
         }
 
         if (toDelete.Count > 0)
@@ -57,6 +94,19 @@ public static partial class GitService
         }
 
         RaiseChanged(root, RepositoryChangeKind.Status);
+    }
+
+    /// <summary>Index and working tree of the paths back to HEAD; without a commit yet the staged files leave index and folder.</summary>
+    private static async Task DiscardStagedAsync(string root, IReadOnlyList<string> paths, WorkingTreeStatus status, CancellationToken cancellationToken)
+    {
+        if (status.HeadSha is not null)
+        {
+            // restore works without overlay: a path HEAD does not have leaves index and working tree
+            await WriteAsync(root, ["restore", "--source=HEAD", "--staged", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul"], cancellationToken, PathInput(paths));
+            return;
+        }
+
+        await WriteAsync(root, ["rm", "-r", "-f", "-q", "--ignore-unmatch", "--pathspec-from-file=-", "--pathspec-file-nul"], cancellationToken, PathInput(paths));
     }
 
     /// <summary>Stages the selected hunks/lines of a working-tree diff (git apply --cached).</summary>
@@ -152,8 +202,18 @@ public static partial class GitService
         await WriteAsync(root, arguments, cancellationToken, new GitRunOptions { Input = request.Message.Trim() + "\n" });
         var head = await HeadShaAsync(root, cancellationToken) ?? "";
         var subject = request.Message.Trim().Split('\n')[0].Trim();
-        UndoService.Record(root, new UndoAction(request.Amend ? UndoKind.Amend : UndoKind.Commit,
-            request.Amend ? $"Commit ändern „{subject}“" : $"Commit „{subject}“", status.HeadSha, head, status.Branch));
+        if (status.Operation == RepositoryOperation.Merge && !request.Amend)
+        {
+            // the commit that finishes a merge: undo drops the whole merge (reset --keep) – a soft reset would leave its changes staged
+            // without MERGE_HEAD, and the next commit would lose the second parent
+            UndoService.Record(root, new UndoAction(UndoKind.Merge, $"Merge abschließen „{subject}“", status.HeadSha, head, status.Branch, null, null, status.OperationDetail));
+        }
+        else
+        {
+            UndoService.Record(root, new UndoAction(request.Amend ? UndoKind.Amend : UndoKind.Commit,
+                request.Amend ? $"Commit ändern „{subject}“" : $"Commit „{subject}“", status.HeadSha, head, status.Branch));
+        }
+
         RaiseChanged(root, RepositoryChangeKind.All);
         return head;
     }

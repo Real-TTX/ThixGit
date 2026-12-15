@@ -62,8 +62,9 @@ public static partial class GitDiffParser
     private static FileDiff ParseFile(string[] lines, ref int index, string encoding, bool tooLarge)
     {
         var header = new StringBuilder();
-        var first = lines[index].TrimEnd('\r');
-        header.Append(first).Append('\n');
+        var raw = lines[index].TrimEnd('\r');
+        header.Append(raw).Append('\n');
+        var first = HeaderText(raw, encoding);
         index++;
         var kind = FileChangeKind.Modified;
         string? path = null, oldPath = null, minusPath = null, plusPath = null, oldMode = null, newMode = null;
@@ -72,14 +73,15 @@ public static partial class GitDiffParser
         while (index < lines.Length && !lines[index].StartsWith("@@", StringComparison.Ordinal) && !lines[index].StartsWith("diff --git ", StringComparison.Ordinal)
                && !lines[index].StartsWith("diff --cc ", StringComparison.Ordinal))
         {
-            var line = lines[index].TrimEnd('\r');
+            var rawLine = lines[index].TrimEnd('\r');
             index++;
-            if (line.Length == 0)
+            if (rawLine.Length == 0)
             {
                 continue;
             }
 
-            header.Append(line).Append('\n');
+            header.Append(rawLine).Append('\n'); // as read: GitPatchBuilder.Encode turns it back into git's bytes
+            var line = HeaderText(rawLine, encoding);
             if (TryValue(line, "new file mode ", out var value))
             {
                 kind = FileChangeKind.Added;
@@ -252,6 +254,27 @@ public static partial class GitDiffParser
     }
 
     private static string TypeOf(string mode) => mode.Length >= 3 ? mode[..^3] : mode;
+
+    /// <summary>
+    /// A header line for reading the paths: git writes paths in UTF-8 even when the content is no UTF-8. When the whole output had to be read
+    /// as Latin-1 (every byte one character), a header line that is valid UTF-8 is read again as UTF-8, so "Übersicht.txt" stays itself.
+    /// </summary>
+    private static string HeaderText(string line, string encoding)
+    {
+        if (encoding != "latin1" || line.All(character => character < 0x80))
+        {
+            return line;
+        }
+
+        try
+        {
+            return new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(Encoding.Latin1.GetBytes(line));
+        }
+        catch (DecoderFallbackException)
+        {
+            return line;
+        }
+    }
 
     /// <summary>"a/x/y" → "x/y"; "/dev/null" → null.</summary>
     private static string? StripPrefix(string value)

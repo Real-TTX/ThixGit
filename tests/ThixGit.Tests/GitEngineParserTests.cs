@@ -405,8 +405,11 @@ public sealed class GitEngineParserTests
         }, "/usr/bin/git");
 
         Assert.Equal(
-            "pick aaaa111 Eins\nsquash bbbb222 Zwei\nfixup cccc333 Drei\nexec '/usr/bin/git' commit --amend --only --allow-empty -F '/tmp/m1.txt'\n" +
-            "pick dddd444 Vier\nexec '/usr/bin/git' commit --amend --only --allow-empty -F '/tmp/m2.txt'\nedit eeee555 Fünf\ndrop ffff666 Sechs\n", todo);
+            "exec '/usr/bin/git' rev-parse HEAD > '/tmp/m1.txt.head'\npick aaaa111 Eins\nsquash bbbb222 Zwei\nfixup cccc333 Drei\n" +
+            "exec read before < '/tmp/m1.txt.head'; test \"$('/usr/bin/git' rev-parse HEAD)\" = \"$before\" || '/usr/bin/git' commit --amend --only --allow-empty -F '/tmp/m1.txt'\n" +
+            "exec '/usr/bin/git' rev-parse HEAD > '/tmp/m2.txt.head'\npick dddd444 Vier\n" +
+            "exec read before < '/tmp/m2.txt.head'; test \"$('/usr/bin/git' rev-parse HEAD)\" = \"$before\" || '/usr/bin/git' commit --amend --only --allow-empty -F '/tmp/m2.txt'\n" +
+            "edit eeee555 Fünf\ndrop ffff666 Sechs\n", todo);
         Assert.Equal(["Eins und zwei", "Vier – neu"], messages);
         Assert.Equal("'C:/Program Files/it'\\''s/plan.todo'", InteractiveRebase.ShellQuote(@"C:\Program Files\it's\plan.todo"));
         Assert.Equal("cp '/x/plan.todo'", InteractiveRebase.SequenceEditorCommand("/x/plan.todo")); // the test host is not ThixGit
