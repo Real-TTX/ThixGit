@@ -110,8 +110,11 @@ public sealed record AppSettings
     /// <summary>The menu at the left of the main window is folded to its icons.</summary>
     public bool IsSidebarCollapsed { get; init; }
 
-    /// <summary>The height of the commit details below the graph (tab Verlauf of a repository).</summary>
-    public double HistoryDetailsHeight { get; init; } = 380;
+    /// <summary>
+    /// The share of the tab Verlauf the commit details below the graph take (0.4 = 40 %; a share, not pixels, so a laptop window keeps the
+    /// graph's rows and a tall window gives the details more).
+    /// </summary>
+    public double HistoryDetailsShare { get; init; } = 0.4;
 
     /// <summary>The width of the left part of the commit details (header and files; the diff takes the rest).</summary>
     public double CommitFilesWidth { get; init; } = 400;

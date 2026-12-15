@@ -56,6 +56,11 @@ public sealed class DiffPane : UserControl
     private readonly Button _reveal = SmallIconButton("folder-open", "Im Ordner zeigen");
     private readonly Button _open = SmallIconButton("external", "Mit Standardprogramm öffnen");
     private readonly Button _close = SmallIconButton("x", "Schließen");
+    private readonly Button _compactLayout = SmallIconButton("columns", "Nebeneinander zeigen");
+    private readonly Button _more = SmallIconButton("more-horizontal", "Weitere: Leerzeichen, Kontext, Dateiverlauf, Blame, Ordner");
+    private readonly StackPanel _compactTools;
+    private readonly DockPanel _toolRow;
+    private bool _isCompactHeader;
     private readonly StackPanel _diffTools;
     private readonly Border _header;
     private readonly Control _closeDivider = Divider();
@@ -113,7 +118,13 @@ public sealed class DiffPane : UserControl
             .Use(MatIcon.ForegroundProperty, "Mat.TextMuted");
         var path = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { _folder, _fileName } };
         var counts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(14, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _additions, _deletions } };
-        var fileActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { _reveal, _open, _closeDivider, _close } };
+        // the compact header (below the graph): the layout as one switch and "…" with everything else – one row instead of two
+        _compactLayout.Click += (_, _) => ChooseLayout(_view.Layout == DiffLayout.Unified ? DiffLayout.SideBySide : DiffLayout.Unified);
+        var more = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        more.Opening += (_, _) => FillMoreMenu(more);
+        _more.Flyout = more;
+        _compactTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, IsVisible = false, VerticalAlignment = VerticalAlignment.Center, Children = { _compactLayout, _more } };
+        var fileActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { _compactTools, _reveal, _open, _closeDivider, _close } };
         var titleRow = new DockPanel();
         DockPanel.SetDock(fileIcon, Dock.Left);
         DockPanel.SetDock(fileActions, Dock.Right);
@@ -132,6 +143,7 @@ public sealed class DiffPane : UserControl
         DockPanel.SetDock(modeTools, Dock.Right);
         toolRow.Children.Add(modeTools);
         toolRow.Children.Add(_diffTools);
+        _toolRow = toolRow;
 
         _header = new Border
         {
@@ -187,6 +199,24 @@ public sealed class DiffPane : UserControl
             _canClose = value;
             _close.IsVisible = value;
             _closeDivider.IsVisible = value;
+        }
+    }
+
+    /// <summary>
+    /// One header row instead of two (the diff below the graph, where height is scarce): the file, its counts, a layout switch and "…" with
+    /// Leerzeichen ignorieren, the context, Dateiverlauf, Blame, Im Ordner zeigen and Mit Standardprogramm öffnen.
+    /// </summary>
+    public bool IsCompactHeader
+    {
+        get => _isCompactHeader;
+        set
+        {
+            _isCompactHeader = value;
+            _toolRow.IsVisible = !value;
+            _compactTools.IsVisible = value;
+            _reveal.IsVisible = _open.IsVisible = !value;
+            _header.Padding = value ? new Thickness(16, 8, 10, 8) : new Thickness(18, 12, 12, 10);
+            UpdateLayoutToggles();
         }
     }
 
@@ -675,6 +705,35 @@ public sealed class DiffPane : UserControl
     {
         MarkSegment(_unified, _view.Layout == DiffLayout.Unified);
         MarkSegment(_sideBySide, _view.Layout == DiffLayout.SideBySide);
+        var sideBySide = _view.Layout == DiffLayout.SideBySide;
+        _compactLayout.Content = new MatIcon { Icon = sideBySide ? "list" : "columns", Size = 16 };
+        var tip = sideBySide ? "Einheitlich zeigen" : "Nebeneinander zeigen";
+        ToolTip.SetTip(_compactLayout, tip);
+        AutomationProperties.SetName(_compactLayout, tip);
+        _compactLayout.IsVisible = Mode == DiffPaneMode.Diff || Mode == DiffPaneMode.History;
+    }
+
+    /// <summary>The items of "…" in the compact header, as things are now.</summary>
+    private void FillMoreMenu(MenuFlyout menu)
+    {
+        menu.Items.Clear();
+        var diff = Mode == DiffPaneMode.Diff && _diffTools.IsVisible;
+        if (diff)
+        {
+            var whitespace = _ignoreWhitespace.IsChecked == true;
+            menu.Items.Add(RepoUi.Item("Leerzeichen ignorieren", whitespace ? "check" : null, () => _ignoreWhitespace.IsChecked = !whitespace));
+            menu.Items.Add(RepoUi.Item($"Mehr Kontext ({ContextWords(compact: false)})", "plus", () => StepContext(+1), _moreContext.IsEnabled));
+            menu.Items.Add(RepoUi.Item("Weniger Kontext", "minus", () => StepContext(-1), _lessContext.IsEnabled));
+            menu.Items.Add(RepoUi.Separator());
+        }
+
+        var hasPath = _path is not null;
+        menu.Items.Add(RepoUi.Item(Mode == DiffPaneMode.History ? "Zurück zum Diff" : "Dateiverlauf", "clock", () => _ = ToggleModeAsync(DiffPaneMode.History), hasPath));
+        menu.Items.Add(RepoUi.Item(Mode == DiffPaneMode.Blame ? "Zurück zum Diff" : "Blame", "user", () => _ = ToggleModeAsync(DiffPaneMode.Blame), hasPath));
+        menu.Items.Add(RepoUi.Separator());
+        var exists = _path is not null && File.Exists(FullPath(_path));
+        menu.Items.Add(RepoUi.Item("Im Ordner zeigen", "folder-open", Reveal, exists));
+        menu.Items.Add(RepoUi.Item("Mit Standardprogramm öffnen", "external", OpenWithDefaultProgram, exists));
     }
 
     private void StepContext(int direction)

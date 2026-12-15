@@ -111,6 +111,11 @@ public static class RepositoryService
         }
 
         DataWrites.Delete(record);
+        if (LocalPath(record) is { } root)
+        {
+            ForgetCollapsedNavGroups(root);
+        }
+
         Log.Info($"Repository {id} removed from the list");
     }
 
@@ -216,6 +221,9 @@ public static class RepositoryService
     {
         var key = NormalizePath(root);
         var list = groups.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        var listed = SettingsService.Get().CollapsedNavGroups.Count >= MaxRememberedNavGroups
+            ? List().Select(LocalPath).OfType<string>().Select(NormalizePath).ToList()
+            : null;
         SettingsService.Remember(settings =>
         {
             var known = settings.CollapsedNavGroups.FirstOrDefault(pair => string.Equals(pair.Key, key, PathComparison));
@@ -225,9 +233,28 @@ public static class RepositoryService
             }
 
             var all = settings.CollapsedNavGroups.Where(pair => !string.Equals(pair.Key, key, PathComparison)).ToDictionary(pair => pair.Key, pair => pair.Value);
+            if (all.Count >= MaxRememberedNavGroups && listed is not null)
+            {
+                // settings.json must not grow for ever: beyond the limit only the repositories of the list on this computer keep theirs
+                // (worktrees and submodules opened once go)
+                all = all.Where(pair => listed.Any(path => string.Equals(path, pair.Key, PathComparison))).ToDictionary(pair => pair.Key, pair => pair.Value);
+            }
+
             all[key] = list;
             return settings with { CollapsedNavGroups = all };
         });
+    }
+
+    /// <summary>How many repositories' folded menu groups are kept before the ones not in the list go.</summary>
+    public const int MaxRememberedNavGroups = 50;
+
+    /// <summary>Forgets the folded menu groups of a folder (its record was removed from the list).</summary>
+    private static void ForgetCollapsedNavGroups(string root)
+    {
+        var key = NormalizePath(root);
+        SettingsService.Remember(settings => settings.CollapsedNavGroups.Keys.Any(each => string.Equals(each, key, PathComparison))
+            ? settings with { CollapsedNavGroups = settings.CollapsedNavGroups.Where(pair => !string.Equals(pair.Key, key, PathComparison)).ToDictionary(pair => pair.Key, pair => pair.Value) }
+            : settings);
     }
 
     // ---- validation ------------------------------------------------------------------------------------------------

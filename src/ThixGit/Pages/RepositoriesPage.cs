@@ -125,6 +125,12 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
 
     public string CountText => _count.Text ?? "";
 
+    /// <summary>The folder of the repository open in the title bar (the window sets it): marked "Geöffnet" and selected when the list shows.</summary>
+    public string? OpenRoot { get; set; }
+
+    private bool IsOpen(RepositoryRecord record) =>
+        OpenRoot is { } root && RepositoryService.LocalPath(record) is { } path && Core.Infrastructure.GitParsers.SamePath(path, root);
+
     public bool IsFormShown => Content == _form;
 
     public void Refresh()
@@ -307,6 +313,11 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
         }
 
         _table.Items = rows;
+        if (_table.SelectedItem is null && rows.OfType<RepositoryRecord>().FirstOrDefault(IsOpen) is { } open)
+        {
+            _table.SelectedItem = open;
+        }
+
         var count = rows.Count(row => row is RepositoryRecord);
         _count.Text = count == _repositories.Count ? Texts.Count(count, "Repository", "Repositories") : $"{count} von {_repositories.Count}";
         UpdateActions();
@@ -374,7 +385,7 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
         return star;
     }
 
-    private static Control NameCell(RepositoryRecord record)
+    private Control NameCell(RepositoryRecord record)
     {
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
         var dot = new Ellipse { Width = 10, Height = 10, VerticalAlignment = VerticalAlignment.Center };
@@ -391,7 +402,18 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
         grid.Children.Add(dot);
         var name = new TextBlock { Text = record.Name, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
         var second = record.Description.Length > 0 ? record.Description : record.RemoteUrl;
-        var lines = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { name } };
+        Control title = name;
+        if (IsOpen(record))
+        {
+            // the open repository (the title bar's) is marked here too
+            var open = DataTable.Badge("Geöffnet", soft: false);
+            open.VerticalAlignment = VerticalAlignment.Center;
+            ToolTip.SetTip(open, "Dieses Repository ist oben in der Titelleiste geöffnet");
+            title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { name, open } };
+        }
+
+        var lines = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { title } };
+
         if (second.Length > 0)
         {
             var detail = new TextBlock { Text = second, FontSize = MatTokens.Type.FsXs, TextTrimming = TextTrimming.CharacterEllipsis }.Themed("MatText.Muted");

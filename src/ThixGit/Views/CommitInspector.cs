@@ -24,7 +24,7 @@ public sealed class CommitInspector : UserControl
     {
         Root = root;
         Details = new CommitDetailsPanel(root);
-        Diff = new DiffPane(root) { CanClose = false, EmptyText = "Wähle eine Datei, um ihre Änderungen zu sehen." };
+        Diff = new DiffPane(root) { CanClose = false, IsCompactHeader = true, EmptyText = "Wähle eine Datei, um ihre Änderungen zu sehen." };
         Details.FileActivated += (_, file) => _ = ShowFileAsync(file);
         Details.Use(BackgroundProperty, "Mat.Surface2");
 

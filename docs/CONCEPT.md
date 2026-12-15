@@ -92,10 +92,13 @@ src/ThixGit.Core          (keine UI)
                           RepositoryWatcher, ThixGitStore (SQLite), SettingsStore, TokenStore, CloudClient, Hosting/(GitHub, GitLab,
                           Gitea-Client), HttpClients, Log …
 src/ThixGit               (Avalonia + MatDesktop)
-  MainWindow              MatNav: Repositories, die offenen Repositories (je ein Eintrag, schließbar), Profile, Konten; unten
-                          Cloud-Status und Version (→ Über), Einstellungen
-  Views/                  RepositoryView (EIN Control pro offenem Repo, mehrere gleichzeitig): Werkzeugleiste, RefsSidebar,
-                          CommitGraphView, CommitDetailsPanel, StagingPanel, Diff-Bereich
+  MainWindow              (Layout 2, 15.12.2026) Titelleiste mit der Repository-Auswahl (genau EIN Repository offen, wie eine
+                          Bibliothek; die Views der letzten drei bleiben im Speicher); Menü (MainNav): oben der Teil des offenen
+                          Repositorys (RepositoryNav: Änderungen, Verlauf, Pull Requests, Branches, Remotes, Tags, Stashes …), darunter
+                          Repositories, Profile, Konten, Einstellungen; Fuß: Stand zum Upstream, Cloud-Status, Version (→ Über)
+  Views/                  RepositoryView (EIN Control pro Repo, mehrere gleichzeitig): Werkzeugleiste und Tabs – Verlauf (Graph,
+                          darunter CommitInspector: Kopf + Dateien + Diff), Änderungen (ChangesView: StagingPanel, Diff bzw.
+                          ConflictPreview, Commit-Bereich) und schließbare Tabs (Commit, Stash, Vergleich, Dateiverlauf, Blame, PR)
   Controls/               CommitGraphView (gezeichnet, virtualisiert), DiffView (vereinheitlicht/nebeneinander, Hunk-/Zeilenauswahl),
                           ListToolbar, DataTable (+ Pager), PageLayout + FormFields, ActionBar, IconLabel, InfoBar, FormErrors …
   Pages/                  RepositoriesPage (+ RepositoryForm: Allgemein | Remote | Profil), ProfilesPage (+ ProfileForm),

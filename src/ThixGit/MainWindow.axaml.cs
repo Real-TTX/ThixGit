@@ -26,7 +26,8 @@ namespace ThixGit;
 /// at a time, like a library; the views of the last three stay alive (switching back does not reload). Without a usable git the page "Git
 /// einrichten" stands instead of everything. Closing the window only hides it: ThixGit keeps running in the tray / menu bar (with "Anwendung ins
 /// Tray minimieren" off it ends: CloseToTrayOrExit). Keys: Ctrl/Cmd+1 … 3 the sections, Ctrl/Cmd+O the picker, Ctrl+Tab the repository used
-/// before, Ctrl/Cmd+W closes the repository's tab shown, Ctrl+PageUp/PageDown switch its tabs, Ctrl/Cmd+, the settings, +B folds the menu,
+/// before, Ctrl/Cmd+W closes the repository's tab shown, Ctrl/Cmd+Shift+W the repository, Ctrl+PageUp/PageDown switch its tabs, Ctrl/Cmd+,
+/// the settings, +B folds the menu,
 /// F5 refresh, Ctrl/Cmd+F the search of a repository.
 /// </summary>
 public partial class MainWindow : MatWindow
@@ -232,6 +233,7 @@ public partial class MainWindow : MatWindow
             return;
         }
 
+        _repositories.Value.OpenRoot = CurrentRepository;
         Select(_navRepositories, _repositories.Value);
     }
 
@@ -394,6 +396,14 @@ public partial class MainWindow : MatWindow
             return;
         }
 
+        // Ctrl/Cmd+Shift+W: close the open repository
+        if (e.Key == Key.W && e.KeyModifiers.HasFlag(Ui.CommandKey.Modifier) && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && !IsGitMissing)
+        {
+            e.Handled = true;
+            CloseCurrentRepository();
+            return;
+        }
+
         // the tabs of the repository shown: Ctrl/Cmd+W closes one, Ctrl+PageUp / PageDown switch
         if (PageHost.Content is RepositoryView shown && shown.Tabs.HandleKey(e))
         {
@@ -457,7 +467,16 @@ public partial class MainWindow : MatWindow
             if (CurrentView is { } view)
             {
                 ShowRepositoryView(view);
-                view.ShowChanges();
+                if (view.ChangedFileCount > 0)
+                {
+                    view.ShowChanges();
+                }
+                else
+                {
+                    view.ShowHistory();
+                }
+
+                view.SyncNav();
             }
             else
             {
@@ -468,13 +487,15 @@ public partial class MainWindow : MatWindow
         CloudText = new TextBlock { FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 170 };
         CloudStatus = FootButton("cloud", CloudDot, CloudText);
         CloudStatus.Click += (_, _) => ShowSettings(SettingsPage.CloudTab);
-        Sidebar.Foot = new StackPanel { Spacing = 4, Margin = new Thickness(0, 10, 0, 8), Children = { RepositoryState, CloudStatus } };
+        Sidebar.Foot = new StackPanel { Spacing = 0, Margin = new Thickness(0, 6, 0, 4), Children = { RepositoryState, CloudStatus } };
     }
 
     private static Button FootButton(string icon, Ellipse dot, TextBlock text) => new Button
     {
         HorizontalAlignment = HorizontalAlignment.Stretch,
         Padding = new Thickness(8, 0),
+        MinHeight = 32,
+        Height = 32,
         Content = new StackPanel
         {
             Orientation = Orientation.Horizontal,

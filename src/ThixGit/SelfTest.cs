@@ -449,7 +449,7 @@ internal static class SelfTest
             {
                 await view.ShowFileDiffAsync(conflicted, Views.ChangeListKind.Conflicted, null);
                 await Settle();
-                Ensure(view.Changes.Diff.Mode == Views.DiffPaneMode.Diff, "the conflicted file's diff is not shown beside the lists");
+                Ensure(view.Changes.IsConflictShown && view.Changes.Conflict.BlockCount > 0, "the conflicted file's blocks are not shown beside the lists");
             }
             window.CloseRepository(root);
             return $"{opened.Count} dialogs";

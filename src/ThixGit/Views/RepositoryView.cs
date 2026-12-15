@@ -88,14 +88,15 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         _detailsHost.Children.Add(_wipDetails);
         _detailsHost.Use(Panel.BackgroundProperty, "Mat.Surface");
 
-        var settings = SettingsService.Get();
+        // the details take a share of the height (40 % by default): a laptop window keeps the graph's rows, a tall one gives the details more
+        var share = SettingsService.Get().HistoryDetailsShare;
         _historyGrid = new Grid
         {
             RowDefinitions =
             {
-                new RowDefinition(1, GridUnitType.Star) { MinHeight = 140 },
+                new RowDefinition(1 - share, GridUnitType.Star) { MinHeight = MinGraphHeight },
                 new RowDefinition(5, GridUnitType.Pixel),
-                new RowDefinition(settings.HistoryDetailsHeight, GridUnitType.Pixel) { MinHeight = SettingsService.MinHistoryDetailsHeight },
+                new RowDefinition(share, GridUnitType.Star) { MinHeight = MinDetailsHeight },
             },
         };
         _historyGrid.Children.Add(_graphHost);
@@ -107,7 +108,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
             MinHeight = 5,
         }.Use(GridSplitter.BackgroundProperty, "Mat.Surface2");
         AutomationProperties.SetName(splitter, "Höhe der Commit-Details");
-        splitter.DragCompleted += (_, _) => RememberDetailsHeight();
+        splitter.DragCompleted += (_, _) => RememberDetailsShare();
         Grid.SetRow(splitter, 1);
         _historyGrid.Children.Add(splitter);
         var line = RepoUi.Line();
@@ -118,10 +119,14 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         _historyGrid.Children.Add(_detailsHost);
 
         // ---- the tabs
-        _historyTab = Tabs.Add(new ContentTab(HistoryTabKey, "commit-graph", "Verlauf", _historyGrid, isClosable: false));
+        _historyTab = Tabs.Add(new ContentTab(HistoryTabKey, "clock", "Verlauf", _historyGrid, isClosable: false));
         _changesTab = Tabs.Add(new ContentTab(ChangesTabKey, "edit", "Änderungen", Changes, isClosable: false), select: false);
         _historyTab.Tip = "Der Commit-Graph und der gewählte Commit";
         _changesTab.Tip = "Die Arbeitskopie: stagen, committen";
+        _historyTab.FocusTarget = () => Graph;
+        _changesTab.FocusTarget = () => StagingPanel.ActiveFile is { Kind: var kind }
+            ? kind switch { ChangeListKind.Staged => StagingPanel.Staged.List, ChangeListKind.Conflicted => StagingPanel.Conflicts.List, _ => StagingPanel.Unstaged.List }
+            : StagingPanel.Unstaged.List;
 
         Message.Margin = new Thickness(16, 10, 16, 6);
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
@@ -306,13 +311,16 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         Ui.OpenExternal(path);
     }
 
-    /// <summary>The height of the commit details below the graph now (tests).</summary>
-    public double DetailsHeight => _historyGrid.RowDefinitions[2].Height.Value;
+    /// <summary>The graph keeps at least this height, the details below it too.</summary>
+    public const double MinGraphHeight = 160, MinDetailsHeight = 180;
 
-    /// <summary>Sets the height of the commit details as dragging the splitter does, and remembers it.</summary>
-    public void SetDetailsHeight(double height)
+    /// <summary>The share of the tab Verlauf the commit details take now (tests).</summary>
+    public double DetailsShare => _historyGrid.RowDefinitions[2].Height.Value;
+
+    /// <summary>Sets the share of the commit details as dragging the splitter does, and remembers it.</summary>
+    public void SetDetailsShare(double share)
     {
-        RememberDetailsHeight(Math.Clamp(height, SettingsService.MinHistoryDetailsHeight, SettingsService.MaxRepositoryPartSize));
+        RememberDetailsShare(Math.Clamp(share, SettingsService.MinHistoryDetailsShare, SettingsService.MaxHistoryDetailsShare));
     }
 
     // ---- wiring -------------------------------------------------------------------------------------------------------
@@ -386,6 +394,9 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
             StagingPanel.ClearActive();
         };
         Changes.Diff.CommitActivated += (_, sha) => SelectCommit(sha);
+        Changes.Conflict.ResolveRequested += (_, file) => _ = Actions.ResolveInEditorAsync(file.Path);
+        Changes.Conflict.SideRequested += (_, request) => _ = Actions.ResolveWithAsync(request.File.Path, request.Side);
+        Changes.Conflict.MarkResolvedRequested += (_, file) => _ = Actions.MarkResolvedAsync(file.Path);
 
         Banner.ContinueRequested += (_, _) => _ = Actions.ContinueAsync();
         Banner.SkipRequested += (_, _) => _ = Actions.SkipAsync();
@@ -426,10 +437,14 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
     {
         Nav.SetWorkspace(tab == _changesTab ? RepositoryNav.ChangesKey : tab == _historyTab ? RepositoryNav.HistoryKey : null);
         Toolbar.SetSearchEnabled(tab == _historyTab);
-        if (tab == _changesTab && Status is { } status)
+        if (tab == _changesTab)
         {
-            StagingPanel.Update(status);
-            Changes.Update(status);
+            StagingPanel.SyncPushAfterCommit();
+            if (Status is { } status)
+            {
+                StagingPanel.Update(status);
+                Changes.Update(status);
+            }
         }
     }
 
@@ -617,13 +632,16 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         menu.Open(anchor);
     }
 
-    /// <summary>Selects a commit in the graph (scrolls to it); a commit not loaded yet is shown below the graph at least.</summary>
+    /// <summary>
+    /// Shows the tab Verlauf and selects a commit in the graph (scrolls to it); a commit not loaded yet is shown below the graph at least. Every
+    /// jump to a commit goes through here – from a file's history or blame tab, a parent, the menu – so the graph is always what shows.
+    /// </summary>
     public void SelectCommit(string sha)
     {
+        ShowHistory();
         var entry = Graph.Items.FirstOrDefault(item => item.Sha == sha || (sha.Length >= 7 && item.Sha.StartsWith(sha, StringComparison.Ordinal)));
         if (entry is null)
         {
-            ShowHistory();
             _ = ShowDetailsAsync(sha, 0);
             return;
         }
@@ -675,10 +693,25 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         await ReloadPullRequestsAsync();
     }
 
-    /// <summary>Commits; with "Sofort pushen" the branch is pushed right after.</summary>
+    /// <summary>
+    /// Commits; with "Sofort pushen" (the setting, read now – another open repository may have changed it) the branch is pushed right after.
+    /// Never after an Amend: the amended commit replaces one that may be pushed already – a plain push would be refused.
+    /// </summary>
     private async Task CommitAsync(CommitRequest request)
     {
-        if (await Actions.CommitAsync(request) && StagingPanel.PushAfterCommitBox.IsChecked == true && !AccessPolicy.IsNetworkDisabled && Remotes.Count > 0)
+        var push = SettingsService.Get().PushAfterCommit;
+        if (!await Actions.CommitAsync(request) || !push)
+        {
+            return;
+        }
+
+        if (request.Amend)
+        {
+            Message.Show("Amend committet – nicht automatisch gepusht: der geänderte Commit ersetzt einen, der vielleicht schon gepusht ist. Push bei Bedarf selbst (mit Force).", InfoSeverity.Info);
+            return;
+        }
+
+        if (!AccessPolicy.IsNetworkDisabled && Remotes.Count > 0)
         {
             await Actions.PushCurrentAsync();
         }
@@ -725,12 +758,33 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         return isNew ? inspector.ShowAsync(stash.Sha, 0) : Task.CompletedTask;
     }
 
+    /// <summary>
+    /// The stash tabs follow the stashes (after a refresh): a new stash moves the numbers – the title follows; a stash that was popped or
+    /// dropped is gone – its tab closes.
+    /// </summary>
+    private void SyncStashTabs()
+    {
+        foreach (var tab in Tabs.Tabs.Where(tab => tab.Key.StartsWith("stash:", StringComparison.Ordinal)).ToList())
+        {
+            var sha = tab.Key["stash:".Length..];
+            if (Stashes.FirstOrDefault(stash => stash.Sha == sha) is { } stash)
+            {
+                tab.Title = $"stash@{{{stash.Index}}}";
+                tab.Tip = RepositoryNav.StashText(stash.Message);
+            }
+            else
+            {
+                Tabs.Close(tab);
+            }
+        }
+    }
+
     /// <summary>A commit in a tab of its own (a double click in the graph, "In neuem Tab öffnen").</summary>
     public Task OpenCommitTabAsync(string sha, int laneColor = 0)
     {
         var commit = Commits.FirstOrDefault(item => item.Sha == sha);
         var title = $"Commit {sha[..Math.Min(7, sha.Length)]}";
-        var (inspector, isNew) = InspectorTab($"commit:{sha}", "commit-graph", title, commit?.Subject);
+        var (inspector, isNew) = InspectorTab($"commit:{sha}", "circle", title, commit?.Subject);
         return isNew ? inspector.ShowAsync(sha, laneColor) : Task.CompletedTask;
     }
 
@@ -786,6 +840,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         WireInspector(inspector);
         var tab = Tabs.Add(new ContentTab(key, icon, title, inspector, isClosable: true));
         tab.Tip = tip;
+        tab.FocusTarget = () => inspector.Details.Files.List;
         return (inspector, true);
     }
 
@@ -802,6 +857,16 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
             return;
         }
 
+        if (kind == ChangeListKind.Conflicted)
+        {
+            // never git's combined diff ("@@@", two "+" columns): the blocks and the ways to solve them
+            ShowChanges();
+            StagingPanel.MarkActive(file, kind);
+            await Changes.ShowConflictAsync(file);
+            return;
+        }
+
+        Changes.HideConflict();
         var (request, actions) = kind switch
         {
             ChangeListKind.Unstaged => (new DiffRequest(DiffSource.WorkingTree, file.Path, file.OldPath), DiffActions.Stage | DiffActions.Discard),
@@ -850,7 +915,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
 
     /// <summary>The commits that changed a file, in a tab of its own ("login.js – Verlauf").</summary>
     public Task ShowFileHistoryAsync(string path) =>
-        ShowInPaneTabAsync($"history:{path}", "clock", $"{RepoUi.SplitPath(path).Name} – Verlauf", path, pane => pane.ShowHistoryAsync(path));
+        ShowInPaneTabAsync($"history:{path}", "file-text", $"{RepoUi.SplitPath(path).Name} – Verlauf", path, pane => pane.ShowHistoryAsync(path));
 
     /// <summary>Who wrote which line of a file, in a tab of its own ("login.js – Blame").</summary>
     public Task ShowBlameAsync(string path, string? sha) =>
@@ -864,7 +929,8 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
             return;
         }
 
-        var pane = new DiffPane(Root) { RunWrite = work => Actions.SerializeAsync(work) };
+        // the tab's × and Ctrl/Cmd+W close it: the pane needs no × of its own
+        var pane = new DiffPane(Root) { RunWrite = work => Actions.SerializeAsync(work), CanClose = false };
         var tab = Tabs.Add(new ContentTab(key, icon, title, pane, isClosable: true));
         tab.Tip = tip;
         pane.Closed += (_, _) => Tabs.Close(tab);
@@ -891,17 +957,22 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         DiffPane.Clear();
         if (IsStagingShown)
         {
+            Changes.HideConflict();
             StagingPanel.ClearActive();
         }
     }
 
-    private void RememberDetailsHeight(double? given = null)
+    /// <summary>After the splitter was dragged (or a share given): both rows become shares again – the window may grow or shrink later.</summary>
+    private void RememberDetailsShare(double? given = null)
     {
-        var row = _historyGrid.RowDefinitions[2];
-        var height = given ?? (row.ActualHeight > 0 ? row.ActualHeight : row.Height.Value);
-        row.Height = new GridLength(height);
-        _historyGrid.RowDefinitions[0].Height = new GridLength(1, GridUnitType.Star);
-        SettingsService.Remember(settings => settings with { HistoryDetailsHeight = height });
+        var graph = _historyGrid.RowDefinitions[0];
+        var details = _historyGrid.RowDefinitions[2];
+        var total = graph.ActualHeight + details.ActualHeight;
+        var share = given ?? (total > 0 ? details.ActualHeight / total : details.Height.Value);
+        share = Math.Clamp(share, SettingsService.MinHistoryDetailsShare, SettingsService.MaxHistoryDetailsShare);
+        graph.Height = new GridLength(1 - share, GridUnitType.Star);
+        details.Height = new GridLength(share, GridUnitType.Star);
+        SettingsService.Remember(settings => settings with { HistoryDetailsShare = share });
     }
 
     private static string Short(string sha) => sha.Length > 7 && sha.All(Uri.IsHexDigit) ? sha[..7] : sha;

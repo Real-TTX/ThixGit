@@ -25,7 +25,9 @@ undo, conflicts, credentials, watcher, auto fetch), the commit graph (GraphLayou
 docs/UI.md) is merged too: the shell with repository tabs and the pages (B1), the repository view – graph, sidebar, details, staging,
 toolbar, menus, dialogs (B2) – and diff, blame, file history, conflict editor, interactive rebase (B3). **Layout 2** (15.12.2026, the
 owner's feedback after 0.1.12: picker in the title bar, the groups in the menu instead of a second column, tabs, SourceTree's overview)
-replaced the repository tabs, the RefsSidebar and the right panel (branch `feature/layout2`). Not checked on a Mac yet. The
+replaced the repository tabs, the RefsSidebar and the right panel (merged into dev on 15.12.2026 with the fixes of a visual and a code
+review: details as a share, one diff header row, the conflict preview, close the repository, the upstream state in the foot …). Not
+checked on a Mac yet. The
 scaffolding comes from ThixGlide (14.12.2026).
 
 Tray standard (decided 13.12.2026): "Anwendung ins Tray minimieren" on and the autostart on; a settings.json without the value keeps the
@@ -69,8 +71,10 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   find git), `AutoFetchMinutes` (10, 0 = off, at most 1440), `CloneFolder` (empty = `<home>/Git`, else a full path), window, the open
   repository (`CurrentRepository`; a settings.json of 0.1 with `OpenRepositories` / `LastSelectedRepository` is migrated once in
   `SettingsStore.Migrate` – the tab shown last, else the first – and the old fields are never written again), the sizes of a repository
-  view (`HistoryDetailsHeight`, `CommitFilesWidth`, `ChangesFilesWidth`), `PushAfterCommit`, the folded menu groups per repository
-  (`CollapsedNavGroups`: root → keys like `Tags`, `remote:origin`) – all `Remember`, no configuration lock –, protected secrets, cloud. `SecretService` (internal): `Save/Read/Has/Forget(key)` – DPAPI in settings.json on Windows, Keychain on macOS
+  view (`HistoryDetailsShare` – the share of the tab Verlauf the commit details take, 0.4, 0.2…0.75 –, `CommitFilesWidth`,
+  `ChangesFilesWidth`), `PushAfterCommit`, the folded menu groups per repository (`CollapsedNavGroups`: root → keys like `Tags`,
+  `remote:origin`; a removed record takes its entry along, beyond `RepositoryService.MaxRememberedNavGroups` only the list's repositories
+  keep theirs) – all `Remember`, no configuration lock –, protected secrets, cloud. `SecretService` (internal): `Save/Read/Has/Forget(key)` – DPAPI in settings.json on Windows, Keychain on macOS
   (`MacKeychain`: SecItemAdd/Update/CopyMatching/Delete through P/Invoke from the ThixGit process – never `/usr/bin/security` with the secret
   on its command line, and the item's access list trusts ThixGit; a token an older version stored via `security` asks macOS once).
   Every change is one read-modify-write under SettingsStore's lock (`Update`, `Remember`, `UpdateCloud` get the latest settings – the sync
@@ -106,7 +110,10 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   blame, history and a late history load, conflict editor and its question before discarding, interactive rebase), `SeamUiTests` (settings reach open views and new diffs, a worktree opens as the repository,
   the snapshot sample builds without the network), `LayoutUiTests` (the tab strip: open, same key, × / middle click / Ctrl/Cmd+W, Ctrl+PageUp/
   PageDown, at most eight, two strips; Änderungen: a file's diff beside the lists, a hunk staged, commit with "Sofort pushen", the clean
-  state; Merge …, Tag …, Im Ordner, Terminal; the WIP row → Änderungen; the folded menu and the icon-only toolbar). Avalonia tests must not block on git on the UI thread (TestRepo's helpers wait
+  state; Merge …, Tag …, Im Ordner, Terminal; the WIP row → Änderungen; the folded menu and the icon-only toolbar; review fixes: a jump to
+  a commit from a tab shows Verlauf, Ctrl/Cmd+W gives the graph the keyboard, stash tabs follow the stashes, Abrufen off without a remote,
+  the folded "Änderungen" without its number, empty groups hidden, a filter keeps the cursor during a refresh, a conflicted file's blocks
+  and "Ihre Seite nehmen", closing the open repository from the picker and with Ctrl/Cmd+Shift+W). Avalonia tests must not block on git on the UI thread (TestRepo's helpers wait
   synchronously): they build repositories through `Task.Run` / a helper that clears the synchronization context. `PlatformTests` (setup,
   autostart, updates), `UpdateChannelTests`. The git engine runs real git in temp folders (`TestRepo`: isolated config, fixed names and dates, file:// origins –
   never the network): `GitEngine*Tests`, `UndoTests` (every undo kind, redo, reasons, 20 entries, protected branches), `ConflictTests`
@@ -120,18 +127,20 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   `SyncTests` also with the services on two computers. `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots. The whole suite takes ~8 minutes
   on Windows (real git; the snapshot test alone ~3).
 - **Snapshots:** `dotnet run --project src/ThixGit -- --snapshot docs/images` draws every window headless (light, dark, 1x, ~3 minutes,
-  108 files) from ONE sample, `SampleRepositories` (real git repositories with fixed authors and dates in the snapshot's data folder:
+  120 files) from ONE sample, `SampleRepositories` (real git repositories with fixed authors and dates in the snapshot's data folder:
   atlas-web, begruesser, konflikt, dotfiles; the list, profiles and accounts that point at them; a made-up GitHub answering atlas-web's pull
-  requests – never the network): `setup-*`; the main window `main-repositories`, **`main-repository`** (the hero: atlas-web at 1600×960 –
+  requests – never the network): `setup-*`; the main window `main-repositories` (the open one marked "Geöffnet" and selected),
+  `main-no-repository` (none open), **`main-repository`** (the hero: atlas-web at 1600×960 –
   tab Verlauf with a commit and its first file's diff below the graph, the menu with pull requests, branches, remotes, tags),
   `main-repository-changes` (tab Änderungen: staged / unstaged, a file's diff, a message; `main-repository-wip` is the same picture under
-  the name MatLauncher's catalog points at), `main-repository-tabs` (a pull request, a file's history and a commit as tabs),
-  `main-repository-picker` (the title bar's picker open),
+  the name MatLauncher's catalog points at), `main-repository-tabs` (a pull request, a file's history and a commit as tabs; then
+  `main-repository-pull` and `main-repository-history` with those tabs shown), `main-repository-clean` (dotfiles: "Keine Änderungen"),
+  `main-repository-picker` (the title bar's picker open), `main-repository-search` (the picker with its search box),
   `main-repository-{general,remote,profile}`, `main-{profiles,profile-form,profile-signing,accounts,account-github,account-github-access,
   account-gitea}`, `main-{settings,git,appearance,cloud,cloud-code,updates,advanced,about,git-setup}`, `main-folded` (atlas-web with the menu
   as a rail); `dialog-{clone,clone-account,
-  init,credential,confirm}`, `toast`, `graph-demo` (the graph alone); `Snapshot.RepositoryView.cs`: `repo-merge-conflict` (Änderungen with the banner and the conflicted file),
-  `dialog-{branch,tag,push,reset,stash,pull-request}`; `Snapshot.Diff.cs`: `diff-{unified,split,binary}`, `blame`, `file-history`,
+  init,credential,confirm}`, `toast`, `graph-demo` (the graph alone); `Snapshot.RepositoryView.cs`: `repo-merge-conflict` (Änderungen with the banner and the conflicted file's blocks in the `ConflictPreview`),
+  `dialog-{branch,tag,push,reset,stash,merge,pull-request}`; `Snapshot.Diff.cs`: `diff-{unified,split,binary}`, `blame`, `file-history`,
   `conflict-editor`, `interactive-rebase`; `tray-icon-{windows,macos}`. The order matters: the repository view part ends with a merge
   conflict in atlas-web, so it runs after the main window. A new page: add it to `Snapshot*.cs` (its data to `SampleRepositories`) – and
   look at the pictures. docs/images holds a copy of the whole set (README shows some).
@@ -139,7 +148,7 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   its sync items, install options, token store, COM shortcut, git (when installed), the askpass round trip (the exe started as git's askpass),
   every window: the pages, settings tabs, shell dialogs and – with git – a small repository with a stopped merge as the open repository (the
   menu's branches, Verlauf with the diff below the graph, blame, file history and a commit as tabs closed again, the picker, the folded menu,
-  Änderungen with the banner and the conflicted file's diff) and every dialog of the repository view (Branch, Umbenennen, Tag, Push, Reset,
+  Änderungen with the banner and the conflicted file's blocks) and every dialog of the repository view (Branch, Umbenennen, Tag, Push, Reset,
   Stash, Merge, Pull Request, interactive rebase, conflict editor). CI runs it.
 
 ## The git engine (git CLI)
@@ -330,19 +339,25 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
 - **Shell** (`MainWindow` + `MainWindow.Repositories`, layout 2): **exactly one repository is open** (like a library in ThixPaper). The
   title bar's middle (`MatTitleBar.Center`) is the picker button – state dot (`RepositoryDotState`: Mat.Success clean, Mat.Accent changes,
   Mat.Warning a merge/rebase or an unreadable folder, Mat.TextFaint none), name, ⎇ branch, chevron; a click or Ctrl/Cmd+O lays
-  `Views/RepositoryPicker` over the window (`PickerLayer`: a card under the button – shows in snapshots, works headless; Escape or a click
-  beside it closes): the repositories (favourites, then by LastOpened; the open one ticked with its branch; one not on this computer dimmed
-  with "Klonen …"; a search box from 9 repositories, Enter opens the first match), then Repository hinzufügen …, Klonen …, Neues Repository …,
-  Repositories verwalten … (they run RepositoriesPage's actions). The views of the last `KeptAlive` = 3 repositories stay alive (`_recent`,
-  switching back does not reload; the oldest beyond is `Detach`ed – no watcher, no auto fetch); Ctrl+Tab = the one used before;
-  `CloseRepository` leaves none open (the list shows). `AppSettings.CurrentRepository` (`RepositoryService.RememberCurrentRepository`) brings
+  `Views/RepositoryPicker` over the window (`PickerLayer`: a card right under the button, centred on it and kept inside the window
+  (`PlacePicker`), with a shadow in the theme's `Mat.Overlay` colour – shows in snapshots, works headless; Escape or a click beside it
+  closes): the repositories (favourites, then by LastOpened; the open one ticked with its branch; one not on this computer dimmed with
+  "Klonen …" in the accent; a search box from 9 repositories (`SearchThreshold`), Enter opens the first match; whether a folder is here is
+  asked once per opening, never per key), then Repository hinzufügen …, Klonen …, Neues Repository …, Repositories verwalten … (they run
+  RepositoriesPage's actions) and – with one open – Repository schließen (also Ctrl/Cmd+Shift+W: `CloseCurrentRepository`). The views of
+  the last `KeptAlive` = 3 repositories stay alive (`_recent`, switching back does not reload; the oldest beyond is `Detach`ed – no watcher,
+  no auto fetch); Ctrl+Tab = the one used before; `CloseRepository` lets go of the view and leaves none open (the list shows, not back at
+  the next start). `AppSettings.CurrentRepository` (`RepositoryService.RememberCurrentRepository`) brings
   it back at the next start. "Öffnen" on a worktree / submodule (`RepositoryView.OpenRepositoryRequested`) makes it the open repository.
+  RepositoriesPage marks the open one "Geöffnet" and selects it (`OpenRoot`).
   The menu is `Controls/MainNav` (MatDesktop's MatNav has no room for a scrolling part): at the top, scrolling, `RepositoryContent` = the open
-  view's `RepositoryNav`; below a line the pages Repositories, Profile, Konten; Einstellungen; the foot: the repository's state (click →
-  Änderungen), the cloud state, a waiting update, the version → About and the fold (Ctrl/Cmd+B, a rail of 68 px). While a page shows, the
+  view's `RepositoryNav`; below a line the pages Repositories, Profile, Konten, Einstellungen (kept short – no second line); the foot: where
+  the branch stands to its upstream (`UpstreamText`: "↑1 ↓1 zu origin/main", "Aktuell mit …", "… · kein Upstream", "Merge läuft" – never
+  the number of changes, that is the menu's and the tab's; click → the repository), the cloud state, a waiting update, the version → About
+  and the fold (Ctrl/Cmd+B, a rail of 68 px). While a page shows, the
   repository's part stays but nothing of it is current (`RepositoryNav.ClearCurrent`); a click in it brings the repository back
   (`SyncNav`). Keys: Ctrl/Cmd+1…3 the pages, Ctrl/Cmd+W / Ctrl+PageUp/PageDown go to the shown view's tabs (`ContentTabs.HandleKey`),
-  Ctrl/Cmd+F the search, F5 refresh. Git missing → `GitSetupPage` instead of everything (`ApplyGitInstallation`).
+  Ctrl/Cmd+Shift+W closes the repository, Ctrl/Cmd+F the search, F5 refresh. Git missing → `GitSetupPage` instead of everything (`ApplyGitInstallation`).
   Settings the views read as static hooks (`ApplyViewSettings`): `CommitGraphView.UseAbsoluteDates`, `DiffPane.DefaultLayout` /
   `DefaultTabWidth` (a pane applies them at its next diff unless the person chose a layout in it); a change of a graph setting (remote
   branches / tags / stashes / absolute dates – not a remembered size or the cloud's revision) rebuilds the chips of every live view
@@ -353,31 +368,47 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   above, DataTable + Pager, actions below left with `PageLayout.Delete()`'s gap. Per-instance test hooks (`PickFolder`, `PathDisplay`,
   `DialogOpening`, …), no static UI state.
 - **RepositoryNav** (`Views/RepositoryNav`, one per view, placed by the window; built from MatNavItems with `Controls/NavEntry` – MatDesktop's
-  look for hover / current / folded with a slot at the right and a dot on a folded icon): Änderungen (the number of changed files, a warning
-  with conflicts or an operation), Verlauf, then the groups Pull Requests (when an account matches; problems as a note), Branches (current
-  first, ✓ and bold, ↑/↓ pills, natural sort), Remotes (a sub group per remote), Tags, Stashes, Submodule, Worktrees – header items with the
+  look for hover / current / folded with a slot at the right – hidden while folded – and a dot on a folded icon): Änderungen (✎; the number
+  of changed files in a pill inside the slot, a warning with conflicts or an operation), Verlauf (clock), a line, then the groups Pull
+  Requests (when an account matches; problems as a note; a draft is a small ✎ icon, the title keeps the room), Branches (current first, ✓
+  and bold, ↑ pills in the accent, ↓ in info's blue, quiet pills = surface + hairline, natural sort), Remotes (network; a sub group per
+  remote – server –, its branches with a cloud like the graph's chips; no remote at all: one quiet line "Kein Remote eingerichtet"),
+  Tags, Stashes (both hidden while empty; `Counts` still has them), Submodule, Worktrees – header items with the
   number and a chevron, folded per repository (`AppSettings.CollapsedNavGroups`, defaults Tags + Stashes), a filter box only in a group of
-  more than 15 entries, at most 400 entries drawn. Click → `ItemSelected` (the view: branch / tag / remote → Verlauf + the commit, stash →
+  more than 15 entries (a background refresh keeps its cursor), at most 400 entries drawn. Click → `ItemSelected` (the view: branch / tag / remote → Verlauf + the commit, stash →
   a tab, pull request → a tab), double click → `ItemActivated` (checkout, apply, open worktree / submodule, PR in the browser), right click →
   the context menus of `RepositoryMenus`. Folded to the rail: icons only, a group's header opens its entries as a MenuFlyout.
   `RepositoryNavData.SameAs` skips a rebuild when a refresh changed nothing.
 - **RepositoryView** (`Views/RepositoryView{,.Data,.Message,.Ui}.cs`): `RepositoryToolbar` on top (Rückgängig, Wiederholen, Abrufen, Pull
   split button – the main click uses `AppSettings.PullMode` –, Push, Branch, Merge … (`MergeDialog`: branch + fast-forward/merge commit),
-  Stash, Pop, Tag … (at the selected commit), Im Ordner, Terminal (`RepositoryService.OpenTerminal`); at the right the search, only on
+  Stash, Pop, Tag … (at the selected commit), Im Ordner, Terminal (`RepositoryService.OpenTerminal`); Abrufen, Pull and Push are off without
+  a remote or under DisableNetwork; Pull's chevron sits against it in one frame that lights up together; at the right the search, only on
   Verlauf; below 1060 px icons only), the message, then `Tabs` (`Controls/ContentTabs` – a reusable strip: fixed and closable
   `ContentTab`s, the same key shows the open tab, × / middle click / Ctrl/Cmd+W close, Ctrl+PageUp/PageDown switch, closing goes back to
-  the tab selected before, at most 8 closable – the oldest goes; contents stay alive): **Verlauf** = the `CommitGraphView` over the full
+  the tab selected before and gives it the keyboard (`ContentTab.FocusTarget`: the graph, the lists), at most 8 closable – the oldest goes;
+  contents stay alive): **Verlauf** (clock) = the `CommitGraphView` over the full
   width (the WIP row – a click on it shows Änderungen –, paging of 2000, search dims and highlights; a double click on a branch chip checks
-  it out, on a row opens the commit as a tab) and below a splitter (`HistoryDetailsHeight`) `HistoryInspector` (`CommitInspector`: the
-  `CommitDetailsPanel` – header, files as list or tree, "In neuem Tab öffnen" – at the left, width `CommitFilesWidth`, the read-only `DiffPane`
-  of the chosen file at the right, the first file chosen when a commit loads; the WIP row shows a pointer to Änderungen instead);
-  **Änderungen** = `ChangesView` (SourceTree's File Status: the operation banner on top, `StagingPanel` – conflicts, staged, unstaged with
-  their buttons – at the left, width `ChangesFilesWidth`, the `DiffPane` of the chosen file with hunk / line staging at the right, the
-  `StagingPanel.CommitArea` across the bottom: summary with the 72-character counter, description, Amend, "Sofort pushen"
-  (`AppSettings.PushAfterCommit`), Commit, Ctrl/Cmd+Enter; a clean working tree shows "Keine Änderungen" with a check); closable tabs:
-  `commit:<sha>` / `stash:<sha>` / `compare:<from>:<to>` (a `CommitInspector` each), `history:<path>` / `blame:<path>:<sha>` (a `DiffPane`
-  each – its × closes the tab), `pull:<n>` (`PullRequestView`: details, Im Browser öffnen, auschecken, im Verlauf zeigen). A repository
-  with changes (or without commits) opens on Änderungen. `DiffPane` = the pane of the tab shown, `IsDiffShown` = it has a file, `CloseDiff`
+  it out, on a row opens the commit as a tab) and below a splitter (`HistoryDetailsShare`, 40 % – a share of the height, so a laptop
+  keeps the graph's rows) `HistoryInspector` (`CommitInspector`: the `CommitDetailsPanel` – a short header: COMMIT + the 7-character SHA +
+  the parents, copy (all 40 characters, its tooltip shows them), "Als Tab" (= In neuem Tab öffnen), the subject, author · date, e-mail, the
+  body; files as list or tree – at the left, width `CommitFilesWidth`, the read-only `DiffPane` of the chosen file at the right with ONE
+  header row (`IsCompactHeader`: file, counts, a layout switch, "…" with Leerzeichen, Kontext, Dateiverlauf, Blame, Im Ordner, Öffnen),
+  the first file chosen when a commit loads; the WIP row shows a pointer to Änderungen instead);
+  **Änderungen** = `ChangesView` (SourceTree's File Status: the operation banner on top, `StagingPanel` – conflicts (a card with room inside,
+  "Lösen …" always, ours / theirs / gelöst on hover), staged (as tall as its files, at most half), unstaged (the rest) with their buttons;
+  the chosen row a soft accent tint (the conflicts': the surface), the folder in Mat.TextMuted – at the left, width `ChangesFilesWidth`, the
+  `DiffPane` of the chosen file with hunk / line staging at the right – for a conflicted file the `ConflictPreview` instead (never git's
+  combined diff: the blocks with a few lines around them, ours / base / theirs tinted apart, "Konflikt lösen …", "Unsere Seite nehmen",
+  "Ihre Seite nehmen", "Als gelöst markieren"; read through `ConflictService`, again after every refresh, gone when the file is solved) –,
+  the `StagingPanel.CommitArea` across the bottom: summary with the 72-character counter, description, then the actions left-aligned with
+  the positive one first (CONCEPT §6): Commit, Amend, "Sofort pushen" (`AppSettings.PushAfterCommit` – the commit reads the setting, every
+  open view's box follows it; never after an Amend, the message says why), the Ctrl/Cmd+Enter hint; a clean working tree shows "Keine
+  Änderungen" with a check); closable tabs:
+  `commit:<sha>` (circle) / `stash:<sha>` (title and tip follow the stashes after a refresh, closed when the stash is gone) /
+  `compare:<from>:<to>` (a `CommitInspector` each), `history:<path>` / `blame:<path>:<sha>` (a `DiffPane` each without its own × – the
+  tab's × closes it), `pull:<n>` (`PullRequestView`: details, Im Browser öffnen, auschecken, im Verlauf zeigen). A repository
+  with changes (or without commits) opens on Änderungen. `SelectCommit` always shows Verlauf (a jump from a history / blame tab, a parent,
+  the menu). `DiffPane` = the pane of the tab shown, `IsDiffShown` = it has a file, `CloseDiff`
   clears it (or closes a history / blame tab). Context menus and drag-and-drop live in `RepositoryMenus{,.Actions}` (per-instance hooks for
   tests; `CommitFile` for the files of an inspector); the graph's menu also opens with the menu key / Shift+F10 at the selected row.
   **One write queue per view**
@@ -394,11 +425,11 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   history loader at a time (a refresh and the next page never interleave; a page asked for after the refs moved reads the whole history with
   one page more). The working-tree / index diff of Änderungen is read again after every refresh (kept as it is when unchanged) and clears when its
   file has no such change any more. `UpdateRecord` (MainWindow.RefreshRecords) takes a renamed record: the title bar, the pull request target. The view watches the folder (`RepositoryWatcher`) and `GitService.RepositoryChanged` / `UndoService.Changed`; the splitters are
-  remembered (`HistoryDetailsHeight`, `CommitFilesWidth`, `ChangesFilesWidth`) and `StateChanged` tells the title bar after every read. Diffs open with
+  remembered (`HistoryDetailsShare`, `CommitFilesWidth`, `ChangesFilesWidth`) and `StateChanged` tells the title bar after every read. Diffs open with
   the settings' context lines and "Leerzeichen ignorieren".
 - **Diff** (`Controls/DiffView*`: one Control, unified or side by side, word marks, selection of lines / hunks → `PatchSelection`, its own
-  scrolling; `Views/DiffPane` (header, layout switch, whitespace, context, Dateiverlauf, Blame – icons only below 900 px; `CanClose` false
-  where it is a fixed part beside a file list; `Clear` / `EmptyText` = the empty pane; the diff tools hide for binary / too large
+  scrolling; `Views/DiffPane` (header, layout switch, whitespace, context, Dateiverlauf, Blame – icons only below 900 px; `IsCompactHeader`
+  = one row with "…"; `CanClose` false where it is a fixed part beside a file list or the content of a tab; `Clear` / `EmptyText` = the empty pane; the diff tools hide for binary / too large
   files), `BlameView`, `FileHistoryView`, `DiffPane.ErrorBar` (`GitErrorBar`: InfoBar + "Details").
 - **Dialogs** (`Dialogs/`): ShellDialog (+ ShellMessage, Pickers), CloneDialog, InitDialog, CredentialDialog; RepositoryDialog base in
   BranchDialog.cs (+ RenameBranchDialog), TagDialog, PushDialog, ResetDialog, StashDialog, MergeDialog, PullRequestDialog; ConflictEditorDialog
@@ -443,7 +474,7 @@ src/ThixGit              (Avalonia app)
   Pages/                 RepositoriesPage, RepositoryForm (+ FormResult), ProfilesPage (+ ProfileForm), AccountsPage (+ AccountForm),
                          GitSetupPage, SettingsPage (+ .Git; Allgemein | Git | Darstellung | Cloud | Updates | Erweitert), AboutPage
   Views/                 RepositoryView (+ .Data/.Message/.Ui), RepositoryToolbar, RepositoryNav (+ SidebarItem, RepositoryNavData),
-                         RepositoryPicker, CommitInspector, CommitDetailsPanel (+ .Files: ChangeList), ChangesView, StagingPanel (+ .Banner:
+                         RepositoryPicker, CommitInspector, CommitDetailsPanel (+ .Files: ChangeList), ChangesView, ConflictPreview, StagingPanel (+ .Banner:
                          OperationBanner), PullRequestView, RepositoryMenus (+ .Actions), DiffPane (+ .ErrorBar), BlameView, FileHistoryView
   Controls/              MainNav, NavEntry, ContentTabs (+ ContentTab), ListToolbar, DataTable (+ Pager), PageLayout + FormFields, ActionBar,
                          IconLabel, InfoBar, FormErrors, StatTile,

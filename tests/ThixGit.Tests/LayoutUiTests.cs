@@ -5,6 +5,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ThixGit.Controls;
 using ThixGit.Core.Business;
 using ThixGit.Core.Git;
@@ -256,7 +257,168 @@ public sealed class LayoutUiTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public void A_jump_to_a_commit_from_a_tab_shows_Verlauf_closing_a_tab_gives_back_the_keyboard_and_stash_tabs_follow_the_stashes()
+    {
+        using var repo = Sync(() => new TestRepo());
+        Sync(() => repo.Commit("Erster", ("a.txt", "eins\n")));
+        Sync(() => repo.Commit("Zweiter", ("a.txt", "zwei\n")));
+        var (view, window) = Open(repo.Root);
+        Assert.False(view.Toolbar.FetchButton.IsEnabled); // no remote: nothing to fetch (like Pull and Push)
+
+        // a file's history in its own tab – the tab's × is enough, the pane has none; a commit picked there shows Verlauf with it
+        Run(view.ShowFileHistoryAsync("a.txt"));
+        Settle(window);
+        Assert.False(view.IsHistoryShown);
+        Assert.False(view.DiffPane.CanClose);
+        var first = view.Commits[1].Sha;
+        view.SelectCommit(first);
+        Settle(window);
+        Assert.True(view.IsHistoryShown);
+        Assert.Equal(first, view.Graph.SelectedSha);
+
+        // a commit tab closed with Ctrl/Cmd+W: Verlauf shows again and the graph has the keyboard (↑/↓ work on at once)
+        Run(view.OpenCommitTabAsync(view.Commits[0].Sha));
+        Settle(window);
+        Assert.Equal("circle", view.Tabs.Selected!.Icon);
+        view.Tabs.Selected.Content.Focus();
+        Assert.True(view.Tabs.HandleKey(Press(Key.W, CommandModifier)));
+        Settle(window);
+        Assert.True(view.IsHistoryShown);
+        Assert.True(view.Graph.IsFocused);
+
+        // a stash in a tab: a newer stash moves its number (the title follows), dropped it closes
+        repo.Write("a.txt", "drei\n");
+        Run(GitService.StashAsync(repo.Root, "Erster Stash", includeUntracked: false));
+        Run(view.RefreshAsync());
+        Pump(window, () => view.Stashes.Count == 1);
+        var stash = view.Stashes[0];
+        Run(view.ShowStashAsync(stash));
+        var tab = view.Tabs.Find($"stash:{stash.Sha}")!;
+        Assert.Equal("stash@{0}", tab.Title);
+        repo.Write("a.txt", "vier\n");
+        Run(GitService.StashAsync(repo.Root, "Zweiter Stash", includeUntracked: false));
+        Run(view.RefreshAsync());
+        Pump(window, () => view.Stashes.Count == 2);
+        Assert.Equal("stash@{1}", tab.Title);
+        Run(GitService.StashDropAsync(repo.Root, view.Stashes.Single(each => each.Sha == stash.Sha)));
+        Run(view.RefreshAsync());
+        Pump(window, () => view.Stashes.Count == 1);
+        Assert.Null(view.Tabs.Find($"stash:{stash.Sha}"));
+        Close(view, window);
+    }
+
+    [AvaloniaFact]
+    public void The_menu_folds_with_the_right_number_hides_empty_groups_and_keeps_the_cursor_in_a_filter_during_a_refresh()
+    {
+        using var repo = Sync(() => new TestRepo());
+        Sync(() => repo.Commit("Basis", ("a.txt", "eins\n")));
+        for (var number = 1; number <= RepositoryNav.FilterThreshold + 1; number++)
+        {
+            Sync(() => repo.Git("branch", $"feature/{number}"));
+        }
+
+        repo.Write("a.txt", "zwei\n");
+        var (view, window) = Open(repo.Root);
+
+        // no tags, no stashes, no remote: no empty groups – one quiet line for the remote
+        Assert.Null(view.Nav.HeaderOf(SidebarSection.Tags));
+        Assert.Null(view.Nav.HeaderOf(SidebarSection.Stashes));
+        Assert.Null(view.Nav.HeaderOf(SidebarSection.Remote));
+        Assert.Equal(0, view.Nav.Counts[SidebarSection.Tags]);
+        Assert.NotNull(view.Nav.HeaderOf(SidebarSection.Local));
+
+        // folded, a refresh with changes leaves the number out of the rail (the dot stands for it); unfolded it is back – never a "0"
+        view.Nav.IsFolded = true;
+        view.Nav.ChangesItem.IsFolded = true;
+        Run(view.RefreshAsync());
+        Settle(window);
+        Assert.False(IsShown(view.Nav.ChangesItem, "1"));
+        view.Nav.IsFolded = false;
+        Settle(window);
+        Assert.True(IsShown(view.Nav.ChangesItem, "1"));
+        Assert.Equal("1", view.Nav.ChangesText);
+
+        // the branches' filter keeps the cursor while a background refresh rebuilds the menu
+        var filter = view.Nav.FilterOf(SidebarSection.Local)!;
+        filter.Focus();
+        filter.Text = "feature/1";
+        Settle(window);
+        Sync(() => repo.Git("branch", "neu"));
+        Run(view.RefreshAsync());
+        Settle(window);
+        Assert.True(filter.IsFocused);
+        Close(view, window);
+    }
+
+    [AvaloniaFact]
+    public void A_conflicted_file_shows_its_blocks_and_the_ways_to_solve_them_instead_of_the_combined_diff()
+    {
+        using var repo = Sync(() => new TestRepo());
+        Sync(() => repo.Commit("Basis", ("a.txt", "eins\nzwei\ndrei\n")));
+        Run(GitService.CreateBranchAsync(repo.Root, "seite", "HEAD", checkout: true));
+        Sync(() => repo.Commit("Seite", ("a.txt", "eins\nZWEI seite\ndrei\n")));
+        Run(GitService.CheckoutAsync(repo.Root, "main"));
+        Sync(() => repo.Commit("Haupt", ("a.txt", "eins\nZWEI main\ndrei\n")));
+        Assert.True(Run(GitService.MergeAsync(repo.Root, new MergeRequest("seite"))).HasConflicts);
+        var (view, window) = Open(repo.Root);
+        Assert.True(view.IsStagingShown);
+        var conflicted = view.StagingPanel.Conflicts.Files.Single();
+
+        view.StagingPanel.Conflicts.Activate(conflicted);
+        Pump(window, () => view.Changes.IsConflictShown && view.Changes.Conflict.BlockCount == 1);
+        Assert.False(view.Changes.Diff.IsVisible);
+        Assert.Equal("1 Konfliktblock · beide geändert", view.Changes.Conflict.SummaryText);
+
+        // "Ihre Seite nehmen" solves it: the preview goes, the diff stands beside the lists again
+        view.Actions.Confirm = (_, _, _, _) => Task.FromResult(true);
+        Click(view.Changes.Conflict.TheirsButton);
+        Pump(window, () => view.StagingPanel.Conflicts.Files.Count == 0 && !view.Changes.IsConflictShown, seconds: 30);
+        Assert.True(view.Changes.Diff.IsVisible);
+        Assert.Contains("ZWEI seite", File.ReadAllText(Path.Combine(repo.Root, "a.txt")));
+        Close(view, window);
+    }
+
+    [AvaloniaFact]
+    public void The_open_repository_closes_from_the_picker_and_with_Ctrl_Shift_W()
+    {
+        using var repo = Sync(() => new TestRepo());
+        Sync(() => repo.Commit("Basis", ("a.txt", "eins\n")));
+        var record = Run(RepositoryService.AddExistingAsync(repo.Root));
+        var window = new MainWindow { Width = 1280, Height = 800 };
+        window.ShowFromTray();
+        var view = window.OpenRepository(record)!;
+        Run(view.Loading);
+        Settle(window);
+
+        window.OpenPicker();
+        Settle(window);
+        Assert.True(window.RepositoryPicker.CloseButton.IsVisible);
+        Click(window.RepositoryPicker.CloseButton);
+        Settle(window);
+        Assert.False(window.IsPickerOpen);
+        Assert.Null(window.CurrentView);
+        Assert.True(view.IsDetached);
+        Assert.Equal("", SettingsService.Get().CurrentRepository);
+        Assert.IsType<Pages.RepositoriesPage>(window.CurrentPage);
+
+        // opened again: Ctrl/Cmd+Shift+W closes it as well
+        view = window.OpenRepository(record)!;
+        Run(view.Loading);
+        Settle(window);
+        window.Activate();
+        window.KeyPressQwerty(PhysicalKey.W, (OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control) | RawInputModifiers.Shift);
+        Settle(window);
+        Assert.Null(window.CurrentView);
+        window.IsExiting = true;
+        window.Close();
+    }
+
     // ---- helpers ------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The menu item shows <paramref name="text"/> at its right (visible all the way up).</summary>
+    private static bool IsShown(Control item, string text) =>
+        item.GetVisualDescendants().OfType<TextBlock>().Any(block => block.Text == text && block.IsEffectivelyVisible);
 
     private static KeyModifiers CommandModifier => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
 

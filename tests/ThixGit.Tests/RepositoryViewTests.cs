@@ -668,17 +668,18 @@ public sealed class RepositoryViewTests
         Assert.Null(right.Graph.Highlight);
 
         // the splitters: the height of the details below the graph, the width of the files beside the diffs – remembered for new views
-        left.SetDetailsHeight(300);
+        Assert.Equal(0.4, left.DetailsShare, 3); // the details take 40 % of the tab by default – a share, not pixels
+        left.SetDetailsShare(0.3);
         left.HistoryInspector.SetFilesWidth(333);
         right.Changes.SetFilesWidth(350);
-        right.SetDetailsHeight(10); // clamped to the smallest height
-        Assert.Equal(SettingsService.MinHistoryDetailsHeight, SettingsService.Get().HistoryDetailsHeight);
-        left.SetDetailsHeight(300);
-        Assert.Equal(300, SettingsService.Get().HistoryDetailsHeight);
+        right.SetDetailsShare(0.01); // clamped to the smallest share
+        Assert.Equal(SettingsService.MinHistoryDetailsShare, SettingsService.Get().HistoryDetailsShare);
+        left.SetDetailsShare(0.3);
+        Assert.Equal(0.3, SettingsService.Get().HistoryDetailsShare, 3);
         Assert.Equal(333, SettingsService.Get().CommitFilesWidth);
         Assert.Equal(350, SettingsService.Get().ChangesFilesWidth);
         var third = new RepositoryView(repo.Root, new RepositoryRecord { Name = "Mein Repo" });
-        Assert.Equal(300, third.DetailsHeight);
+        Assert.Equal(0.3, third.DetailsShare, 3);
         Assert.Equal(333, third.HistoryInspector.FilesWidth);
         Assert.Equal(350, third.Changes.FilesWidth);
         Assert.Equal("Mein Repo", third.Title);

@@ -258,6 +258,18 @@ public sealed class RepositoryServiceTests : IDisposable
         RepositoryService.RememberCollapsedNavGroups(_root, []);
         Assert.Empty(RepositoryService.CollapsedNavGroups(_root)!);
 
+        // settings.json does not grow for ever: a removed repository takes its folds along; beyond the limit only the list's repositories keep theirs
+        var listed = await RepositoryService.AddExistingAsync(_root);
+        RepositoryService.RememberCollapsedNavGroups(_root, ["Tags"]);
+        RepositoryService.Delete(listed.Id);
+        Assert.Null(RepositoryService.CollapsedNavGroups(_root));
+        for (var number = 0; number < RepositoryService.MaxRememberedNavGroups + 5; number++)
+        {
+            RepositoryService.RememberCollapsedNavGroups(Path.Combine(_repo.Base, $"worktree-{number}"), ["Tags"]);
+        }
+
+        Assert.True(SettingsService.Get().CollapsedNavGroups.Count <= RepositoryService.MaxRememberedNavGroups);
+
         Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Git"), RepositoryService.CloneFolder());
         SettingsService.Update(settings => settings with { CloneFolder = _repo.Base });
         Assert.Equal(_repo.Base, RepositoryService.CloneFolder());

@@ -12,8 +12,8 @@ namespace ThixGit.Controls;
 /// <summary>
 /// The menu of ThixGit's main window in MatDesktop's look (layout 2: one column instead of the menu plus a refs sidebar – like ThixPaper's
 /// DocumentSidebar): at the top, scrolling, the part of the open repository (<see cref="RepositoryContent"/>: Änderungen, Verlauf, Pull
-/// Requests, Branches, Remotes, Tags, Stashes …); below a line the pages (<see cref="Items"/>: Repositories, Profile, Konten), Einstellungen
-/// below another line, the program's <see cref="Foot"/> (the state of the repository and of the cloud), a waiting update and the version
+/// Requests, Branches, Remotes, Tags, Stashes …); below a line the pages (<see cref="Items"/>: Repositories, Profile, Konten) and
+/// Einstellungen (kept short), the program's <see cref="Foot"/> (the state of the repository and of the cloud), a waiting update and the version
 /// (About) with the fold button. Folded to a rail of 68 px only the icons show. The behaviour of MatDesktop's <see cref="MatNav"/>
 /// (widths, the title bar's brand, the texts of the foot) – MatDesktop's own menu has no room for a scrolling part.
 /// </summary>
@@ -21,7 +21,6 @@ public sealed class MainNav : Border
 {
     private readonly StackPanel _items = new() { Spacing = 2 };
     private readonly Border _itemsLine = Line();
-    private readonly Border _settingsLine = Line();
     private readonly ContentControl _settingsHost = new();
     private readonly ContentControl _repositoryHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly ContentControl _footHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
@@ -65,7 +64,8 @@ public sealed class MainNav : Border
             Margin = new Thickness(0, 0, -8, 0),
             Padding = new Thickness(0, 0, 8, 0),
         };
-        var bottom = new StackPanel { Children = { _itemsLine, _items, _settingsLine, _settingsHost, _footHost, _update, _foot } };
+        // the fixed part kept short (the repository's groups above need the room): Einstellungen follows the pages without a line of its own
+        var bottom = new StackPanel { Spacing = 2, Children = { _itemsLine, _items, _settingsHost, _footHost, _update, _foot } };
         var dock = new DockPanel { Margin = new Thickness(12, 14, 12, 12) };
         DockPanel.SetDock(bottom, Dock.Bottom);
         dock.Children.Add(bottom);

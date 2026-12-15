@@ -34,8 +34,9 @@ bleiben auf dem Computer.
 - **Rückgängig und Wiederholen** für Commits, Checkout, Branches, Tags, Reset, Merge, Rebase, Cherry-Pick, Revert und Stash.
 - **Pull, Push, Fetch** mit Fortschritt; Erzwingen nur „mit Lease“; geschützte Branches per Richtlinie.
 - **Diff** einheitlich oder nebeneinander, mit markierten Wörtern, Kontextzeilen, „Leerzeichen ignorieren“; **Blame** und **Dateiverlauf**.
-- **Konflikte:** Banner während Merge, Rebase oder Cherry-Pick, Konflikt-Editor mit Ours / Basis / Theirs je Konflikt und frei bearbeitbarem
-  Ergebnis.
+- **Konflikte:** Banner während Merge, Rebase oder Cherry-Pick; im Tab „Änderungen“ die Konfliktblöcke einer Datei (unsere / ihre Seite
+  farbig getrennt) mit „Konflikt lösen …“, „Unsere Seite nehmen“, „Ihre Seite nehmen“; Konflikt-Editor mit Ours / Basis / Theirs je
+  Konflikt und frei bearbeitbarem Ergebnis.
 - **Interaktives Rebase:** Reihenfolge ändern, Übernehmen, Umformulieren, Zusammenfassen, Verwerfen – mit Vorschau, was bleibt.
 - **Klonen, Neues Repository, Hinzufügen:** klonen aus einer Adresse oder direkt aus deinem Konto, neue Repositories mit .gitignore und README.
 - **Profile** (Name, E-Mail, Signieren mit SSH oder OpenPGP) je Repository und **Konten** bei GitHub, GitLab, Gitea und MatGit: Tokens für
@@ -48,7 +49,7 @@ bleiben auf dem Computer.
 
 | Änderungen | Konflikt beim Merge |
 |---|---|
-| ![Gestagte und nicht gestagte Dateien, der Diff mit Hunk-Staging, die Commit-Nachricht](docs/images/main-repository-changes-light.png) | ![Banner, Konflikte, Merge committen](docs/images/repo-merge-conflict-dark.png) |
+| ![Gestagte und nicht gestagte Dateien, der Diff mit Hunk-Staging, die Commit-Nachricht](docs/images/main-repository-changes-light.png) | ![Banner, die Konfliktblöcke der Datei, Konflikt lösen, Merge committen](docs/images/repo-merge-conflict-dark.png) |
 
 | Tabs für Geöffnetes | Repository wechseln |
 |---|---|

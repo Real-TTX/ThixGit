@@ -56,7 +56,10 @@ public static class SettingsService
     }
 
     /// <summary>The smallest and largest sizes of the parts of a repository view the person can drag.</summary>
-    public const double MinHistoryDetailsHeight = 160, MinCommitFilesWidth = 260, MinChangesFilesWidth = 280, MaxRepositoryPartSize = 1400;
+    public const double MinCommitFilesWidth = 260, MinChangesFilesWidth = 280, MaxRepositoryPartSize = 1400;
+
+    /// <summary>The smallest and largest share of the tab Verlauf the commit details below the graph may take.</summary>
+    public const double MinHistoryDetailsShare = 0.2, MaxHistoryDetailsShare = 0.75;
 
     /// <summary>Things the app remembers by itself (window, menu, the parts of the repository views, the open repository): no configuration lock.</summary>
     public static AppSettings Remember(Func<AppSettings, AppSettings> change) => Save(latest =>
@@ -67,7 +70,7 @@ public static class SettingsService
             WindowWidth = Math.Clamp(next.WindowWidth, 720, 4000),
             WindowHeight = Math.Clamp(next.WindowHeight, 480, 3000),
             IsSidebarCollapsed = next.IsSidebarCollapsed,
-            HistoryDetailsHeight = Math.Clamp(next.HistoryDetailsHeight, MinHistoryDetailsHeight, MaxRepositoryPartSize),
+            HistoryDetailsShare = Math.Clamp(double.IsFinite(next.HistoryDetailsShare) ? next.HistoryDetailsShare : 0.4, MinHistoryDetailsShare, MaxHistoryDetailsShare),
             CommitFilesWidth = Math.Clamp(next.CommitFilesWidth, MinCommitFilesWidth, MaxRepositoryPartSize),
             ChangesFilesWidth = Math.Clamp(next.ChangesFilesWidth, MinChangesFilesWidth, MaxRepositoryPartSize),
             PushAfterCommit = next.PushAfterCommit,

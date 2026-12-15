@@ -56,6 +56,10 @@ public sealed class ChangesView : UserControl
         _work.Children.Add(line);
         Grid.SetColumn(Diff, 2);
         _work.Children.Add(Diff);
+        // a conflicted file: its blocks and the ways to solve them instead of git's combined diff
+        Conflict = new ConflictPreview(Diff.Root) { IsVisible = false };
+        Grid.SetColumn(Conflict, 2);
+        _work.Children.Add(Conflict);
 
         var check = new Border
         {
@@ -97,6 +101,29 @@ public sealed class ChangesView : UserControl
 
     /// <summary>The diff of the chosen file (stage, unstage, discard hunks and lines).</summary>
     public DiffPane Diff { get; }
+
+    /// <summary>A conflicted file instead of the diff (its blocks, Konflikt lösen …, ours / theirs, gelöst).</summary>
+    public ConflictPreview Conflict { get; }
+
+    /// <summary>A conflicted file shows beside the lists (not the diff).</summary>
+    public bool IsConflictShown => Conflict.IsVisible && Conflict.File is not null;
+
+    /// <summary>Shows a conflicted file beside the lists (the diff is cleared).</summary>
+    public Task ShowConflictAsync(FileChange file)
+    {
+        Diff.Clear();
+        Diff.IsVisible = false;
+        Conflict.IsVisible = true;
+        return Conflict.ShowAsync(file);
+    }
+
+    /// <summary>The diff stands beside the lists again (a file that is not conflicted, or none).</summary>
+    public void HideConflict()
+    {
+        Conflict.Clear();
+        Conflict.IsVisible = false;
+        Diff.IsVisible = true;
+    }
 
     /// <summary>The words under "Keine Änderungen".</summary>
     public TextBlock CleanText { get; } = RepoUi.Muted("Die Arbeitskopie ist sauber – alles ist committet.", small: false);

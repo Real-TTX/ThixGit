@@ -45,7 +45,16 @@ public sealed class RepositoryToolbar : UserControl
                 RepoUi.Item("Pull (Rebase)", "download", () => PullRequested?.Invoke(this, PullMode.Rebase)),
             },
         };
-        var pull = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0, Children = { PullButton, PullMenuButton } };
+        // a split button: the chevron sits against Pull, one frame around both lights up together under the pointer
+        PullButton.MinWidth = 0;
+        PullButton.Padding = new Thickness(10, 5, 2, 5);
+        var pull = new Border
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0, Children = { PullButton, PullMenuButton } },
+        }.Use(Border.CornerRadiusProperty, "Mat.Radius");
+        pull.PointerEntered += (_, _) => pull.Use(Border.BackgroundProperty, "Mat.Surface2");
+        pull.PointerExited += (_, _) => pull.ClearValue(Border.BackgroundProperty);
 
         UndoButton.Click += (_, _) => UndoRequested?.Invoke(this, EventArgs.Empty);
         RedoButton.Click += (_, _) => RedoRequested?.Invoke(this, EventArgs.Empty);
@@ -277,9 +286,9 @@ public sealed class RepositoryToolbar : UserControl
         var button = new Button
         {
             Content = new MatIcon { Icon = "chevron-down", Size = 12 },
-            Padding = new Thickness(3, 0),
+            Padding = new Thickness(1, 0, 3, 0),
             MinWidth = 0,
-            Width = 20,
+            Width = 18,
             Height = 50,
             VerticalAlignment = VerticalAlignment.Center,
         }.Themed("MatButton.Ghost");

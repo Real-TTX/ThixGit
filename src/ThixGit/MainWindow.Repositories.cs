@@ -164,6 +164,18 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// "Repository schließen" (the picker, Ctrl/Cmd+Shift+W): the open repository is let go of – no watcher, no auto fetch, not back at the next
+    /// start; the list shows.
+    /// </summary>
+    public void CloseCurrentRepository()
+    {
+        if (CurrentRepository is { } root)
+        {
+            CloseRepository(root);
+        }
+    }
+
     // ---- the picker -------------------------------------------------------------------------------------------------------
 
     /// <summary>Opens the picker under the title bar's button (Ctrl/Cmd+O).</summary>
@@ -176,9 +188,27 @@ public partial class MainWindow
 
         Picker.PathDisplay = RepositoriesPage.PathDisplay;
         Picker.Load(CurrentRepository, CurrentView?.CurrentBranch);
-        Picker.Margin = new Thickness(0, Math.Max(40, TitleBar.Bounds.Height - 6), 0, 0);
+        PlacePicker();
         PickerLayer.IsVisible = true;
         Ui.Post(Picker.FocusFirst);
+    }
+
+    /// <summary>The card right under the title bar's button, centred on it (kept inside the window) – a menu, not a dialog.</summary>
+    private void PlacePicker()
+    {
+        var top = Math.Max(40, TitleBar.Bounds.Height - 6);
+        var width = RepositoryPicker.CardWidth + 2 * RepositoryPicker.ShadowRoom;
+        var windowWidth = RootGrid.Bounds.Width > 0 ? RootGrid.Bounds.Width : Width;
+        var left = (windowWidth - width) / 2;
+        if (RepositoryButton.TranslatePoint(new Point(RepositoryButton.Bounds.Width / 2, RepositoryButton.Bounds.Height), RootGrid) is { } anchor)
+        {
+            left = anchor.X - width / 2;
+            top = Math.Max(top, anchor.Y + 2);
+        }
+
+        left = Math.Clamp(left, 0, Math.Max(0, windowWidth - width));
+        Picker.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+        Picker.Margin = new Thickness(left, top, 0, 0);
     }
 
     public void ClosePicker()
@@ -239,6 +269,11 @@ public partial class MainWindow
         {
             ClosePicker();
             ShowRepositories();
+        };
+        Picker.CloseRequested += (_, _) =>
+        {
+            ClosePicker();
+            CloseCurrentRepository();
         };
         RefreshRepositoryHeader();
     }
@@ -415,15 +450,11 @@ public partial class MainWindow
                 dot = "Mat.TextFaint";
                 state = "Lädt …";
             }
-            else if (files > 0)
-            {
-                dot = "Mat.Accent";
-                state = files == 1 ? "1 Änderung" : $"{files} Änderungen";
-            }
             else
             {
-                dot = "Mat.Success";
-                state = branch is null ? "Sauber" : $"Sauber · {branch}";
+                // the foot says what nothing else says: where the branch stands to its upstream (the number of changes is the menu's and the tab's)
+                dot = files > 0 ? "Mat.Accent" : "Mat.Success";
+                state = UpstreamText(status);
             }
         }
 
@@ -434,8 +465,44 @@ public partial class MainWindow
         var command = Ui.CommandKey.Name;
         ToolTip.SetTip(RepositoryButton, view is null ? $"Repository wählen ({command}+O)" : $"{view.Title} · {view.Root}\n{state}\nWechseln: {command}+O");
         AutomationProperties.SetName(RepositoryButton, view is null ? "Repository wählen" : $"Repository {view.Title} – wechseln");
-        ToolTip.SetTip(RepositoryState, IsSidebarCollapsed ? state : view is null ? "Repository wählen" : "Zu den Änderungen");
+        ToolTip.SetTip(RepositoryState, IsSidebarCollapsed ? state : view is null ? "Repository wählen" : $"{state}\nZum Repository");
         AutomationProperties.SetName(RepositoryState, state);
+        if (_repositories.IsValueCreated)
+        {
+            _repositories.Value.OpenRoot = CurrentRepository;
+        }
+    }
+
+    /// <summary>"↑1 ↓2 zu origin/main", "Aktuell mit origin/main", "Kein Upstream", "Losgelöster HEAD" – the branch against its upstream.</summary>
+    internal static string UpstreamText(WorkingTreeStatus status)
+    {
+        if (status.Branch is null)
+        {
+            return "Losgelöster HEAD";
+        }
+
+        if (status.Upstream is not { } upstream)
+        {
+            return $"{status.Branch} · kein Upstream";
+        }
+
+        if (status.Ahead == 0 && status.Behind == 0)
+        {
+            return $"Aktuell mit {upstream}";
+        }
+
+        var parts = new List<string>();
+        if (status.Ahead > 0)
+        {
+            parts.Add($"↑{status.Ahead}");
+        }
+
+        if (status.Behind > 0)
+        {
+            parts.Add($"↓{status.Behind}");
+        }
+
+        return $"{string.Join(' ', parts)} zu {upstream}";
     }
 
     /// <summary>A repository whose view is alive: its folder, its view, its record.</summary>

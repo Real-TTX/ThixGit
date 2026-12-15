@@ -34,6 +34,7 @@ public sealed class StagingPanel : UserControl
     private string _savedDescription = "";
     private int _amendVersion;
     private bool _busy;
+    private bool _syncingPush;
 
     public StagingPanel(string root)
     {
@@ -48,7 +49,21 @@ public sealed class StagingPanel : UserControl
         AmendBox.IsCheckedChanged += async (_, _) => await AmendChangedAsync();
         PushAfterCommitBox.IsChecked = SettingsService.Get().PushAfterCommit;
         PushAfterCommitBox.IsCheckedChanged += (_, _) =>
-            SettingsService.Remember(settings => settings with { PushAfterCommit = PushAfterCommitBox.IsChecked == true });
+        {
+            if (!_syncingPush)
+            {
+                SettingsService.Remember(settings => settings with { PushAfterCommit = PushAfterCommitBox.IsChecked == true });
+            }
+        };
+        // several repositories stay open: while shown, the box follows the setting (a box of another one may change it); shown again, it
+        // reads it anew – and the commit reads the setting itself, never this box
+        AttachedToVisualTree += (_, _) =>
+        {
+            SettingsService.Changed -= OnSettingsChanged;
+            SettingsService.Changed += OnSettingsChanged;
+            SyncPushAfterCommit();
+        };
+        DetachedFromVisualTree += (_, _) => SettingsService.Changed -= OnSettingsChanged;
         ToolTip.SetTip(PushAfterCommitBox, "Nach dem Commit gleich pushen (zum Upstream des Branches)");
         CommitButton.Click += (_, _) => RequestCommit();
         StageAllButton.Click += (_, _) => StageAllRequested?.Invoke(this, EventArgs.Empty);
@@ -71,22 +86,27 @@ public sealed class StagingPanel : UserControl
         Staged.FileContextRequested += (_, item) => FileContextRequested?.Invoke(this, (item.File, ChangeListKind.Staged, item.Anchor));
         Conflicts.FileContextRequested += (_, item) => FileContextRequested?.Invoke(this, (item.File, ChangeListKind.Conflicted, item.Anchor));
 
+        var conflictsHead = Head(_conflictsHead, null);
+        conflictsHead.Margin = new Thickness(6, 0, 4, 4);
         _conflictsArea = new Border
         {
             Margin = new Thickness(10, 10, 10, 4),
-            Padding = new Thickness(0, 8, 0, 4),
+            Padding = new Thickness(8, 8, 8, 10),
             BorderThickness = new Thickness(1),
-            Child = new DockPanel { Children = { Head(_conflictsHead, null), Conflicts } },
+            Child = new DockPanel { Children = { conflictsHead, Conflicts } },
         }.Use(Border.BackgroundProperty, "Mat.DangerBg").Use(Border.CornerRadiusProperty, "Mat.RadiusLg").Use(Border.BorderBrushProperty, "Mat.DangerLine");
         Conflicts.MaxHeight = 200;
+        Conflicts.Margin = new Thickness(0);
 
         var staged = Area(_stagedHead, UnstageAllButton, Staged, _emptyStaged);
         var unstaged = Area(_unstagedHead, StageAllButton, Unstaged, _emptyUnstaged);
 
-        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto,*") };
+        // like SourceTree: the staged files take the room they need (at most half), the unstaged ones the rest
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*") };
         layout.Children.Add(_conflictsArea);
         Grid.SetRow(staged, 1);
         layout.Children.Add(staged);
+        SizeChanged += (_, e) => staged.MaxHeight = Math.Max(staged.MinHeight, e.NewSize.Height * 0.5);
         var middle = RepoUi.Line();
         middle.Margin = new Thickness(14, 2, 14, 2);
         Grid.SetRow(middle, 2);
@@ -107,6 +127,28 @@ public sealed class StagingPanel : UserControl
 
     /// <summary>"Sofort pushen": the view pushes the branch after the commit (remembered in the settings).</summary>
     public CheckBox PushAfterCommitBox { get; } = new() { Content = "Sofort pushen" };
+
+    /// <summary>Shows the setting "Sofort pushen" in the box (another repository's box may have changed it).</summary>
+    public void SyncPushAfterCommit()
+    {
+        var wanted = SettingsService.Get().PushAfterCommit;
+        if (PushAfterCommitBox.IsChecked == wanted)
+        {
+            return;
+        }
+
+        _syncingPush = true;
+        try
+        {
+            PushAfterCommitBox.IsChecked = wanted;
+        }
+        finally
+        {
+            _syncingPush = false;
+        }
+    }
+
+    private void OnSettingsChanged(object? sender, Core.Models.AppSettings settings) => Ui.Post(SyncPushAfterCommit);
 
     /// <summary>The list and the file the person chose last (the tab shows its diff).</summary>
     public (FileChange File, ChangeListKind Kind)? ActiveFile { get; private set; }
@@ -151,16 +193,18 @@ public sealed class StagingPanel : UserControl
         Grid.SetColumn(Counter, 1);
         summaryRow.Children.Add(Counter);
 
+        // the owner's rule (CONCEPT §6): the actions below the form, left-aligned, the positive one first – Commit, then its options and the key
         AmendBox.VerticalAlignment = VerticalAlignment.Center;
         PushAfterCommitBox.VerticalAlignment = VerticalAlignment.Center;
-        var hint = RepoUi.Faint($"{Ui.CommandKey.Name}+Enter committet");
-        hint.Margin = new Thickness(0, 0, 14, 0);
-        var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { hint, CommitButton } };
-        var options = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 22, VerticalAlignment = VerticalAlignment.Center, Children = { AmendBox, PushAfterCommitBox } };
-        var actionRow = new DockPanel();
-        DockPanel.SetDock(right, Dock.Right);
-        actionRow.Children.Add(right);
-        actionRow.Children.Add(options);
+        var hint = RepoUi.Muted($"{Ui.CommandKey.Name}+Enter committet");
+        hint.VerticalAlignment = VerticalAlignment.Center;
+        var actionRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 22,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { CommitButton, AmendBox, PushAfterCommitBox, hint },
+        };
 
         var area = new Border
         {

@@ -122,14 +122,18 @@ public static class NavEntry
     {
         var label = (TextBlock)pill.Child!;
         label.Text = text;
+        // quiet = the surface with a hairline: it stands out from the menu's background in light and dark alike (Surface3 vanished on NavBg)
         var (background, foreground) = state switch
         {
             TabBadgeState.Accent => ("Mat.AccentSoft", "Mat.AccentText"),
             TabBadgeState.Warning => ("Mat.WarningBg", "Mat.WarningText"),
-            _ => ("Mat.Surface3", "Mat.TextMuted"),
+            TabBadgeState.Info => ("Mat.InfoBg", "Mat.InfoText"),
+            _ => ("Mat.Surface", "Mat.TextMuted"),
         };
         label.Use(TextBlock.FontSizeProperty, "Mat.FontSizeXs").Use(TextBlock.ForegroundProperty, foreground);
         pill.Use(Border.BackgroundProperty, background);
+        pill.BorderThickness = new Thickness(state == TabBadgeState.Quiet ? 1 : 0);
+        pill.Use(Border.BorderBrushProperty, "Mat.Border");
     }
 
     /// <summary>The dot on a folded item's icon (shown while <c>Tag</c> is true).</summary>

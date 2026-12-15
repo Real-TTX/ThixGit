@@ -67,6 +67,26 @@ public sealed class ChangeList : UserControl
         {
             Setters = { new Setter(IsVisibleProperty, true) },
         });
+        // the chosen row: a soft tint (like the graph's selection) instead of Fluent's saturated accent – the folder and the kind of a change
+        // stay readable on it in light and dark
+        foreach (var state in new[] { ":selected", ":selected:pointerover", ":selected:pressed", ":selected:focus" })
+        {
+            var classes = state.Split(':', StringSplitOptions.RemoveEmptyEntries);
+            _list.Styles.Add(new Style(selector =>
+            {
+                var item = selector.OfType<ListBoxItem>();
+                foreach (var pseudo in classes)
+                {
+                    item = item.Class(":" + pseudo);
+                }
+
+                return item.Template().OfType<Avalonia.Controls.Presenters.ContentPresenter>().Name("PART_ContentPresenter");
+            })
+            {
+                // conflicts sit in a red card: there the chosen one is the plain surface
+                Setters = { new Setter(Avalonia.Controls.Presenters.ContentPresenter.BackgroundProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(kind == ChangeListKind.Conflicted ? "Mat.Surface" : "Mat.AccentSoft")) },
+            });
+        }
         _list.AddHandler(TappedEvent, OnTapped);
         _list.AddHandler(ContextRequestedEvent, OnContextRequested);
         _list.ItemTemplate = new FuncDataTemplate<object>((item, _) => item switch
@@ -219,7 +239,8 @@ public sealed class ChangeList : UserControl
         if (detail.Length > 0)
         {
             var run = new Run("   " + detail);
-            run[!TextElement.ForegroundProperty] = text.GetResourceObservable("Mat.TextFaint").ToBinding();
+            // muted, not faint: information (faint is for placeholders only) – readable on the selection too
+            run[!TextElement.ForegroundProperty] = text.GetResourceObservable("Mat.TextMuted").ToBinding();
             text.Inlines.Add(run);
         }
 
@@ -240,10 +261,6 @@ public sealed class ChangeList : UserControl
         {
             Grid.SetColumn(actions, 3);
             grid.Children.Add(actions);
-            if (Kind != ChangeListKind.Conflicted)
-            {
-                actions.Classes.Add(HoverActions);
-            }
         }
 
         AutomationProperties.SetName(grid, file.Path);
@@ -296,22 +313,32 @@ public sealed class ChangeList : UserControl
         switch (Kind)
         {
             case ChangeListKind.Unstaged:
+                panel.Classes.Add(HoverActions);
                 panel.Children.Add(Action("undo", "Änderungen verwerfen", () => DiscardRequested?.Invoke(this, file)));
                 panel.Children.Add(Action("plus", "Stagen", () => PrimaryRequested?.Invoke(this, file)));
                 return panel;
             case ChangeListKind.Staged:
+                panel.Classes.Add(HoverActions);
                 panel.Children.Add(Action("minus", "Zurücknehmen (unstage)", () => PrimaryRequested?.Invoke(this, file)));
                 return panel;
             case ChangeListKind.Conflicted:
-                var resolve = new Button { Content = "Lösen …", Padding = new Thickness(8, 0), Height = 24, MinHeight = 24 }
-                    .Use(Button.FontSizeProperty, "Mat.FontSizeXs");
+                // the quick choices show on hover (with their tooltips); "Lösen …" always – the diff beside offers them with words too
+                var quick = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+                quick.Classes.Add(HoverActions);
+                quick.Children.Add(Action("chevron-left", "Unsere Seite nehmen (ours)", () => SideRequested?.Invoke(this, (file, ConflictSide.Ours))));
+                quick.Children.Add(Action("chevron-right", "Ihre Seite nehmen (theirs)", () => SideRequested?.Invoke(this, (file, ConflictSide.Theirs))));
+                quick.Children.Add(Action("check", "Als gelöst markieren", () => ResolvedRequested?.Invoke(this, file)));
+                var resolve = new Button { Content = "Lösen …", Padding = new Thickness(10, 0), Height = 26, MinHeight = 26, Margin = new Thickness(6, 0, 0, 0) }
+                    .Themed("MatButton.Primary").Use(Button.FontSizeProperty, "Mat.FontSizeSm");
                 AutomationProperties.SetName(resolve, "Konflikt lösen …");
-                ToolTip.SetTip(resolve, "Konflikt lösen …");
-                resolve.Click += (_, _) => PrimaryRequested?.Invoke(this, file);
+                ToolTip.SetTip(resolve, "Konflikt lösen … (im Konflikt-Editor)");
+                resolve.Click += (_, e) =>
+                {
+                    e.Handled = true;
+                    PrimaryRequested?.Invoke(this, file);
+                };
+                panel.Children.Add(quick);
                 panel.Children.Add(resolve);
-                panel.Children.Add(Action("chevron-left", "Ours (unsere Seite nehmen)", () => SideRequested?.Invoke(this, (file, ConflictSide.Ours))));
-                panel.Children.Add(Action("chevron-right", "Theirs (ihre Seite nehmen)", () => SideRequested?.Invoke(this, (file, ConflictSide.Theirs))));
-                panel.Children.Add(Action("check", "Als gelöst markieren", () => ResolvedRequested?.Invoke(this, file)));
                 return panel;
             default:
                 return null;

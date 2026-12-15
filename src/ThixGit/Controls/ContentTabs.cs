@@ -10,12 +10,13 @@ using MatDesktop;
 
 namespace ThixGit.Controls;
 
-/// <summary>How a tab's number is tinted: quiet, the accent (something waits), a warning (conflicts, a merge runs).</summary>
+/// <summary>How a tab's (or a menu entry's) number is tinted: quiet, the accent (something waits), a warning (conflicts, a merge runs), info (to fetch).</summary>
 public enum TabBadgeState
 {
     Quiet,
     Accent,
     Warning,
+    Info,
 }
 
 /// <summary>
@@ -139,6 +140,9 @@ public sealed class ContentTab
 
     internal bool IsHovered { get; set; }
 
+    /// <summary>What gets the keyboard when this tab shows again after the selected one was closed (null: the content itself, when it can).</summary>
+    public Func<Control?>? FocusTarget { get; set; }
+
     /// <summary>When the tab was opened (the oldest closable tab goes first when there are too many).</summary>
     internal long OpenedOrder { get; set; }
 
@@ -159,6 +163,7 @@ public sealed class ContentTab
         {
             TabBadgeState.Accent => ("Mat.AccentSoft", "Mat.AccentText"),
             TabBadgeState.Warning => ("Mat.WarningBg", "Mat.WarningText"),
+            TabBadgeState.Info => ("Mat.InfoBg", "Mat.InfoText"),
             _ => ("Mat.Surface3", "Mat.TextMuted"),
         };
         _badge.Use(Border.BackgroundProperty, background);
@@ -329,6 +334,12 @@ public sealed class ContentTabs : UserControl
         }
 
         TabClosed?.Invoke(this, tab);
+        // the closed tab had the keyboard (Ctrl/Cmd+W): the tab shown now takes it – ↑/↓ work on at once
+        if (wasSelected && Selected is { } shown)
+        {
+            (shown.FocusTarget?.Invoke() ?? shown.Content).Focus();
+        }
+
         return true;
     }
 

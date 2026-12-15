@@ -105,6 +105,9 @@ public sealed class RepositoryNav : UserControl
     private readonly Dictionary<SidebarSection, Group> _groupOf = [];
     private readonly Dictionary<string, MatNavItem> _rows = [];
     private readonly Border _changesPill = NavEntry.Pill("0");
+
+    /// <summary>The slot at the right of "Änderungen": NavEntry hides it while folded, the pill inside shows only with changes.</summary>
+    private readonly Panel _changesSlot = new();
     private readonly Ellipse _changesDot = NavEntry.Dot();
     private RepositoryNavData _data = new();
     private bool _built;
@@ -118,13 +121,15 @@ public sealed class RepositoryNav : UserControl
         _collapsed = [.. RepositoryService.CollapsedNavGroups(root) ?? DefaultCollapsed];
         _line.Use(Border.BackgroundProperty, "Mat.Border");
         _changesPill.IsVisible = false;
-        ChangesItem = NavEntry.Create("edit", "Änderungen", _changesPill, _changesDot);
-        HistoryItem = NavEntry.Create("commit-graph", "Verlauf");
+        _changesSlot.Children.Add(_changesPill);
+        ChangesItem = NavEntry.Create("edit", "Änderungen", _changesSlot, _changesDot);
+        HistoryItem = NavEntry.Create("clock", "Verlauf");
         ToolTip.SetTip(ChangesItem, "Änderungen: Dateien stagen und committen");
         ToolTip.SetTip(HistoryItem, "Verlauf: der Commit-Graph");
         ChangesItem.Click += (_, _) => RequestWorkspace(ChangesKey);
         HistoryItem.Click += (_, _) => RequestWorkspace(HistoryKey);
-        Content = new StackPanel { Spacing = 2, Children = { ChangesItem, HistoryItem, _groups } };
+        // the workspace (SourceTree's) apart from the groups by a line – in the full menu and in the rail
+        Content = new StackPanel { Spacing = 2, Children = { ChangesItem, HistoryItem, _line, _groups } };
         AutomationProperties.SetName(this, "Repository");
         Paint();
     }
@@ -181,7 +186,15 @@ public sealed class RepositoryNav : UserControl
         }
 
         _data = data;
+        // a refresh in the background (auto fetch, the watcher) must not take the cursor out of a group's filter box
+        var typing = _groupOf.Values.FirstOrDefault(group => group.Filter.IsFocused);
+        var caret = typing?.Filter.CaretIndex ?? 0;
         Rebuild();
+        if (typing is { Filter.IsVisible: true } && !typing.Filter.IsFocused)
+        {
+            typing.Filter.Focus();
+            typing.Filter.CaretIndex = Math.Min(caret, (typing.Filter.Text ?? "").Length);
+        }
     }
 
     /// <summary>The number of changed files beside "Änderungen" (a warning with conflicts or while a merge / rebase runs).</summary>
@@ -189,10 +202,11 @@ public sealed class RepositoryNav : UserControl
     {
         var state = conflicts > 0 || operationRunning ? TabBadgeState.Warning : files > 0 ? TabBadgeState.Accent : TabBadgeState.Quiet;
         NavEntry.SetPill(_changesPill, files.ToString(System.Globalization.CultureInfo.InvariantCulture), state);
+        // the pill itself: only with changes; its slot (NavEntry) hides while the menu is folded – the dot stands for it there
         _changesPill.IsVisible = files > 0;
         _changesDot.Tag = files > 0 || operationRunning;
         _changesDot.Use(Shape.FillProperty, state == TabBadgeState.Warning ? "Mat.Warning" : "Mat.Accent");
-        _changesDot.IsVisible = _isFolded && files > 0;
+        _changesDot.IsVisible = _isFolded && _changesDot.Tag is true;
         ToolTip.SetTip(ChangesItem, conflicts > 0
             ? $"Änderungen: {Texts.Count(conflicts, "Konflikt", "Konflikte")} zu lösen"
             : files > 0 ? $"Änderungen: {Texts.Count(files, "Datei", "Dateien")} geändert" : "Änderungen: die Arbeitskopie ist sauber");
@@ -300,7 +314,6 @@ public sealed class RepositoryNav : UserControl
         Counts.Clear();
         ChangesItem.IsFolded = HistoryItem.IsFolded = _isFolded;
         _changesDot.IsVisible = _isFolded && _changesDot.Tag is true;
-        var lineAdded = false;
         foreach (var section in Order)
         {
             var all = Entries(section);
@@ -309,14 +322,29 @@ public sealed class RepositoryNav : UserControl
                 continue;
             }
 
-            if (section != SidebarSection.PullRequests && !lineAdded)
+            Counts[section] = all.Count;
+            if (all.Count == 0 && section is SidebarSection.Tags or SidebarSection.Stashes)
             {
-                _groups.Children.Add(_line);
-                lineAdded = true;
+                // empty tags and stashes take no row (the counts stay for whoever asks)
+                Shown[section] = [];
+                continue;
+            }
+
+            if (all.Count == 0 && section == SidebarSection.Remote && _data.Remotes.Count == 0)
+            {
+                // no remote: one quiet line instead of a group
+                if (!_isFolded)
+                {
+                    var none = Note("Kein Remote eingerichtet");
+                    none.Margin = new Thickness(14, 4, 8, 4);
+                    _groups.Children.Add(none);
+                }
+
+                Shown[section] = [];
+                continue;
             }
 
             var group = GroupOf(section);
-            Counts[section] = all.Count;
             _groups.Children.Add(group.Panel);
             BuildGroup(group, all);
         }
@@ -419,7 +447,7 @@ public sealed class RepositoryNav : UserControl
             var open = !_collapsed.Contains(key);
             var count = NavEntry.Count(all.Count(item => item.Ref!.Remote == remote).ToString(System.Globalization.CultureInfo.InvariantCulture));
             var chevron = new MatIcon { Icon = open ? "chevron-down" : "chevron-right", Size = 13, VerticalAlignment = VerticalAlignment.Center }.Use(MatIcon.ForegroundProperty, "Mat.TextFaint");
-            var header = NavEntry.Create("cloud", remote, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { count, chevron } }, small: true);
+            var header = NavEntry.Create("server", remote, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { count, chevron } }, small: true);
             header.Margin = new Thickness(14, 0, 0, 0);
             header.FontWeight = FontWeight.SemiBold;
             AutomationProperties.SetName(header, $"Remote {remote}");
@@ -451,7 +479,7 @@ public sealed class RepositoryNav : UserControl
         {
             SidebarSection.PullRequests => ("share", "Pull Requests"),
             SidebarSection.Local => ("git", "Branches"),
-            SidebarSection.Remote => ("cloud", "Remotes"),
+            SidebarSection.Remote => ("network", "Remotes"),
             SidebarSection.Tags => ("tag", "Tags"),
             SidebarSection.Stashes => ("archive", "Stashes"),
             SidebarSection.Submodules => ("box", "Submodule"),
@@ -583,7 +611,7 @@ public sealed class RepositoryNav : UserControl
             case SidebarItemKind.RemoteBranch:
                 var remote = item.Ref!;
                 var shortName = remote.Remote is { } prefix && remote.Name.StartsWith(prefix + "/", StringComparison.Ordinal) ? remote.Name[(prefix.Length + 1)..] : remote.Name;
-                return ("git", shortName, $"{remote.Name}\nDoppelklick: als lokalen Branch auschecken");
+                return ("cloud", shortName, $"{remote.Name}\nDoppelklick: als lokalen Branch auschecken");
             case SidebarItemKind.PullRequest:
                 var pull = item.PullRequest!;
                 return ("share", item.Name, $"#{pull.Number} {pull.Title}\n{pull.SourceBranch} → {pull.TargetBranch} · {pull.Author}{(pull.IsDraft ? " · Entwurf" : "")}\nDoppelklick: im Browser öffnen");
@@ -632,24 +660,29 @@ public sealed class RepositoryNav : UserControl
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
         if (item.Ref is { Kind: RefKind.LocalBranch } branch)
         {
+            // to push in the accent, to pull in info's blue – told apart at a glance
             if (branch.Ahead > 0)
             {
-                panel.Children.Add(NavEntry.Pill($"↑{branch.Ahead}", $"{Texts.Count(branch.Ahead, "Commit", "Commits")} noch nicht gepusht"));
+                panel.Children.Add(NavEntry.Pill($"↑{branch.Ahead}", $"{Texts.Count(branch.Ahead, "Commit", "Commits")} noch nicht gepusht", TabBadgeState.Accent));
             }
 
             if (branch.Behind > 0)
             {
-                panel.Children.Add(NavEntry.Pill($"↓{branch.Behind}", $"{Texts.Count(branch.Behind, "Commit", "Commits")} auf dem Remote, noch nicht geholt"));
+                panel.Children.Add(NavEntry.Pill($"↓{branch.Behind}", $"{Texts.Count(branch.Behind, "Commit", "Commits")} auf dem Remote, noch nicht geholt", TabBadgeState.Info));
             }
 
             if (branch.IsUpstreamGone)
             {
-                panel.Children.Add(NavEntry.Pill("weg", "Der Upstream wurde auf dem Remote gelöscht"));
+                panel.Children.Add(NavEntry.Pill("weg", "Der Upstream wurde auf dem Remote gelöscht", TabBadgeState.Warning));
             }
         }
         else if (item.PullRequest is { IsDraft: true })
         {
-            panel.Children.Add(NavEntry.Pill("Entwurf", "Entwurf"));
+            // a small icon, not a word: the title keeps the room (the whole title is the tooltip)
+            var draft = new MatIcon { Icon = "edit", Size = 13, VerticalAlignment = VerticalAlignment.Center }.Use(MatIcon.ForegroundProperty, "Mat.TextMuted");
+            ToolTip.SetTip(draft, "Entwurf");
+            AutomationProperties.SetName(draft, "Entwurf");
+            panel.Children.Add(draft);
         }
         else if (item.Submodule is { State: not SubmoduleState.Current } module)
         {

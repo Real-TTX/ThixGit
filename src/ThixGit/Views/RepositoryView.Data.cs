@@ -282,6 +282,7 @@ public sealed partial class RepositoryView
         }
 
         UpdateNav();
+        SyncStashTabs();
         Banner.Update(status);
         StagingPanel.Update(status);
         Changes.Update(status);
@@ -330,6 +331,23 @@ public sealed partial class RepositoryView
         if (Changes.Diff.Mode == DiffPaneMode.Diff)
         {
             _ = Changes.Diff.RefreshForRepositoryAsync(status);
+        }
+
+        // a conflicted file shown: read again (it may have been edited), gone when it is no longer conflicted
+        if (Changes.Conflict.File is { } conflicted)
+        {
+            if (status.Conflicted.FirstOrDefault(file => file.Path == conflicted.Path) is { } still)
+            {
+                _ = Changes.Conflict.ShowAsync(still);
+            }
+            else
+            {
+                Changes.HideConflict();
+                if (StagingPanel.ActiveFile is { Kind: ChangeListKind.Conflicted })
+                {
+                    StagingPanel.ClearActive();
+                }
+            }
         }
 
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -691,6 +709,7 @@ public sealed partial class RepositoryView
         Toolbar.SetBusy(busy);
         Toolbar.SetStashState(status is { IsClean: false } && status.Conflicted.Count == 0, Stashes.Count > 0, busy);
         var network = !AccessPolicy.IsNetworkDisabled && Remotes.Count > 0;
+        Toolbar.FetchButton.IsEnabled = !busy && network;
         Toolbar.PullButton.IsEnabled = Toolbar.PullMenuButton.IsEnabled = !busy && network;
         Toolbar.PushButton.IsEnabled = !busy && network && status?.Branch is not null;
     }
