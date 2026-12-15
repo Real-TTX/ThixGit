@@ -285,6 +285,147 @@ public sealed class GitEngineEdgeCaseTests : IDisposable
         Assert.Equal("", _repo.Git("tag", "--list").Trim());
     }
 
+    [Fact]
+    public async Task A_reword_whose_pick_is_skipped_does_not_amend_the_commit_before()
+    {
+        var start = _repo.Commit("Basis", ("f.txt", "1\n"));
+        var a = _repo.Commit("A", ("f.txt", "2\n"));
+        var b = _repo.Commit("B", ("f.txt", "3\n"));
+        var c = _repo.Commit("C", ("g.txt", "g\n"));
+        var steps = new[]
+        {
+            new RebaseStep(RebaseAction.Drop, a, "A"),
+            new RebaseStep(RebaseAction.Pick, c, "C"),
+            new RebaseStep(RebaseAction.Reword, b, "B", "B mit neuer Nachricht"), // B needs A: it conflicts
+        };
+
+        Assert.True((await GitService.InteractiveRebaseAsync(_repo.Root, start, steps)).HasConflicts);
+        var skipped = await GitService.SkipAsync(_repo.Root);
+
+        Assert.True(skipped.Success);
+        Assert.Equal(RepositoryOperation.None, _repo.Status().Operation);
+        var history = await GitService.LogAsync(_repo.Root, new LogQuery { AllRefs = false, Count = 3 });
+        Assert.Equal(["C", "Basis"], history.Select(commit => commit.Subject));
+    }
+
+    // ---- folders, network, PATH ------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Clone_init_and_worktree_want_a_full_folder_and_know_the_home_folder()
+    {
+        var bare = _repo.AddOrigin();
+        _repo.Commit("Basis", ("a.txt", "0\n"));
+        Assert.Equal("targetFolder", (await Assert.ThrowsAsync<BusinessException>(() => GitService.CloneAsync(TestRepo.FileUrl(bare), "Projekte/klon", null))).Field);
+        Assert.Equal("folder", (await Assert.ThrowsAsync<BusinessException>(() => GitService.InitAsync("neu"))).Field);
+        Assert.Equal("folder", (await Assert.ThrowsAsync<BusinessException>(() => GitService.AddWorktreeAsync(_repo.Root, "zweite", "zweig", createBranch: true))).Field);
+        Assert.False(Directory.Exists(Path.Combine(System.Environment.CurrentDirectory, "Projekte")));
+
+        var home = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
+        Assert.Equal(Path.Combine(home, "Projekte", "atlas"), GitService.FullFolderPath("~/Projekte/atlas", "folder"));
+        Assert.Equal(GitParsers.NormalizePath(home), GitService.FullFolderPath("~", "folder"));
+    }
+
+    [Fact]
+    public async Task Under_DisableNetwork_git_fetches_no_missing_objects_and_uses_no_transport()
+    {
+        var bare = _repo.AddOrigin();
+        _repo.Git("-C", bare, "config", "uploadpack.allowFilter", "true");
+        _repo.Commit("Basis", ("a.txt", "Inhalt\n"));
+        await GitService.PushAsync(_repo.Root, new PushRequest("origin", "main", SetUpstream: true), null);
+        var partial = Path.Combine(_repo.Base, "teilweise");
+        _repo.Git("clone", "--filter=blob:none", "--no-checkout", TestRepo.FileUrl(bare), partial);
+
+        AccessPolicy.UsePolicyReaderForTests(name => name == "DisableNetwork");
+        var environment = GitCli.Environment(new GitRunOptions());
+        Assert.Equal(("1", "1"), (environment["GIT_NO_LAZY_FETCH"], environment["GIT_LFS_SKIP_SMUDGE"]));
+        Assert.Contains("protocol.allow=never", GitCli.FullArguments(["status"], new GitRunOptions()));
+        var missing = await GitCli.RunAsync(partial, ["cat-file", "-p", "HEAD:a.txt"], new GitRunOptions { IsRead = true, Check = false });
+        Assert.False(missing.Succeeded); // the blob is not here and is not fetched
+        var https = await GitCli.RunAsync(_repo.Root, ["ls-remote", "https://example.invalid/x.git"], new GitRunOptions { Check = false });
+        Assert.Contains("not allowed", https.Error); // refused by git before any connection
+
+        AccessPolicy.UsePolicyReaderForTests(_ => false);
+        Assert.DoesNotContain("protocol.allow=never", GitCli.FullArguments(["status"], new GitRunOptions()));
+        Assert.Equal("Inhalt\n", (await GitCli.RunAsync(partial, ["cat-file", "-p", "HEAD:a.txt"], new GitRunOptions { IsRead = true })).Output);
+    }
+
+    [Fact]
+    public void On_macOS_git_children_find_homebrew_and_the_folder_of_git()
+    {
+        Assert.Equal("/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            GitCli.MacChildPath("/opt/homebrew/bin/git", "/usr/bin:/bin:/usr/sbin:/sbin"));
+        Assert.Equal("/Applications/Xcode.app/Contents/Developer/usr/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            GitCli.MacChildPath("/Applications/Xcode.app/Contents/Developer/usr/bin/git", null));
+    }
+
+    // ---- cancelling ------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_cancelled_write_leaves_no_index_lock_behind()
+    {
+        _repo.Commit("Basis", ("a.txt", "0\n"));
+        _repo.Write("a.txt", "1\n");
+        await GitService.StageAllAsync(_repo.Root);
+        var indexLock = Path.Combine(_repo.Root, ".git", "index.lock");
+        using var cancel = new CancellationTokenSource();
+
+        // git commit -a holds index.lock (its temporary index) while the editor runs
+        var commit = GitCli.RunAsync(_repo.Root, ["commit", "-a"], new GitRunOptions { Environment = new Dictionary<string, string> { ["GIT_EDITOR"] = "sleep 20; :" } }, cancel.Token);
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (!File.Exists(indexLock) && DateTime.UtcNow < deadline && !commit.IsCompleted)
+        {
+            await Task.Delay(50);
+        }
+
+        Assert.True(File.Exists(indexLock));
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => commit);
+
+        Assert.False(File.Exists(indexLock));
+        _repo.Write("a.txt", "2\n");
+        await GitService.StageAllAsync(_repo.Root); // the next write works
+        Assert.Equal("2\n", Staged("a.txt"));
+    }
+
+    [Fact]
+    public async Task A_pull_cannot_be_cancelled_once_it_merges()
+    {
+        var bare = _repo.AddOrigin();
+        _repo.Commit("Basis", ("a.txt", "0\n"));
+        await GitService.PushAsync(_repo.Root, new PushRequest("origin", "main", SetUpstream: true), null);
+        var clone = await GitService.CloneAsync(TestRepo.FileUrl(bare), Path.Combine(_repo.Base, "klon"), null);
+        _repo.Commit(clone, "Fremd", ("b.txt", "b\n"));
+        await GitService.PushAsync(clone, new PushRequest("origin", "main"), null);
+        using var cancel = new CancellationTokenSource();
+        var progress = new CancelWhenFixed(cancel);
+
+        var pulled = await GitService.PullAsync(_repo.Root, PullMode.Merge, progress, cancel.Token);
+
+        Assert.True(cancel.IsCancellationRequested); // the person clicked "Abbrechen" when the merge began …
+        Assert.True(pulled.Success); // … and the merge still finished
+        Assert.True(_repo.Exists("b.txt"));
+        Assert.Equal(_repo.GitIn(clone, "rev-parse", "HEAD").Trim(), _repo.Head());
+        Assert.Contains(progress.Items, item => item.CanCancel); // the fetch could be cancelled
+    }
+
+    private sealed class CancelWhenFixed(CancellationTokenSource cancel) : IProgress<GitProgress>
+    {
+        public List<GitProgress> Items { get; } = [];
+
+        public void Report(GitProgress value)
+        {
+            lock (Items)
+            {
+                Items.Add(value);
+            }
+
+            if (!value.CanCancel)
+            {
+                cancel.Cancel();
+            }
+        }
+    }
+
     // ---- conflicts, diffs ------------------------------------------------------------------------------------------
 
     [Fact]

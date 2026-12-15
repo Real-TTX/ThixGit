@@ -14,9 +14,12 @@ namespace ThixGit.Core.Business;
 ///     (<see cref="RunSequenceEditor"/>), so it needs nothing of the system;
 ///   - elsewhere (tests: the executable is the test host): "cp '&lt;plan&gt;'" – git runs editors through sh, which appends the todo path.
 ///   <see cref="SequenceEditorOverride"/> replaces both.
-/// New messages (reword, a squash with a message of its own): "pick" + "exec '&lt;git&gt;' commit --amend --only --allow-empty -F '&lt;file&gt;'" after
-/// the commit (after the last squash/fixup of a group). The message files stay in &lt;data&gt;/temp/rebase/&lt;id&gt; while git may still need them
-/// (a conflict stops the rebase before the exec line); folders older than a week go at the next interactive rebase.
+/// New messages (reword, a squash with a message of its own): "exec '&lt;git&gt;' rev-parse HEAD &gt; '&lt;file&gt;.head'" before the group, "pick",
+/// and after the commit (after the last squash/fixup of a group) "exec read before &lt; '&lt;file&gt;.head'; test "$('&lt;git&gt;' rev-parse HEAD)" =
+/// "$before" || '&lt;git&gt;' commit --amend --only --allow-empty -F '&lt;file&gt;'" – the amend only when the group committed something (a pick
+/// skipped after a conflict leaves HEAD where it was, and the commit before must keep its message). The message files stay in
+/// &lt;data&gt;/temp/rebase/&lt;id&gt; while git may still need them (a conflict stops the rebase before the exec line); folders older than a week
+/// go at the next interactive rebase.
 /// Squash without a message: git combines the messages (GIT_EDITOR=":" – the no-op editor git does not even start – keeps its template, comments stripped); fixup keeps the first.
 /// </summary>
 public static class InteractiveRebase
@@ -128,12 +131,19 @@ public static class InteractiveRebase
         var todo = new StringBuilder();
         string? pendingMessage = null;
         var inGroup = false;
+        var groupStart = 0;
+        var git = ShellQuote(gitPath);
 
         void CloseGroup()
         {
             if (inGroup && pendingMessage is not null)
             {
-                todo.Append("exec ").Append(ShellQuote(gitPath)).Append(" commit --amend --only --allow-empty -F ").Append(ShellQuote(writeMessage(pendingMessage))).Append('\n');
+                // the amend runs only when the group committed something: skipped (rebase --skip) or dropped as empty, HEAD is still the commit
+                // before the group, and amending would give that commit the new message
+                var file = writeMessage(pendingMessage);
+                var head = ShellQuote(file + ".head");
+                todo.Insert(groupStart, $"exec {git} rev-parse HEAD > {head}\n");
+                todo.Append($"exec read before < {head}; test \"$({git} rev-parse HEAD)\" = \"$before\" || {git} commit --amend --only --allow-empty -F {ShellQuote(file)}\n");
             }
 
             pendingMessage = null;
@@ -160,6 +170,7 @@ public static class InteractiveRebase
 
             CloseGroup();
             inGroup = true;
+            groupStart = todo.Length;
             todo.Append($"{(step.Action == RebaseAction.Edit ? "edit" : "pick")} {step.Sha} {subject}\n");
             if (step.Action == RebaseAction.Reword && !string.IsNullOrWhiteSpace(step.NewMessage))
             {

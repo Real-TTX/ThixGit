@@ -19,7 +19,7 @@ namespace ThixGit.Core.Business;
 public static partial class GitService
 {
     private static readonly GitRunOptions ReadOptions = new() { IsRead = true };
-    private static readonly ConcurrentDictionary<string, string> GitDirs = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, string> GitDirs = new(StringComparer.Ordinal); // case-sensitive volumes: /x/App and /x/app are two repositories
 
     /// <summary>After every write (any thread): the repository root and what changed.</summary>
     public static event EventHandler<(string Root, RepositoryChangeKind Kind)>? RepositoryChanged;

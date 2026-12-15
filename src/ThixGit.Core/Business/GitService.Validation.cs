@@ -7,6 +7,27 @@ namespace ThixGit.Core.Business;
 /// <summary>Checks of names and addresses (BusinessException with the field of the form).</summary>
 public static partial class GitService
 {
+    /// <summary>
+    /// A folder the person typed → its full path: "~" and "~/…" mean the home folder; anything else must be a full path – a relative one
+    /// would land in the working directory of the process ("/" for a Finder start, System32 for the autostart).
+    /// </summary>
+    internal static string FullFolderPath(string folder, string field)
+    {
+        var value = (folder ?? "").Trim();
+        if (value == "~" || value.StartsWith("~/", StringComparison.Ordinal) || value.StartsWith("~\\", StringComparison.Ordinal))
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            value = value.Length <= 2 ? home : Path.Combine(home, value[2..]);
+        }
+
+        if (!Path.IsPathFullyQualified(value))
+        {
+            throw new BusinessException("Bitte einen vollständigen Ordnerpfad angeben.", field);
+        }
+
+        return GitParsers.NormalizePath(value);
+    }
+
     /// <summary>A name for a new branch: valid for git (check-ref-format --branch) and not taken. Returns the trimmed name.</summary>
     public static async Task<string> ValidateNewBranchNameAsync(string root, string name, string field = "name", CancellationToken cancellationToken = default)
     {
