@@ -162,22 +162,9 @@ public static class RepositoryService
 
         var remoteUrl = await OriginUrlAsync(info.Root, cancellationToken);
         var computer = SettingsService.ComputerId;
-        bool MayTake(RepositoryRecord record) =>
-            record.PathOn(computer) is null || (movable?.Contains(record.Id) == true && IsMissingOn(record, computer));
-        if (RemoteAddress.Parse(remoteUrl) is { } address &&
-            ThixGitStore.Load<RepositoryRecord>()
-                .Where(record => MayTake(record) && RemoteAddress.Parse(record.RemoteUrl)?.Key == address.Key)
-                .OrderBy(record => movable?.Contains(record.Id) == true ? 0 : 1) // the one that moved here first
-                .FirstOrDefault() is { } elsewhere)
+        if (Adopt(info.Root, remoteUrl, record =>
+                record.PathOn(computer) is null || (movable?.Contains(record.Id) == true && IsMissingOn(record, computer)), movable) is { } adopted)
         {
-            var before = elsewhere.PathOn(computer);
-            Log.Info(before is null ? $"Repository {elsewhere.Id} is now also on this computer" : $"Repository {elsewhere.Id} moved on this computer");
-            var adopted = DataWrites.Save(elsewhere with { Paths = WithPath(elsewhere.Paths, computer, info.Root) });
-            if (before is not null)
-            {
-                ForgetCollapsedNavGroups(before);
-            }
-
             return (adopted, RepositoryAddOutcome.Adopted);
         }
 
@@ -196,6 +183,48 @@ public static class RepositoryService
 
         Log.Info($"Repository {record.Id} added from a folder of this computer");
         return (DataWrites.Save(record), RepositoryAddOutcome.Added);
+    }
+
+    /// <summary>
+    /// A folder of this computer that only one of <paramref name="movable"/> (records whose folder here is gone) may take, by its origin – a
+    /// project folder's repository renamed or moved inside it while the scan adds nothing new (AutoAdd off): moving a record's folder is not
+    /// adding a repository. That record with this folder, or null (no match, nothing written; no other computer's record is taken).
+    /// </summary>
+    internal static async Task<RepositoryRecord?> MoveMissingAsync(string folder, IReadOnlySet<Guid> movable, CancellationToken cancellationToken)
+    {
+        var info = await OpenRepositoryAsync(folder, "path", cancellationToken);
+        if (FindByPath(info.Root) is not null)
+        {
+            return null;
+        }
+
+        var remoteUrl = await OriginUrlAsync(info.Root, cancellationToken);
+        var computer = SettingsService.ComputerId;
+        return Adopt(info.Root, remoteUrl, record => movable.Contains(record.Id) && IsMissingOn(record, computer), movable);
+    }
+
+    /// <summary>The record with the origin of <paramref name="remoteUrl"/> that <paramref name="mayTake"/> allows (a movable one first) takes <paramref name="root"/> as this computer's folder.</summary>
+    private static RepositoryRecord? Adopt(string root, string remoteUrl, Func<RepositoryRecord, bool> mayTake, IReadOnlySet<Guid>? movable)
+    {
+        if (RemoteAddress.Parse(remoteUrl) is not { } address ||
+            ThixGitStore.Load<RepositoryRecord>()
+                .Where(record => mayTake(record) && RemoteAddress.Parse(record.RemoteUrl)?.Key == address.Key)
+                .OrderBy(record => movable?.Contains(record.Id) == true ? 0 : 1) // the one that moved here first
+                .FirstOrDefault() is not { } elsewhere)
+        {
+            return null;
+        }
+
+        var computer = SettingsService.ComputerId;
+        var before = elsewhere.PathOn(computer);
+        Log.Info(before is null ? $"Repository {elsewhere.Id} is now also on this computer" : $"Repository {elsewhere.Id} moved on this computer");
+        var adopted = DataWrites.Save(elsewhere with { Paths = WithPath(elsewhere.Paths, computer, root) });
+        if (before is not null)
+        {
+            ForgetCollapsedNavGroups(before);
+        }
+
+        return adopted;
     }
 
     /// <summary>Remembers that the repository was opened (sorting "zuletzt geöffnet"). Remembered by the app itself: no configuration lock.</summary>

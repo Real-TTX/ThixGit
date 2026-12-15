@@ -42,7 +42,8 @@ UI rules (docs/CONCEPT.md section 6), "Apple-like" calm layout (MatDesktop look 
   `FolderScanNotifier` tells what a folder found once (not again every 15 minutes, nothing under the lock); the picker's Hinzufügen / Klonen /
   Neu / Verwalten show the tab Repositories; "Nachfragen" is a quiet outlined badge; times say their day ("heute, 12:32"). After the final
   review (15.12.2026): Speichern (also before "Jetzt durchsuchen", "Aufnehmen", "Wieder aufnehmen") writes only the fields the person changed
-  since the page loaded or last saved (`RepositoryFolderService.UpdateChanges`; nothing changed: no write), Speichern is off while the
+  since the page loaded or last saved (`RepositoryFolderService.UpdateChanges`; nothing changed: no write; a profile deleted elsewhere counts as none, like the box shows
+  "Standardprofil", so it never blocks Speichern), Speichern is off while the
   page's scan runs, a page shown again takes a newer `LastScan`, a notification about the folder already shown keeps what was typed (only
   its tab Repositories and the latest scan), and the lock's reason shows on the disabled buttons (`ToolTip.ShowOnDisabled`).
 - RepositoryForm (tabs Allgemein | Remote | Profil): name, description, group (editable combo of RepositoryService.Groups()), colour,

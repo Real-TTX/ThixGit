@@ -149,7 +149,8 @@ public static class RepositoryFolderService
     /// <summary>
     /// The form's Speichern: only the fields that differ between <paramref name="before"/> (what the page loaded) and <paramref name="after"/>
     /// (what it shows now) change, on the folder as it is stored now – a field another computer or page changed meanwhile keeps that change.
-    /// Nothing changed: no write (and no sync), the stored folder. <paramref name="scanFollows"/> as in <see cref="Update"/>.
+    /// Nothing changed: no write (and no sync), the stored folder. A stored ProfileId whose profile is gone counts as none (written so with
+    /// the next change). <paramref name="scanFollows"/> as in <see cref="Update"/>.
     /// </summary>
     public static RepositoryFolder UpdateChanges(Guid id, RepositoryFolderInput before, RepositoryFolderInput after, bool scanFollows = false)
     {
@@ -157,7 +158,10 @@ public static class RepositoryFolderService
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
         var current = Get(id) ?? throw NotFound();
-        var stored = ToInput(current);
+
+        // a profile that is gone (deleted on another computer while this one saved the folder with it – the sync clears no references) counts
+        // as none, like the form shows it: kept, Validate would refuse every Speichern at a field that shows "Standardprofil"
+        var stored = ToInput(current) with { ProfileId = ProfileOf(current) };
         var changed = false;
         T Take<T>(T was, T now, T kept, IEqualityComparer<T>? comparer = null)
         {
@@ -471,8 +475,9 @@ public static class RepositoryFolderService
         }
 
         // with RemoveMissing, a repository of the folder whose folder here is gone may have been renamed or moved inside it: the candidate
-        // with its origin takes over its record (name, colour, favourite …) instead of a second one – HandleMissing then has nothing to do
-        var movable = write && addNew && folder.RemoveMissing ? MissingMembers(folder.Id, root, computer).Select(record => record.Id).ToHashSet() : [];
+        // with its origin takes over its record (name, colour, favourite …) instead of a second one – HandleMissing then has nothing to do.
+        // Also when the scan adds nothing new (AutoAdd off in the background): moving a record's folder is not adding a repository
+        var movable = write && folder.RemoveMissing ? MissingMembers(folder.Id, root, computer).Select(record => record.Id).ToHashSet() : [];
         foreach (var candidate in walk.Repositories)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -524,7 +529,16 @@ public static class RepositoryFolderService
 
             if (!addNew)
             {
-                notAdded.Add(candidate.Path);
+                if (movable.Count > 0 && await MoveMissingAsync(candidate.Path, movable, cancellationToken) is { } moved)
+                {
+                    adopted.Add(moved);
+                    movable.Remove(moved.Id); // the rest of the candidates cost no git once nothing is left to move
+                }
+                else
+                {
+                    notAdded.Add(candidate.Path);
+                }
+
                 continue;
             }
 
@@ -616,6 +630,23 @@ public static class RepositoryFolderService
         }
 
         return (missing, removed);
+    }
+
+    /// <summary>
+    /// A scan that adds nothing new: a candidate that is one of the folder's missing records renamed or moved (same origin) takes it over;
+    /// null – it stays "found, not added". A candidate git cannot read stays one too (adding it would tell the error).
+    /// </summary>
+    private static async Task<RepositoryRecord?> MoveMissingAsync(string candidate, IReadOnlySet<Guid> movable, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await RepositoryService.MoveMissingAsync(candidate, movable, cancellationToken);
+        }
+        catch (Exception exception) when (exception is BusinessException or GitException)
+        {
+            Log.Info($"Could not read {candidate} to look for a moved repository: {exception.Message}");
+            return null;
+        }
     }
 
     /// <summary>The folder's repositories whose folder here lies inside the project folder (never the root itself – see RelativeIn) and is gone.</summary>

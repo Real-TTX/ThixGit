@@ -136,7 +136,8 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   scanFollows – no background scan racing the form's –, Stop cancels the person's scan, a folder removed during its scan; final review: the
   join saves the record as it is now (a removed one stays removed), a folder removed mid-scan joins nothing, a folder that is itself a
   repository, a link inside named by its real folder (Nicht mehr aufnehmen holds; one leading out = an error), a repository renamed with
-  RemoveMissing keeps its record, `UpdateChanges` writes only what changed), `FolderUiTests`
+  RemoveMissing keeps its record – also with AutoAdd off in the background –, `UpdateChanges` writes only what changed and saves past a
+  profile deleted elsewhere), `FolderUiTests`
   (the tabs Repositories | Projektordner, a folder added through its page and scanned with progress
   and result, the form's errors at their fields and tabs, depth / excludes / switches saved, a folder of another computer asking for this
   computer's folder, removing a folder with / without its repositories, "Nicht mehr aufnehmen" from the list and "Wieder aufnehmen", what a
@@ -146,7 +147,7 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   the picker's actions leading to the tab Repositories, the lock on the page and in the picker (tips shown on disabled buttons), "heute,
   12:32"; final review: the page writes only what the person changed and Speichern waits for its scan, shown again it takes the latest
   scan and a notification for it keeps what was typed), `SyncTests` also with the services on two computers (and a project folder with each computer's own folder: the second
-  computer's scan adopts the same records by origin). `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots. The whole suite (382 tests) takes ~11 minutes
+  computer's scan adopts the same records by origin). `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots. The whole suite (384 tests) takes ~11 minutes
   on Windows (real git; the snapshot test alone ~3).
 - **Snapshots:** `dotnet run --project src/ThixGit -- --snapshot docs/images` draws every window headless (light, dark, 1x, ~3 minutes,
   120 files) from ONE sample, `SampleRepositories` (real git repositories with fixed authors and dates in the snapshot's data folder:
@@ -296,13 +297,14 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   joins this one in a scan that writes: FolderId, the folder's group / profile only where its own are empty; folder and record read again
   per candidate, saved with no await in between – one removed meanwhile stays removed), the Ignored list is skipped,
   the rest goes through `RepositoryService.AddFolderAsync` (the one place of validation, origin stripping, dedup and adoption by origin –
-  with RemoveMissing also of this folder's missing records (`movable`): a repository renamed/moved inside keeps its record; a
+  with RemoveMissing also of this folder's missing records (`movable`): a repository renamed/moved inside keeps its record – also in a
+  scan that adds nothing new (AutoAdd off: `RepositoryService.MoveMissingAsync` takes only a movable record, the rest stays NotAdded); a
   NEW record gets FolderId, Group, ProfileId in `prepareNew`, which checks right before the save that the folder still exists and has not
   ignored the path; a folder removed during its scan gets nothing more, no join either). Names are unique (case ignored).
   `Create/Update(…, scanFollows)`: the caller scans right after, so no background scan of that write (the form); `Ignored = null` in the input
   (also `ToInput`'s) keeps the stored list, `UnignoreRepository` takes one entry off; `UpdateChanges(id, before, after, scanFollows)` (the
   form's Speichern) writes only the fields that differ between the loaded and the shown input onto the stored folder – nothing changed, no
-  write. `CandidateReachedForTests` is the tests' moment inside a scan. `Stop` also cancels the person's scans. Every record
+  write; a stored ProfileId whose profile is gone (deleted elsewhere, the sync clears no references) counts as none, like the form shows it. `CandidateReachedForTests` is the tests' moment inside a scan. `Stop` also cancels the person's scans. Every record
   that leaves the list goes through `RepositoryService.DeleteRecord` (the folded menu groups go along). `LastScan(id)` keeps every folder's last result (with `ScannedAt`) in memory for the list; `FolderContaining(record)`
   / `RelativePath` tell the UI whether removing a repository is "Nicht mehr aufnehmen". Missing (folder here inside the project folder gone): marked, or with RemoveMissing this computer's folder (the record
   when no computer is left) goes; a project folder gone or not set here = `Problem`, nothing touched. `RepositoryService.Delete` of a record

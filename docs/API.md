@@ -645,7 +645,8 @@ public static class RepositoryFolderService
     public static RepositoryFolder Update(Guid id, RepositoryFolderInput input, bool scanFollows = false);
     public static RepositoryFolder UpdateChanges(Guid id, RepositoryFolderInput before, RepositoryFolderInput after, bool scanFollows = false);
                                                                     // the form: only the fields that differ between before (loaded) and
-                                                                    // after (shown), on the folder as stored now; none: no write
+                                                                    // after (shown), on the folder as stored now; none: no write;
+                                                                    // a stored ProfileId whose profile is gone counts as none
     public static void Delete(Guid id, bool removeRepositories);    // false: they stay, FolderId cleared; true: they leave the list. Never files.
     public static void IgnoreRepository(Guid repositoryId);         // remove + remember in its folder's Ignored ("Nicht mehr aufnehmen")
     public static RepositoryFolder UnignoreRepository(Guid folderId, string relative); // "Wieder aufnehmen": only this entry leaves Ignored
@@ -686,7 +687,8 @@ Rules worth knowing:
   between – one removed or moved meanwhile is left alone, never brought back); on the `Ignored` list → `Ignored`; else
   `RepositoryService.AddExistingAsync`'s logic (validation, origin without credentials, known by root, **adopts** a record with the same
   origin and no folder here – with `RemoveMissing` also one of this folder whose folder here is gone: a repository renamed or moved inside the
-  folder keeps its record) – a NEW record gets `FolderId`, the folder's `Group` and `ProfileId`, checked right before its save; an adopted one
+  folder keeps its record; a scan that adds nothing new (`AutoAdd` off in the background) still lets such a missing record take the
+  candidate with its origin – moving a record's folder is not adding; any other candidate stays `NotAdded`) – a NEW record gets `FolderId`, the folder's `Group` and `ProfileId`, checked right before its save; an adopted one
   keeps its fields (only this computer's folder is set). Scans run one at a time. A project folder removed while its scan runs gets nothing
   more – no new record, no join (`Problem`). `Stop` cancels the person's scans too (the app ends before the
   store closes). Every record that leaves the list (Delete, IgnoreRepository, Delete with its repositories, RemoveMissing) goes through

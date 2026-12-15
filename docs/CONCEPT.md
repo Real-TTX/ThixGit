@@ -92,7 +92,8 @@ gepushte Commits). Geprüft **im Business-Layer** (`GitService`, `RepositoryServ
 - Repositories, die schon (von Hand) in der Liste stehen, **gehören ab dem ersten Scan zum Projektordner** – ihre eigene Gruppe und ihr
   Profil bleiben, leere bekommen die des Projektordners. Zwei Projektordner heißen nie gleich.
 - **Verschwundene** Repositories werden als „fehlt“ markiert – oder, wenn gewünscht, vergisst dieser Computer ihren Ordner. Ist dann ein
-  Repository nur umbenannt oder verschoben (im Projektordner, gleiche Remote-Adresse), behält es seinen Eintrag mit Namen, Farbe und Favorit.
+  Repository nur umbenannt oder verschoben (im Projektordner, gleiche Remote-Adresse), behält es seinen Eintrag mit Namen, Farbe und Favorit –
+  auch wenn „Neue Repositories automatisch aufnehmen“ aus ist (das Verschieben eines Eintrags ist kein Aufnehmen).
 - Ein Repository des Projektordners, das man aus der Liste entfernt, steht auf der Liste **„Nicht mehr aufnehmen“** – kein Scan auf keinem
   Computer holt es zurück, bis man „Wieder aufnehmen“ wählt.
 - Im Hintergrund beobachtet ThixGit jeden Projektordner (neue/verschobene Ordner → nach 2 s Ruhe ein Scan), durchsucht alle beim Start und

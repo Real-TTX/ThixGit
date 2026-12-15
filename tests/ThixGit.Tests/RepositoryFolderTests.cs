@@ -818,6 +818,43 @@ public sealed class RepositoryFolderTests : IDisposable
     }
 
     [Fact]
+    public async Task With_RemoveMissing_and_AutoAdd_off_the_background_moves_a_renamed_repository_and_only_offers_new_ones()
+    {
+        var alone = Repo("atlas-web", origin: "https://github.com/anna/atlas-web.git");
+        var folder = CreateFolder(input => input with { RemoveMissing = true, AutoAdd = false });
+        await RepositoryFolderService.ScanAsync(folder.Id); // the person's scan adds
+        var record = RepositoryService.FindByPath(alone)!;
+        Save(record with { IsFavorite = true, Color = "#10B094", Description = "Die Website" });
+
+        Directory.Move(alone, Path.Combine(_projects, "atlas"));
+        Repo("neu", origin: "https://github.com/anna/neu.git");
+        var background = await RepositoryFolderService.ScanInBackgroundAsync(folder.Id, CancellationToken.None);
+        Assert.Equal((0, 0, 0), (background!.Added.Count, background.Removed.Count, background.Missing.Count));
+        Assert.Equal(record.Id, background.Adopted.Single().Id);
+        Assert.Equal([GitParsers.NormalizePath(Path.Combine(_projects, "neu"))], background.NotAdded); // a new one is still only offered
+
+        var moved = Assert.Single(RepositoryService.List());
+        Assert.Equal((record.Id, GitParsers.NormalizePath(Path.Combine(_projects, "atlas")), true, "#10B094", "Die Website", folder.Id),
+            (moved.Id, RepositoryService.LocalPath(moved), moved.IsFavorite, moved.Color, moved.Description, moved.FolderId));
+    }
+
+    [Fact]
+    public void Speichern_with_a_profile_gone_elsewhere_saves_and_clears_it()
+    {
+        var profile = ProfileService.Create(new ProfileInput { DisplayName = "Arbeit", UserName = "Anna", Email = "anna@example.com" });
+        var folder = CreateFolder(input => input with { ProfileId = profile.Id });
+        ProfileService.Delete(profile.Id);
+        // another computer saved the folder with the profile while this one deleted it: the newer folder wins, the profile stays gone
+        Save(RepositoryFolderService.Get(folder.Id)! with { ProfileId = profile.Id });
+
+        // the page shows "Standardprofil" (no ProfileId) – a change of another field must save
+        var shown = RepositoryFolderService.ToInput(RepositoryFolderService.Get(folder.Id)!) with { ProfileId = null };
+        var saved = RepositoryFolderService.UpdateChanges(folder.Id, shown, shown with { Description = "Alles von der Arbeit" });
+        Assert.Equal(("Alles von der Arbeit", (Guid?)null), (saved.Description, saved.ProfileId));
+        Assert.Null(RepositoryFolderService.Get(folder.Id)!.ProfileId);
+    }
+
+    [Fact]
     public void Speichern_of_the_form_writes_only_the_fields_the_person_changed()
     {
         var folder = CreateFolder(input => input with { Name = "Source", Excludes = ["node_modules"] });
