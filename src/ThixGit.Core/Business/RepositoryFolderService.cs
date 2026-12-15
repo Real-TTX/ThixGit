@@ -34,6 +34,9 @@ public static class RepositoryFolderService
     /// <summary>One scan at a time (the person's, the watcher's, the timer's): they write the same records.</summary>
     private static readonly SemaphoreSlim ScanGate = new(1, 1);
 
+    /// <summary>The last scan of each folder in this run of ThixGit (the list shows it; not stored, not synced).</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, FolderScanResult> LastScans = new();
+
     private static readonly object RunGate = new();
     private static readonly Dictionary<Guid, (RepositoryFolderWatcher Watcher, string Key)> Watchers = [];
     private static Timer? _timer;
@@ -70,6 +73,27 @@ public static class RepositoryFolderService
         var normalized = RepositoryService.NormalizePath(path);
         var computer = SettingsService.ComputerId;
         return List().FirstOrDefault(folder => folder.PathOn(computer) is { } root && IsSameOrInside(normalized, RepositoryService.NormalizePath(root)));
+    }
+
+    /// <summary>The last scan of the folder since ThixGit started (also one in the background; null: none yet).</summary>
+    public static FolderScanResult? LastScan(Guid folderId) => LastScans.TryGetValue(folderId, out var result) ? result : null;
+
+    /// <summary>
+    /// The project folder the repository lies in (its own one first; on this computer or – compared as written – on another): removing the
+    /// repository from the list is then "Nicht mehr aufnehmen" (<see cref="IgnoreRepository"/>). Null: it lies in none.
+    /// </summary>
+    public static RepositoryFolder? FolderContaining(RepositoryRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        return List().OrderBy(folder => folder.Id == record.FolderId ? 0 : 1).FirstOrDefault(folder => RelativeIn(folder, record) is not null);
+    }
+
+    /// <summary>The repository's folder relative to the project folder ("team/web", '/'; null: it does not lie in it).</summary>
+    public static string? RelativePath(RepositoryFolder folder, RepositoryRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        ArgumentNullException.ThrowIfNull(record);
+        return RelativeIn(folder, record);
     }
 
     /// <summary>The form of a folder (with this computer's folder).</summary>
@@ -133,6 +157,7 @@ public static class RepositoryFolderService
         }
 
         DataWrites.Delete(folder);
+        LastScans.TryRemove(id, out _);
         Log.Info($"Project folder {id} removed ({(removeRepositories ? "with" : "without")} its repositories)");
     }
 
@@ -242,6 +267,12 @@ public static class RepositoryFolderService
         finally
         {
             ScanGate.Release();
+        }
+
+        result = result with { ScannedAt = AppClock.Stamp() };
+        if (Get(folderId) is not null)
+        {
+            LastScans[folderId] = result;
         }
 
         Scanned?.Invoke(null, result);

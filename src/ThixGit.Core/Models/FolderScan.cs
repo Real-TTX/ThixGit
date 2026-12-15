@@ -16,6 +16,9 @@ public sealed record FolderScanResult
     /// <summary>A scan in the background (the watcher, every 15 minutes) – not one the person started.</summary>
     public bool IsBackground { get; init; }
 
+    /// <summary>When the scan ended (AppClock).</summary>
+    public DateTimeOffset ScannedAt { get; init; }
+
     /// <summary>New records (with the folder's group, profile and <see cref="RepositoryRecord.FolderId"/>).</summary>
     public IReadOnlyList<RepositoryRecord> Added { get; init; } = [];
 

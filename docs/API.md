@@ -613,7 +613,7 @@ public sealed record RepositoryFolderInput
 // Models/FolderScan.cs
 public sealed record FolderScanResult
 {
-    Guid FolderId; string FolderName; string? Root; bool IsBackground;
+    Guid FolderId; string FolderName; string? Root; bool IsBackground; DateTimeOffset ScannedAt /* when it ended (AppClock) */;
     IReadOnlyList<RepositoryRecord> Added, Adopted, Known, Missing, Removed;
     IReadOnlyList<string> Ignored /* relative paths */, NotAdded /* full paths */;
     IReadOnlyList<FolderScanError> Errors; string? Problem /* not scanned at all: not set here, folder gone */;
@@ -633,6 +633,10 @@ public static class RepositoryFolderService
     public static string? LocalPath(RepositoryFolder folder);       // this computer's folder, null = not set here
     public static IReadOnlyList<RepositoryRecord> Repositories(Guid folderId);   // records with that FolderId
     public static RepositoryFolder? FolderOf(string path);          // the project folder that is or contains the path (this computer)
+    public static RepositoryFolder? FolderContaining(RepositoryRecord record); // the folder the record lies in (its own first; any computer) –
+                                                                    // removing it from the list is then "Nicht mehr aufnehmen"
+    public static string? RelativePath(RepositoryFolder folder, RepositoryRecord record); // "team/web" ('/'), null: not inside
+    public static FolderScanResult? LastScan(Guid folderId);        // the last scan since ThixGit started (also in the background); memory only
     public static RepositoryFolderInput ToInput(RepositoryFolder folder);
 
     public static RepositoryFolder Create(RepositoryFolderInput input);

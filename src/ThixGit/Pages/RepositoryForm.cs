@@ -141,6 +141,9 @@ public sealed class RepositoryForm : UserControl
     /// <summary>Picks a folder (tests give their own; null = cancelled).</summary>
     public Func<string, Task<string?>> PickFolder { get; set; }
 
+    /// <summary>Asks before the repository leaves the list (tests answer and read the question; null: the dialog).</summary>
+    public Func<string, Task<bool>>? ConfirmRemove { get; set; }
+
     /// <summary>How a folder is shown in the subtitle (the snapshots show a typical one).</summary>
     public Func<string, string> PathDisplay { get; set; } = path => path;
 
@@ -349,16 +352,17 @@ public sealed class RepositoryForm : UserControl
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Aus der Liste entfernen?",
-                $"„{record.Name}“ verschwindet aus der Liste – auf allen deinen Computern. Der Ordner und seine Dateien bleiben unangetastet.", "Entfernen", isDestructive: true))
+        var question = RepositoryRemoval.Question([record]);
+        if (!await (ConfirmRemove ?? (text => ConfirmDialog.AskAsync(Ui.WindowOf(this), "Aus der Liste entfernen?", text, "Entfernen", isDestructive: true)))(question))
         {
             return;
         }
 
         try
         {
-            RepositoryService.Delete(record.Id);
-            Closed?.Invoke(this, new FormResult($"„{record.Name}“ ist aus der Liste entfernt. Der Ordner bleibt.", null));
+            var folder = RepositoryFolderService.FolderContaining(record);
+            RepositoryRemoval.Remove(record);
+            Closed?.Invoke(this, new FormResult(RepositoryRemoval.Done([record], [folder]), null));
         }
         catch (BusinessException exception)
         {

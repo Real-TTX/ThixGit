@@ -13,8 +13,9 @@ using ThixGit.Core.Models;
 namespace ThixGit.Views;
 
 /// <summary>
-/// The list the title bar's repository button opens (like the library chooser of ThixPaper): the repositories – favourites first, then the
-/// ones opened last; a tick at the open one; one that is not on this computer dimmed with "Klonen …" – then "Repository hinzufügen …",
+/// The list the title bar's repository button opens (like the library chooser of ThixPaper): the repositories – favourites first, then one
+/// section per Projektordner (its name as the header), then the ones without a Projektordner, each by the time it was opened last; a tick at
+/// the open one; one that is not on this computer dimmed with "Klonen …" – then "Repository hinzufügen …", "Projektordner hinzufügen …",
 /// "Klonen …", "Neues Repository …", "Repositories verwalten …" and – while one is open – "Repository schließen". With more than
 /// <see cref="SearchThreshold"/> repositories a search box stands on top (Enter opens the first match). A card the main window lays over its
 /// page right under the title bar's button, with a shadow like a menu (it shows in snapshots and works headless); Escape or a click beside it
@@ -32,6 +33,7 @@ public sealed class RepositoryPicker : UserControl
     private readonly TextBlock _empty = RepoUi.Muted("Noch keine Repositories – füge eins hinzu oder klone eins.");
     private IReadOnlyList<RepositoryRecord> _all = [];
     private Dictionary<Guid, bool> _here = [];
+    private Dictionary<Guid, string> _folders = [];
     private string? _currentRoot;
     private string? _currentBranch;
 
@@ -65,6 +67,7 @@ public sealed class RepositoryPicker : UserControl
             Children =
             {
                 Action("plus", "Repository hinzufügen …", () => AddRequested?.Invoke(this, EventArgs.Empty)),
+                Action("folder", "Projektordner hinzufügen …", () => AddFolderRequested?.Invoke(this, EventArgs.Empty)),
                 Action("download", "Klonen …", () => CloneRequested?.Invoke(this, null)),
                 Action("file-new", "Neues Repository …", () => InitRequested?.Invoke(this, EventArgs.Empty)),
                 Action("list", "Repositories verwalten …", () => ManageRequested?.Invoke(this, EventArgs.Empty)),
@@ -133,7 +136,7 @@ public sealed class RepositoryPicker : UserControl
 
     public TextBox SearchBox { get; } = new TextBox { Watermark = "Repository suchen" }.Themed("MatSearchBox");
 
-    /// <summary>The repositories listed now (after the search; tests).</summary>
+    /// <summary>The repositories listed now, in the order shown (after the search; tests).</summary>
     public IReadOnlyList<RepositoryRecord> Shown { get; private set; } = [];
 
     /// <summary>Folders as the list shows them (snapshots show a typical home folder).</summary>
@@ -146,6 +149,12 @@ public sealed class RepositoryPicker : UserControl
     public event EventHandler<RepositoryRecord?>? CloneRequested;
 
     public event EventHandler? AddRequested;
+
+    /// <summary>"Projektordner hinzufügen …": a folder in which ThixGit finds the repositories itself.</summary>
+    public event EventHandler? AddFolderRequested;
+
+    /// <summary>The headers of the list as shown now (tests): "Favoriten", a Projektordner's name, "Ohne Projektordner" / "Zuletzt geöffnet".</summary>
+    public IReadOnlyList<string> Sections { get; private set; } = [];
 
     public event EventHandler? InitRequested;
 
@@ -167,6 +176,7 @@ public sealed class RepositoryPicker : UserControl
             .ToList();
         // whether a folder is here is asked once per opening (a folder on a NAS that is away may take its time) – never per key typed
         _here = _all.ToDictionary(record => record.Id, RepositoryService.ExistsHere);
+        _folders = RepositoryFolderService.List().ToDictionary(folder => folder.Id, folder => folder.Name);
         SearchBox.IsVisible = _all.Count > SearchThreshold;
         SearchBox.Text = "";
         Rebuild();
@@ -203,33 +213,49 @@ public sealed class RepositoryPicker : UserControl
             ? _all
             : _all.Where(record => record.Name.Contains(search, StringComparison.CurrentCultureIgnoreCase)
                                    || record.Group.Contains(search, StringComparison.CurrentCultureIgnoreCase)
+                                   || (FolderName(record) ?? "").Contains(search, StringComparison.CurrentCultureIgnoreCase)
                                    || (RepositoryService.LocalPath(record) ?? "").Contains(search, StringComparison.OrdinalIgnoreCase)).ToList();
         _rows.Children.Clear();
+        var sections = new List<string>();
         var favorites = Shown.Where(record => record.IsFavorite).ToList();
         var others = Shown.Where(record => !record.IsFavorite).ToList();
-        if (favorites.Count > 0 && others.Count > 0)
+        // one section per Projektordner (by name), the repositories without one last – favourites stay on top
+        var byFolder = others.Where(record => FolderName(record) is not null)
+            .GroupBy(record => record.FolderId!.Value)
+            .OrderBy(group => _folders[group.Key], StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        var loose = others.Where(record => FolderName(record) is null).ToList();
+        void Add(string? caption, string? icon, IEnumerable<RepositoryRecord> records)
         {
-            _rows.Children.Add(Caption("Favoriten"));
+            if (caption is not null)
+            {
+                sections.Add(caption);
+                _rows.Children.Add(Caption(caption, icon));
+            }
+
+            foreach (var record in records)
+            {
+                _rows.Children.Add(Row(record));
+            }
         }
 
-        foreach (var record in favorites)
+        var titled = (favorites.Count > 0 ? 1 : 0) + byFolder.Count + (loose.Count > 0 ? 1 : 0) > 1 || byFolder.Count > 0;
+        Add(titled && favorites.Count > 0 ? "Favoriten" : null, null, favorites);
+        foreach (var group in byFolder)
         {
-            _rows.Children.Add(Row(record));
+            Add(_folders[group.Key], "folder", group);
         }
 
-        if (favorites.Count > 0 && others.Count > 0)
-        {
-            _rows.Children.Add(Caption("Zuletzt geöffnet"));
-        }
-
-        foreach (var record in others)
-        {
-            _rows.Children.Add(Row(record));
-        }
+        Add(titled && loose.Count > 0 ? (byFolder.Count > 0 ? "Ohne Projektordner" : "Zuletzt geöffnet") : null, null, loose);
+        Sections = sections;
+        Shown = [.. favorites, .. byFolder.SelectMany(group => group), .. loose]; // as listed: Enter opens the first row
 
         _empty.IsVisible = Shown.Count == 0;
         _empty.Text = _all.Count == 0 ? "Noch keine Repositories – füge eins hinzu oder klone eins." : $"Kein Repository passt zu „{search}“.";
     }
+
+    /// <summary>The name of the Projektordner that brought the repository (null: none, or it is gone).</summary>
+    private string? FolderName(RepositoryRecord record) => record.FolderId is { } id && _folders.TryGetValue(id, out var name) ? name : null;
 
     private bool IsHere(RepositoryRecord record) => _here.TryGetValue(record.Id, out var here) ? here : RepositoryService.ExistsHere(record);
 
@@ -299,11 +325,24 @@ public sealed class RepositoryPicker : UserControl
         return button;
     }
 
-    private static TextBlock Caption(string text)
+    private static Control Caption(string text, string? icon = null)
     {
         var caption = RepoUi.Caption(text);
-        caption.Margin = new Thickness(10, 8, 10, 4);
-        return caption;
+        caption.TextTrimming = TextTrimming.CharacterEllipsis;
+        if (icon is null)
+        {
+            caption.Margin = new Thickness(10, 8, 10, 4);
+            return caption;
+        }
+
+        // a Projektordner: its folder icon before the name, like the list's column
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Margin = new Thickness(10, 8, 10, 4),
+            Children = { new MatIcon { Icon = icon, Size = 13, VerticalAlignment = VerticalAlignment.Center }.Use(MatIcon.ForegroundProperty, "Mat.TextMuted"), caption },
+        };
     }
 
     private static Button Action(string icon, string text, Action click)

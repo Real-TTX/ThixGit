@@ -26,7 +26,9 @@ docs/UI.md) is merged too: the shell with repository tabs and the pages (B1), th
 toolbar, menus, dialogs (B2) – and diff, blame, file history, conflict editor, interactive rebase (B3). **Layout 2** (15.12.2026, the
 owner's feedback after 0.1.12: picker in the title bar, the groups in the menu instead of a second column, tabs, SourceTree's overview)
 replaced the repository tabs, the RefsSidebar and the right panel (merged into dev on 15.12.2026 with the fixes of a visual and a code
-review: details as a share, one diff header row, the conflict preview, close the repository, the upstream state in the foot …). Not
+review: details as a share, one diff header row, the conflict preview, close the repository, the upstream state in the foot …). The
+**Projektordner** (15.12.2026, the owner's "Mutter-Repos": a folder in which ThixGit finds the repositories itself) have their data layer,
+scans and sync and their UI (tab Projektordner on the Repositories page, the folder's page, the picker grouped by them, notifications). Not
 checked on a Mac yet. The
 scaffolding comes from ThixGlide (14.12.2026).
 
@@ -130,19 +132,27 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   `RepositoryFolderTests` (project folders with real git: nested layouts and the depth, excludes and hidden folders, a repository inside a
   repository, a worktree, a submodule, a junction/symlink loop, adopting by origin, the ignored list, missing + RemoveMissing + a vanished
   folder, deleting with/without repositories, the form's fields, the lock and the background's NotAdded, AutoAdd off, the watcher's filter and
-  events, Start/Stop), `SyncTests` also with the services on two computers (and a project folder with each computer's own folder: the second
-  computer's scan adopts the same records by origin). `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots. The whole suite takes ~8 minutes
+  events, Start/Stop), `FolderUiTests` (the tabs Repositories | Projektordner, a folder added through its page and scanned with progress
+  and result, the form's errors at their fields and tabs, depth / excludes / switches saved, a folder of another computer asking for this
+  computer's folder, removing a folder with / without its repositories, "Nicht mehr aufnehmen" from the list and "Wieder aufnehmen", what a
+  background scan found but did not add waiting on the folder's page, the list's filter / sort / folder column, the picker's sections and
+  search, the notification texts, start-up never starting the scans in a test host), `SyncTests` also with the services on two computers (and a project folder with each computer's own folder: the second
+  computer's scan adopts the same records by origin). `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots. The whole suite (362 tests) takes ~10 minutes
   on Windows (real git; the snapshot test alone ~3).
 - **Snapshots:** `dotnet run --project src/ThixGit -- --snapshot docs/images` draws every window headless (light, dark, 1x, ~3 minutes,
   120 files) from ONE sample, `SampleRepositories` (real git repositories with fixed authors and dates in the snapshot's data folder:
-  atlas-web, begruesser, konflikt, dotfiles; the list, profiles and accounts that point at them; a made-up GitHub answering atlas-web's pull
+  atlas-web, begruesser, konflikt in the Projektordner "Source" (shown as C:\Users\Anna\Source, archiv/prototyp on its ignored list),
+  dotfiles in C:\Users\Anna\Git, shop-api in "Kunden" (AutoAdd off, found in the background, not added); the list, profiles and accounts
+  that point at them; a made-up GitHub answering atlas-web's pull
   requests – never the network): `setup-*`; the main window `main-repositories` (the open one marked "Geöffnet" and selected),
   `main-no-repository` (none open), **`main-repository`** (the hero: atlas-web at 1600×960 –
   tab Verlauf with a commit and its first file's diff below the graph, the menu with pull requests, branches, remotes, tags),
   `main-repository-changes` (tab Änderungen: staged / unstaged, a file's diff, a message; `main-repository-wip` is the same picture under
   the name MatLauncher's catalog points at), `main-repository-tabs` (a pull request, a file's history and a commit as tabs; then
   `main-repository-pull` and `main-repository-history` with those tabs shown), `main-repository-clean` (dotfiles: "Keine Änderungen"),
-  `main-repository-picker` (the title bar's picker open), `main-repository-search` (the picker with its search box),
+  `main-repository-picker` (the title bar's picker open: Favoriten, the Projektordner "Source", Ohne Projektordner), `main-repository-search`
+  (the picker with its search box), `main-folders` (the tab Projektordner: Source scanned, Kunden with a repository found but not added),
+  `main-folder-{general,scan,repositories}` (the page of Source; Repositories with its scan's result and one on "Nicht mehr aufnehmen"),
   `main-repository-{general,remote,profile}`, `main-{profiles,profile-form,profile-signing,accounts,account-github,account-github-access,
   account-gitea}`, `main-{settings,git,appearance,cloud,cloud-code,updates,advanced,about,git-setup}`, `main-folded` (atlas-web with the menu
   as a rail); `dialog-{clone,clone-account,
@@ -153,7 +163,9 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   look at the pictures. docs/images holds a copy of the whole set (README shows some).
 - `ThixGit.exe --self-test <report>` checks the published (trimmed) program: JSON (settings, update manifest, contract), the SQLite store with
   its sync items, install options, token store, COM shortcut, git (when installed), the askpass round trip (the exe started as git's askpass),
-  every window: the pages, settings tabs, shell dialogs and – with git – a small repository with a stopped merge as the open repository (the
+  the store with all four kinds (repositories, profiles, accounts, project folders), every window: the pages, settings tabs, shell dialogs,
+  a Projektordner over a temporary folder with two repositories (scanned, its tab, its page, the list filtered to it, the picker grouped)
+  and – with git – a small repository with a stopped merge as the open repository (the
   menu's branches, Verlauf with the diff below the graph, blame, file history and a commit as tabs closed again, the picker, the folded menu,
   Änderungen with the banner and the conflicted file's blocks) and every dialog of the repository view (Branch, Umbenennen, Tag, Push, Reset,
   Stash, Merge, Pull Request, interactive rebase, conflict editor). CI runs it.
@@ -271,12 +283,17 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   skipped, excluded names and hidden folders left out, links followed after the direct folders with a real-path set (loops end),
   unreadable folders = errors; a known folder here costs no git, the Ignored list is skipped, the rest goes through
   `RepositoryService.AddFolderAsync` (the one place of validation, origin stripping, dedup and adoption by origin; a NEW record gets FolderId,
-  Group, ProfileId). Missing (folder here inside the project folder gone): marked, or with RemoveMissing this computer's folder (the record
+  Group, ProfileId). `LastScan(id)` keeps every folder's last result (with `ScannedAt`) in memory for the list; `FolderContaining(record)`
+  / `RelativePath` tell the UI whether removing a repository is "Nicht mehr aufnehmen". Missing (folder here inside the project folder gone): marked, or with RemoveMissing this computer's folder (the record
   when no computer is left) goes; a project folder gone or not set here = `Problem`, nothing touched. `RepositoryService.Delete` of a record
   with a FolderId remembers it in Ignored; `IgnoreRepository` does it for any repository inside a project folder. `Start/Stop` (the app –
   never the tests unless they test it): a `RepositoryFolderWatcher` per folder (Infrastructure: FileSystemWatchers for folders and `.git`
   files up to the depth, nothing inside a repository, 2 s debounce), a scan of all at start and every 15 minutes, `Scanned` after every
-  scan; background scans add only with AutoAdd and write nothing under LockConfiguration (`NotAdded`).
+  scan; background scans add only with AutoAdd and write nothing under LockConfiguration (`NotAdded`). The app starts it in
+  `App.StartGitServices` next to the auto fetch – only when `App.IsThixGitProcess` (like the askpass pipe; never a test host or the
+  snapshot) – and stops it at exit; a background scan with news is a notification (`Texts.FolderScanNotice`: "2 neue Repositories in
+  Source" → `MainWindow.ShowFolderRepositories`, "… gefunden – hinzufügen?" → `MainWindow.ShowFolder` on its tab Repositories; none while
+  the window shows that folder, `IsShowingFolder`).
 - **HostingService** (`Infrastructure/Hosting`: `GitHubClient` REST v3 – api.github.com or `<base>/api/v3` –, `GitLabClient` v4,
   `GiteaClient` v1 also for MatGit; `RemoteAddress` parses https/ssh/scp forms to one `Key`): JSON read with `JsonDocument`, written with
   `Utf8JsonWriter` – no reflection, safe for the trimmer. `Match(remoteUrl)` → `HostedRepository` via `AccountService.ForHost` (port must
@@ -364,9 +381,11 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   Mat.Warning a merge/rebase or an unreadable folder, Mat.TextFaint none), name, ⎇ branch, chevron; a click or Ctrl/Cmd+O lays
   `Views/RepositoryPicker` over the window (`PickerLayer`: a card right under the button, centred on it and kept inside the window
   (`PlacePicker`), with a shadow in the theme's `Mat.Overlay` colour – shows in snapshots, works headless; Escape or a click beside it
-  closes): the repositories (favourites, then by LastOpened; the open one ticked with its branch; one not on this computer dimmed with
+  closes): the repositories (favourites, then a section per Projektordner – its name with a folder icon –, then "Ohne Projektordner" (without
+  any Projektordner: "Zuletzt geöffnet"), each by LastOpened; `Shown` is that order, `Sections` the headers; the open one ticked with its branch; one not on this computer dimmed with
   "Klonen …" in the accent; a search box from 9 repositories (`SearchThreshold`), Enter opens the first match; whether a folder is here is
-  asked once per opening, never per key), then Repository hinzufügen …, Klonen …, Neues Repository …, Repositories verwalten … (they run
+  asked once per opening, never per key; the search covers the Projektordner's name), then Repository hinzufügen …, Projektordner hinzufügen …,
+  Klonen …, Neues Repository …, Repositories verwalten … (they run
   RepositoriesPage's actions) and – with one open – Repository schließen (also Ctrl/Cmd+Shift+W: `CloseCurrentRepository`). The views of
   the last `KeptAlive` = 3 repositories stay alive (`_recent`, switching back does not reload; the oldest beyond is `Detach`ed – no watcher,
   no auto fetch); Ctrl+Tab = the one used before; `CloseRepository` lets go of the view and leaves none open (the list shows, not back at
@@ -386,7 +405,20 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   branches / tags / stashes / absolute dates – not a remembered size or the cloud's revision) rebuilds the chips of every live view
   (`ApplyGraphSettings`). App wires `CredentialService.PromptRequested = CredentialDialog.AskAsync` and the notification of
   `AutoFetchService.NewCommitsOnUpstream` (a click opens the repository).
-- **Pages** (`Pages/`): RepositoriesPage + RepositoryForm (Allgemein | Remote | Profil), ProfilesPage + ProfileForm (Allgemein | Signieren),
+- **Pages** (`Pages/`): RepositoriesPage – tabs **Repositories | Projektordner** (`PageLayout.Tabbed` + `ListBody`; the intro follows the
+  tab; tabs rather than a menu entry: a Projektordner fills the repository list, the menu stays at three pages). Repositories: filter Alle /
+  Favoriten / Auf diesem Computer / "Projektordner: <name>" / "Ohne Projektordner" / "Gruppe: <name>", sort also "Nach Projektordner" (table
+  groups), the Ordner column names the Projektordner under the path ("Fehlt im Projektordner" when IsMissingHere); Entfernen of a repository
+  inside a Projektordner says it is not taken in again and calls `IgnoreRepository` (`RepositoryRemoval`, also the form's Entfernen;
+  `ConfirmRemove` hooks). Projektordner: `FolderList` (name, folder here or "Nicht auf diesem Computer", count + missing, last scan + its
+  summary `Texts.FolderScanSummary`, "Automatisch"/"Nachfragen"; Projektordner hinzufügen …, Jetzt durchsuchen (the selected, none: all –
+  `FolderScanLine`: running bar, where, Abbrechen), Bearbeiten, ‹gap› Entfernen – `ConfirmDialog.AskWithOptionAsync` with "Seine Repositories
+  auch aus der Liste nehmen"), `FolderForm` (Allgemein: name, folder + picker, description, group, profile – a folder synced without a path
+  here shows `HereNote` and asks for it; Durchsuchen: depth 1–8, excludes as chips + Hinzufügen + Standard, AutoAdd, RemoveMissing;
+  Repositories – hidden until saved –: Jetzt durchsuchen (saves first) with progress, six tiles Aufgenommen / Übernommen / Bekannt / Fehlen /
+  Ausgelassen / Fehler, the folder's repositories vorhanden / fehlt / nicht auf diesem Computer, "Gefunden, noch nicht aufgenommen" with
+  Aufnehmen, "Nicht mehr aufnehmen" with Wieder aufnehmen (saves + scans), errors; a new folder is scanned right after Speichern; `Rows` for
+  tests). RepositoryForm (Allgemein | Remote | Profil), ProfilesPage + ProfileForm (Allgemein | Signieren),
   AccountsPage + AccountForm (Allgemein | Zugang), GitSetupPage, SettingsPage (+ `.Git`: tabs Git and Darstellung). Every list: ListToolbar
   above, DataTable + Pager, actions below left with `PageLayout.Delete()`'s gap. Per-instance test hooks (`PickFolder`, `PathDisplay`,
   `DialogOpening`, …), no static UI state.
@@ -497,7 +529,8 @@ src/ThixGit              (Avalonia app)
                          one open repository, three views kept alive, the picker layer; IThixGitPage.Refresh (F5); Ctrl/Cmd+1…3, +O
                          picker, +, settings, +B fold, +W / Ctrl+PageUp/PageDown the view's tabs, Ctrl+Tab the repository before,
                          Ctrl/Cmd+F; closing goes through CloseToTrayOrExit
-  Pages/                 RepositoriesPage, RepositoryForm (+ FormResult), ProfilesPage (+ ProfileForm), AccountsPage (+ AccountForm),
+  Pages/                 RepositoriesPage (tabs Repositories | Projektordner), RepositoryForm (+ FormResult), RepositoryRemoval, FolderList,
+                         FolderForm, FolderScanLine, ProfilesPage (+ ProfileForm), AccountsPage (+ AccountForm),
                          GitSetupPage, SettingsPage (+ .Git; Allgemein | Git | Darstellung | Cloud | Updates | Erweitert), AboutPage
   Views/                 RepositoryView (+ .Data/.Message/.Ui), RepositoryToolbar, RepositoryNav (+ SidebarItem, RepositoryNavData),
                          RepositoryPicker, CommitInspector, CommitDetailsPanel (+ .Files: ChangeList), ChangesView, ConflictPreview, StagingPanel (+ .Banner:
@@ -514,7 +547,7 @@ src/ThixGit              (Avalonia app)
                          ThixGitSetup (the setup assistant on Windows)
   UiWatchdog, UpdateCoordinator, SelfTest, Snapshot (+ .RepositoryView/.Diff), SampleRepositories (the one sample of the snapshots),
   Texts (German words of model values), Ui
-tests/ThixGit.Tests      CoreTests, SyncTests, UiTests, PagesUiTests, RepositoryViewTests, RepositoryViewFlowTests, LayoutUiTests, DiffUiTests, SeamUiTests, PlatformTests,
+tests/ThixGit.Tests      CoreTests, SyncTests, UiTests, PagesUiTests, FolderUiTests, RepositoryViewTests, RepositoryViewFlowTests, LayoutUiTests, DiffUiTests, SeamUiTests, PlatformTests,
                          UpdateChannelTests, GitEngine*Tests, UndoTests, ConflictTests, CredentialTests, WatcherTests, AutoFetchTests, GraphLayoutTests, GraphViewTests, RepositoryServiceTests,
                          RepositoryFolderTests, ProfileServiceTests, AccountServiceTests, HostingTests; TestData, TestRepo, FakeCloud = MatCloud's general sync
                          in memory, FakeHoster = a hoster API in memory

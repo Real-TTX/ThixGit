@@ -237,6 +237,41 @@ public partial class MainWindow : MatWindow
         Select(_navRepositories, _repositories.Value);
     }
 
+    /// <summary>The repositories a Projektordner brought (the list filtered to it) – a notification "2 neue Repositories in Source".</summary>
+    public void ShowFolderRepositories(Guid folderId)
+    {
+        ShowRepositories();
+        if (!IsGitMissing)
+        {
+            _repositories.Value.ShowFolderRepositories(folderId);
+        }
+    }
+
+    /// <summary>Whether the window shows the Projektordner (their tab, or this one's page) – then no notification about it is needed.</summary>
+    public bool IsShowingFolder(Guid folderId) =>
+        IsVisible && _repositories.IsValueCreated && CurrentPage == _repositories.Value && (_repositories.Value.IsFolderFormShown
+            ? _repositories.Value.FolderForm.Folder?.Id == folderId
+            : _repositories.Value.Tabs.SelectedItem == _repositories.Value.FoldersTab);
+
+    /// <summary>The page of a Projektordner on its tab Repositories – a notification "… gefunden – hinzufügen?"; gone: the tab Projektordner.</summary>
+    public void ShowFolder(Guid folderId)
+    {
+        ShowRepositories();
+        if (IsGitMissing)
+        {
+            return;
+        }
+
+        if (RepositoryFolderService.Get(folderId) is { } folder)
+        {
+            _repositories.Value.ShowFolderEdit(folder, showRepositories: true);
+        }
+        else
+        {
+            _repositories.Value.ShowFolders();
+        }
+    }
+
     public void ShowProfiles()
     {
         if (!IsGitMissing)

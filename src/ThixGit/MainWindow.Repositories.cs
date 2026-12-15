@@ -259,6 +259,12 @@ public partial class MainWindow
             ShowRepositories();
             _ = RepositoriesPage.AddFolderAsync();
         };
+        Picker.AddFolderRequested += (_, _) =>
+        {
+            ClosePicker();
+            ShowRepositories();
+            RepositoriesPage.ShowNewFolder();
+        };
         Picker.InitRequested += (_, _) =>
         {
             ClosePicker();

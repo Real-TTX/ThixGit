@@ -30,6 +30,11 @@ UI rules (docs/CONCEPT.md section 6), "Apple-like" calm layout (MatDesktop look 
   Gruppe), DataTable (Favorit-Stern, Name, Branch, Gruppe, Ordner bzw. „Nicht auf diesem Computer“, Zuletzt geöffnet), Pager; actions
   below left: Öffnen, Repository hinzufügen … (folder picker → RepositoryService.AddExistingAsync), Klonen …, Neues Repository …,
   Bearbeiten, ‹gap› Entfernen (record only, says so). Double click opens. A record without a local folder offers "Hier klonen".
+- Projektordner (added 15.12.2026, after wave B): RepositoriesPage holds two tabs, Repositories | Projektordner. `FolderList` (the tab:
+  ListToolbar, DataTable – name, folder on this computer or "Nicht auf diesem Computer", count, last scan + result, "Neue aufnehmen" –,
+  Projektordner hinzufügen …, Jetzt durchsuchen, Bearbeiten, ‹gap› Entfernen asking whether the repositories stay) and `FolderForm` (tabs
+  Allgemein | Durchsuchen | Repositories; a new folder is scanned right after Speichern; `FolderScanLine` shows the progress). Removing a
+  repository of a Projektordner is "Nicht mehr aufnehmen" (`RepositoryRemoval`).
 - RepositoryForm (tabs Allgemein | Remote | Profil): name, description, group (editable combo of RepositoryService.Groups()), colour,
   favourite; folder (picker) on this computer; remote URL, default branch; profile (combo, "Standardprofil"), "Profil jetzt anwenden".
   Actions: Speichern, Zurück, ‹gap› Entfernen.

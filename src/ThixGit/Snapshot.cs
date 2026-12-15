@@ -45,6 +45,7 @@ internal static partial class Snapshot
         "main-updates", "main-advanced", "main-about", "main-folded", "dialog-confirm", "toast", "graph-demo",
         "main-repository-general", "main-repository-remote", "main-repository-profile", "main-profile-form", "main-profile-signing",
         "main-account-github", "main-account-github-access", "main-account-gitea", "main-git-setup",
+        "main-folders", "main-folder-general", "main-folder-scan", "main-folder-repositories",
         "dialog-clone", "dialog-clone-account", "dialog-init", "dialog-credential",
     ];
 
@@ -260,6 +261,8 @@ internal static partial class Snapshot
                 report.Skipped.Add(($"main-repository-{name}-{theme}.png", "git is missing on this computer: no sample repository"));
             }
         }
+
+        RenderFolders(window, folder, theme, report, sample);
 
         window.ShowProfiles();
         Settle(window, waitLonger: true);
@@ -483,6 +486,43 @@ internal static partial class Snapshot
         Settle(window);
     }
 
+
+    /// <summary>
+    /// The Projektordner: the tab of the repositories page with "Source" (scanned twelve minutes ago) and "Kunden" (its scan in the background
+    /// found shop-api, not taken in), then the page of "Source" – Allgemein, Durchsuchen and Repositories with the result of its scan (three
+    /// taken in, one on the list "Nicht mehr aufnehmen"). Nothing is scanned again here: the pictures show what the sample's scans left.
+    /// </summary>
+    private static void RenderFolders(MainWindow window, string folder, string theme, SnapshotReport report, SampleRepositories sample)
+    {
+        string[] names = ["main-folders", "main-folder-general", "main-folder-scan", "main-folder-repositories"];
+        if (sample.Source is not { } source)
+        {
+            foreach (var name in names)
+            {
+                report.Skipped.Add(($"{name}-{theme}.png", "git is missing on this computer: no sample repository"));
+            }
+
+            return;
+        }
+
+        var repositories = window.RepositoriesPage;
+        window.ShowRepositories();
+        repositories.ShowFolders();
+        repositories.Folders.Table.SelectedItem = repositories.Folders.Table.Items.FirstOrDefault(row => row is RepositoryFolder each && each.Id == source.Id);
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-folders-{theme}.png", report);
+
+        repositories.ShowFolderEdit(RepositoryFolderService.Get(source.Id) ?? source);
+        foreach (var (name, tab) in new[] { ("general", 0), ("scan", 1), ("repositories", 2) })
+        {
+            repositories.FolderForm.Tabs.SelectedIndex = tab;
+            Settle(window, waitLonger: tab == 0);
+            Save(window, folder, $"main-folder-{name}-{theme}.png", report);
+        }
+
+        repositories.ShowList();
+        repositories.Tabs.SelectedItem = repositories.RepositoriesTab;
+    }
 
     /// <summary>The dialogs of the shell: Klonen (running, and from an account), Neues Repository, the sign-in git asks for.</summary>
     private static void RenderShellDialogs(string folder, string theme, SnapshotReport report, SampleRepositories sample)

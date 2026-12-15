@@ -115,6 +115,17 @@ public sealed class SeamUiTests
                 // begruesser: an uncommitted change of the class and the logo; konflikt stopped in a merge
                 Assert.Equal([SampleRepositories.BinaryFile, SampleRepositories.CodeFile], (await GitService.StatusAsync(sample.GreeterRoot)).Unstaged.Select(file => file.Path).Order());
                 Assert.Equal(RepositoryOperation.Merge, (await GitService.StatusAsync(sample.ConflictRoot)).Operation);
+
+                // the Projektordner: Source brought atlas-web, begruesser and konflikt (archiv/prototyp on its ignored list); Kunden found
+                // shop-api in the background but did not take it in
+                Assert.Equal(["Atlas Web", "Begrüßer", "konflikt"], RepositoryFolderService.Repositories(sample.Source!.Id).Select(record => record.Name).Order());
+                Assert.Equal([SampleRepositories.PrototypeRelative], RepositoryFolderService.LastScan(sample.Source.Id)!.Ignored);
+                var customers = RepositoryFolderService.LastScan(sample.Customers!.Id)!;
+                Assert.True(customers.IsBackground);
+                Assert.True(GitParsers.SamePath(sample.ShopRoot, customers.NotAdded.Single()));
+                Assert.Empty(RepositoryFolderService.Repositories(sample.Customers.Id));
+                Assert.Null(RepositoryService.FindByPath(sample.DotfilesRoot)!.FolderId);
+                Assert.Equal(OperatingSystem.IsMacOS() ? "/Users/anna/Source/atlas-web" : @"C:\Users\Anna\Source\atlas-web", sample.Display(sample.AtlasRoot));
             }
 
             Assert.Null(GitCli.EnvironmentForTests);

@@ -71,6 +71,58 @@ public static class PageLayout
         return page;
     }
 
+    /// <summary>
+    /// The part of a list page below its title, for a page whose lists stand in tabs (Repositories | Projektordner): the toolbar with the count
+    /// at its right, the message, the table and the actions below it.
+    /// </summary>
+    public static Grid ListBody(Control? toolbar, InfoBar message, Control table, ActionBar actions, TextBlock? count = null)
+    {
+        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), Margin = new Thickness(0, 2, 0, 0) };
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        if (toolbar is not null)
+        {
+            head.Children.Add(toolbar);
+        }
+
+        if (count is not null)
+        {
+            count.Themed("MatText.Muted");
+            count.VerticalAlignment = VerticalAlignment.Top;
+            count.HorizontalAlignment = HorizontalAlignment.Right;
+            count.Margin = new Thickness(12, 9, 0, 0);
+            Grid.SetColumn(count, 1);
+            head.Children.Add(count);
+        }
+
+        body.Children.Add(head);
+        message.Margin = new Thickness(0, 0, 0, 12);
+        Grid.SetRow(message, 1);
+        body.Children.Add(message);
+        Grid.SetRow(table, 2);
+        body.Children.Add(table);
+        actions.Margin = new Thickness(0, 12, 0, 0);
+        Grid.SetRow(actions, 3);
+        body.Children.Add(actions);
+        return body;
+    }
+
+    /// <summary>A page of lists in tabs: the title, the intro (the page changes it with the tab) and the tabs, each with a <see cref="ListBody"/>.</summary>
+    public static Grid Tabbed(string title, TextBlock intro, TabControl tabs)
+    {
+        var page = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), Margin = PageMargin };
+        page.Children.Add(new TextBlock { Text = title, Margin = new Thickness(0, 0, 0, 4) }.Themed("MatText.PageTitle"));
+        intro.Themed("MatText.Muted");
+        intro.TextWrapping = TextWrapping.Wrap;
+        intro.Margin = new Thickness(0, 0, 0, 8);
+        intro.MaxWidth = 860;
+        intro.HorizontalAlignment = HorizontalAlignment.Left;
+        Grid.SetRow(intro, 1);
+        page.Children.Add(intro);
+        Grid.SetRow(tabs, 2);
+        page.Children.Add(tabs);
+        return page;
+    }
+
     /// <summary>A form or detail page: a header (title and what is under it), a message, the tabs, the buttons.</summary>
     public static Grid Form(Control header, InfoBar message, Control body, ActionBar actions)
     {

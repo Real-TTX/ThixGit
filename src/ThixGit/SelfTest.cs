@@ -71,7 +71,7 @@ internal static class SelfTest
             return Task.FromResult(CloudApps.IsKnown(AppInfo.CloudAppId) ? $"app id {AppInfo.CloudAppId}" : throw new InvalidOperationException($"app id {AppInfo.CloudAppId} unknown to the contract copy"));
         });
 
-        await Check("store (SQLite: repositories, profiles, accounts) and sync items", () =>
+        await Check("store (SQLite: repositories, profiles, accounts, project folders) and sync items", () =>
         {
             var computer = SettingsService.ComputerId;
             var now = AppClock.Stamp();
@@ -86,16 +86,29 @@ internal static class SelfTest
                 CreateDate = now,
                 UpdateDate = now,
             };
+            var folder = new RepositoryFolder
+            {
+                Name = "Source",
+                Paths = new Dictionary<Guid, string> { [computer] = AppPaths.DataDirectory },
+                Ignored = ["archiv/alt"],
+                CreateDate = now,
+                UpdateDate = now,
+            };
             ThixGitStore.Save(profile);
             ThixGitStore.Save(account);
-            ThixGitStore.Save(repository);
+            ThixGitStore.Save(folder);
+            ThixGitStore.Save(repository with { FolderId = folder.Id });
             Ensure(ThixGitStore.Find<RepositoryRecord>(repository.Id)?.PathOn(computer) == AppPaths.DataDirectory, "repository not read back");
             Ensure(ThixGitStore.Find<GitProfile>(profile.Id)?.Email == profile.Email && ThixGitStore.Find<HostingAccount>(account.Id) is not null, "profile or account not read back");
+            Ensure(ThixGitStore.Find<RepositoryFolder>(folder.Id) is { Ignored: ["archiv/alt"], ScanDepth: RepositoryFolder.DefaultScanDepth } read
+                   && read.PathOn(computer) == AppPaths.DataDirectory && ThixGitStore.Find<RepositoryRecord>(repository.Id)?.FolderId == folder.Id,
+                "project folder not read back");
             var items = ThixGitStore.Pending(10).Select(ThixGitSyncItems.ToItem).OfType<SyncItemDto>().ToList();
-            Ensure(items.Count == 3 && items.Select(item => item.Collection).Order().SequenceEqual(["accounts", "profiles", "repositories"]), "sync items");
+            Ensure(items.Count == 4 && items.Select(item => item.Collection).Order().SequenceEqual(["accounts", "folders", "profiles", "repositories"]), "sync items");
             Ensure(items.All(item => !item.Data!.Contains("token", StringComparison.OrdinalIgnoreCase)), "a token in an item");
             ThixGitStore.Delete(EntityKind.Repository, repository.Id, AppClock.Stamp(), keepTombstone: true);
-            Ensure(ThixGitStore.Load<RepositoryRecord>().Count == 0 && ThixGitStore.Pending(10).Any(row => row.IsDeleted), "tombstone");
+            ThixGitStore.Delete(EntityKind.Folder, folder.Id, AppClock.Stamp(), keepTombstone: true);
+            Ensure(ThixGitStore.Load<RepositoryRecord>().Count == 0 && ThixGitStore.Load<RepositoryFolder>().Count == 0 && ThixGitStore.Pending(10).Any(row => row.IsDeleted), "tombstone");
             return Task.FromResult($"{items.Count} items");
         });
 
@@ -202,6 +215,7 @@ internal static class SelfTest
         if (GitService.Installation is not null)
         {
             await Check("repository view, diff, blame, history and the dialogs of a repository", CheckRepositoryWindowsAsync);
+            await Check("Projektordner: two repositories found by a scan, the list, the page and the picker", CheckFoldersAsync);
         }
 
         await File.WriteAllTextAsync(reportPath, report.AppendLine(failures == 0 ? "PASSED" : $"FAILED ({failures})").ToString());
@@ -471,6 +485,81 @@ internal static class SelfTest
             catch (IOException)
             {
                 // the watcher may still hold the folder for a moment; the data folder goes at the end anyway
+            }
+        }
+    }
+
+    /// <summary>
+    /// A Projektordner in the trimmed program: a temporary folder with two repositories (one nested), created through RepositoryFolderService,
+    /// scanned with progress, its tab and its page (every tab, the repositories with their state) and the picker grouped by it; removed again
+    /// with its repositories.
+    /// </summary>
+    private static async Task<string> CheckFoldersAsync()
+    {
+        var folder = Path.Combine(AppPaths.DataDirectory, "selftest-folders");
+        var projects = Path.Combine(folder, "Projekte");
+        Directory.CreateDirectory(projects);
+        var config = Path.Combine(folder, "gitconfig");
+        await File.WriteAllTextAsync(config, "[user]\n\tname = Selbst Test\n\temail = selbsttest@example.com\n[core]\n\tautocrlf = false\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n");
+        GitCli.EnvironmentForTests = () => new Dictionary<string, string> { ["GIT_CONFIG_GLOBAL"] = config, ["GIT_CONFIG_NOSYSTEM"] = "1" };
+        var window = new MainWindow();
+        try
+        {
+            foreach (var relative in new[] { "eins", Path.Combine("team", "zwei") })
+            {
+                var root = await GitService.InitAsync(Path.Combine(projects, relative));
+                await File.WriteAllTextAsync(Path.Combine(root, "a.txt"), "eins\n");
+                await GitService.StageAllAsync(root);
+                await GitService.CreateCommitAsync(root, new Core.Git.CommitRequest("Erster Commit"));
+            }
+
+            var created = RepositoryFolderService.Create(new RepositoryFolderInput { LocalPath = projects });
+            var reports = 0;
+            var result = await RepositoryFolderService.ScanAsync(created.Id, new Progress<FolderScanProgress>(_ => reports++));
+            Ensure(result is { Problem: null, Added.Count: 2, Errors.Count: 0 }, $"the scan found {result.Added.Count} repositories ({result.Problem})");
+            Ensure(RepositoryFolderService.Repositories(created.Id).Count == 2 && RepositoryFolderService.LastScan(created.Id) is not null, "the folder's repositories");
+
+            window.Show();
+            window.ShowRepositories();
+            window.RepositoriesPage.ShowFolders();
+            await Settle();
+            Ensure(window.RepositoriesPage.Folders.Table.Items.OfType<RepositoryFolder>().Count() == 1, "the tab Projektordner does not list the folder");
+            window.ShowFolderRepositories(created.Id);
+            await Settle();
+            Ensure(window.RepositoriesPage.Table.Items.OfType<RepositoryRecord>().Count() == 2, "the list filtered to the folder");
+            window.ShowFolder(created.Id);
+            for (var tab = 0; tab < 3; tab++)
+            {
+                window.RepositoriesPage.FolderForm.Tabs.SelectedIndex = tab;
+                await Settle();
+            }
+
+            Ensure(window.RepositoriesPage.FolderForm.Rows.Count(row => row is { Section: "Repositories", State: "vorhanden" }) == 2, "the folder's page does not show its repositories");
+            window.OpenPicker();
+            await Settle();
+            Ensure(window.RepositoryPicker.Sections.Contains(created.Name), "the picker is not grouped by the folder");
+            window.ClosePicker();
+            RepositoryFolderService.Delete(created.Id, removeRepositories: true);
+            Ensure(RepositoryService.List().Count(record => record.FolderId == created.Id) == 0, "the folder's repositories did not go with it");
+            return $"{result.Added.Count} repositories, {reports} progress reports";
+        }
+        finally
+        {
+            window.IsExiting = true;
+            window.Close();
+            GitCli.EnvironmentForTests = null;
+            foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+            }
+
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (IOException)
+            {
+                // the data folder goes at the end anyway
             }
         }
     }
