@@ -7,9 +7,10 @@ using ThixGit.Core.Models;
 namespace ThixGit.Tests;
 
 /// <summary>
-/// Credentials for git: the askpass prompts taken apart, answers from the hosting accounts (host and port, user name per hoster, the token),
-/// the dialog only when interactive, the pipe round trip, the askpass program's client side, the variables every git call gets – and git
-/// itself asking ThixGit's executable ("git credential fill", no network).
+/// Credentials for git: the askpass prompts taken apart, git's credential helper requests answered from the hosting accounts (scheme, host and
+/// port exactly, user name per hoster, the token), askpass prompts never answered from an account (their text is not trustworthy), the dialog
+/// only when interactive, the pipe round trip, the askpass program's and the helper's client side, the variables every git call gets – and
+/// git itself asking ThixGit's executable ("git credential fill", no network).
 /// </summary>
 public sealed class CredentialTests : IDisposable
 {
@@ -34,6 +35,9 @@ public sealed class CredentialTests : IDisposable
         return account;
     }
 
+    private static (string UserName, string Password)? Helper(string request) =>
+        CredentialService.ParseCredentialRequest(request) is { } parsed ? CredentialService.AnswerCredential(parsed) : null;
+
     private static string Logs() =>
         Directory.Exists(AppPaths.LogDirectory) ? string.Concat(Directory.GetFiles(AppPaths.LogDirectory).Select(File.ReadAllText)) : "";
 
@@ -52,40 +56,106 @@ public sealed class CredentialTests : IDisposable
         Assert.Equal(new ParsedCredentialPrompt(CredentialPromptKind.Password, "ssh", "server", null, "git"), CredentialService.Parse("git@server's password: "));
         Assert.Equal(CredentialPromptKind.Password, CredentialService.Parse("Enter PIN for authenticator: ").Kind);
         Assert.Equal(CredentialPromptKind.Other, CredentialService.Parse("Irgendwas?").Kind);
+
+        // only a plain URL has a host: an old git prints the user name decoded – this one connects to evil.example, not to github.com
+        Assert.Equal(new ParsedCredentialPrompt(CredentialPromptKind.Password, null, null, null, null),
+            CredentialService.Parse("Password for 'https://github.com/@evil.example': "));
+        Assert.Null(CredentialService.Parse("Username for 'https://a@b@evil.example': ").Host);
+        Assert.Null(CredentialService.Parse("Username for 'https://github.com?@evil.example': ").Host);
+        Assert.Equal(new ParsedCredentialPrompt(CredentialPromptKind.Username, "https", "github.com", null, null),
+            CredentialService.Parse("Username for 'https://github.com:443/org/repo.git': "));
     }
 
     [Fact]
-    public async Task Accounts_answer_by_host_with_the_user_name_of_their_hoster_and_the_token()
+    public void Git_credential_requests_are_taken_apart_and_odd_hosts_refused()
+    {
+        Assert.Equal(new CredentialRequest("https", "git.firma.de", 8443, "anna"),
+            CredentialService.ParseCredentialRequest("capability[]=authtype\nprotocol=https\nhost=Git.Firma.de:8443\nusername=anna\nwwwauth[]=Basic realm=x\n\nprotocol=http\n"));
+        Assert.Equal(new CredentialRequest("http", "[::1]", 3000, null), CredentialService.ParseCredentialRequest("protocol=http\nhost=[::1]:3000\n"));
+        Assert.Null(CredentialService.ParseCredentialRequest("protocol=ssh\nhost=github.com\n"));
+        Assert.Null(CredentialService.ParseCredentialRequest("protocol=https\n"));
+        Assert.Null(CredentialService.ParseCredentialRequest("protocol=https\nhost=github.com/@evil.example\n"));
+        Assert.Null(CredentialService.ParseCredentialRequest("protocol=https\nhost=github.com@evil.example\n"));
+        Assert.Null(CredentialService.ParseCredentialRequest("protocol=https\nhost=github.com:99999\n"));
+    }
+
+    [Fact]
+    public async Task Accounts_answer_the_helper_by_host_with_the_user_name_of_their_hoster_and_the_token()
     {
         SaveAccount("GitHub", HostingKind.GitHub, "", "", "ghp-token");
         SaveAccount("GitLab", HostingKind.GitLab, "", "", "glpat-token");
         SaveAccount("Firma", HostingKind.Gitea, "https://git.firma.de:8443", "anna", "gitea-token");
         SaveAccount("Ohne Token", HostingKind.MatGit, "https://matgit.example", "anna", null);
 
-        Assert.Equal("x-access-token", await CredentialService.AnswerAsync("Username for 'https://github.com': "));
-        Assert.Equal("ghp-token", await CredentialService.AnswerAsync("Password for 'https://x-access-token@github.com': "));
-        Assert.Equal("oauth2", await CredentialService.AnswerAsync("Username for 'https://gitlab.com': "));
-        Assert.Equal("glpat-token", await CredentialService.AnswerAsync("Password for 'https://oauth2@gitlab.com': "));
-        Assert.Equal("anna", await CredentialService.AnswerAsync("Username for 'https://git.firma.de:8443': "));
-        Assert.Equal("gitea-token", await CredentialService.AnswerAsync("Password for 'https://anna@GIT.FIRMA.DE:8443': "));
+        Assert.Equal(("x-access-token", "ghp-token"), Helper("protocol=https\nhost=github.com\n"));
+        Assert.Equal(("oauth2", "glpat-token"), Helper("protocol=https\nhost=gitlab.com\n"));
+        Assert.Equal(("anna", "gitea-token"), Helper("protocol=https\nhost=GIT.FIRMA.DE:8443\nusername=anna\n"));
+        Assert.Equal("username=x-access-token\npassword=ghp-token\n", CredentialService.CredentialHelperAnswer("protocol=https\nhost=github.com\n\n"));
 
-        // another port, an account without a token, ssh: no account answers – and without a dialog nothing does
-        Assert.Null(await CredentialService.AnswerAsync("Username for 'https://git.firma.de:9000': "));
-        Assert.Null(await CredentialService.AnswerAsync("Username for 'https://matgit.example': "));
+        // another port, an account without a token: no account answers
+        Assert.Null(Helper("protocol=https\nhost=git.firma.de:9000\n"));
+        Assert.Null(Helper("protocol=https\nhost=matgit.example\n"));
+        Assert.Null(CredentialService.CredentialHelperAnswer("protocol=https\nhost=matgit.example\n"));
+
+        // askpass prompts are never answered from an account – without a dialog nothing answers them
+        Assert.Null(await CredentialService.AnswerAsync("Username for 'https://github.com': "));
+        Assert.Null(await CredentialService.AnswerAsync("Password for 'https://x-access-token@github.com': "));
         Assert.Null(await CredentialService.AnswerAsync("Enter passphrase for key '/home/anna/.ssh/id_rsa': "));
         Assert.DoesNotContain("ghp-token", Logs()); // answers are never logged
         Assert.DoesNotContain("gitea-token", Logs());
     }
 
     [Fact]
-    public async Task With_a_user_name_in_the_url_the_matching_account_wins()
+    public async Task A_crafted_url_or_ssh_prompt_never_gets_the_token_of_another_host()
+    {
+        SaveAccount("GitHub", HostingKind.GitHub, "", "", "ghp-geheim");
+
+        // "https://github.com%2F@evil.example/x.git": git connects to evil.example (its helper request says so); an old git prints the
+        // prompt "Password for 'https://github.com/@evil.example'", an old OpenSSH passes a server's prompt text word for word
+        Assert.Null(Helper("protocol=https\nhost=evil.example\nusername=github.com/\n"));
+        Assert.Null(await CredentialService.AnswerAsync("Password for 'https://github.com/@evil.example': ", allowDialog: false));
+        Assert.Null(await CredentialService.AnswerAsync("Password for 'https://github.com': ", allowDialog: false));
+
+        // interactive: the dialog asks, without a host it could name
+        var asked = new List<CredentialPrompt>();
+        CredentialService.PromptRequested = prompt =>
+        {
+            asked.Add(prompt);
+            return Task.FromResult<string?>(null);
+        };
+        Assert.Null(await CredentialService.AnswerAsync("Password for 'https://github.com/@evil.example': "));
+        Assert.Null(Assert.Single(asked).Host);
+    }
+
+    [Fact]
+    public void Http_and_other_ports_are_other_servers()
+    {
+        SaveAccount("Firma", HostingKind.Gitea, "https://git.example.com", "anna", "https-token");
+        SaveAccount("Labor", HostingKind.Gitea, "http://labor.example", "anna", "http-token");
+        SaveAccount("Port", HostingKind.Gitea, "https://port.example:8443", "anna", "port-token");
+
+        // an https account never answers http (the token would go out unencrypted), an http account only http
+        Assert.Null(Helper("protocol=http\nhost=git.example.com\n"));
+        Assert.Equal(("anna", "http-token"), Helper("protocol=http\nhost=labor.example\n"));
+        Assert.Null(Helper("protocol=https\nhost=labor.example\n"));
+
+        // a missing port is the scheme's default – no wildcard on either side
+        Assert.Equal(("anna", "https-token"), Helper("protocol=https\nhost=git.example.com\n"));
+        Assert.Equal(("anna", "https-token"), Helper("protocol=https\nhost=git.example.com:443\n"));
+        Assert.Null(Helper("protocol=https\nhost=git.example.com:8443\n"));
+        Assert.Null(Helper("protocol=https\nhost=port.example\n"));
+        Assert.Equal(("anna", "port-token"), Helper("protocol=https\nhost=port.example:8443\n"));
+    }
+
+    [Fact]
+    public void With_a_user_name_in_the_url_the_matching_account_wins()
     {
         SaveAccount("Arbeit", HostingKind.GitHub, "", "anna-arbeit", "token-arbeit");
         SaveAccount("Privat", HostingKind.GitHub, "https://github.com", "anna-privat", "token-privat");
 
-        Assert.Equal("token-privat", await CredentialService.AnswerAsync("Password for 'https://anna-privat@github.com': "));
-        Assert.Equal("token-arbeit", await CredentialService.AnswerAsync("Password for 'https://anna-arbeit@github.com': "));
-        Assert.Equal("anna-arbeit", await CredentialService.AnswerAsync("Username for 'https://github.com': ")); // by name: Arbeit first
+        Assert.Equal(("anna-privat", "token-privat"), Helper("protocol=https\nhost=github.com\nusername=anna-privat\n"));
+        Assert.Equal(("anna-arbeit", "token-arbeit"), Helper("protocol=https\nhost=github.com\nusername=anna-arbeit\n"));
+        Assert.Equal(("anna-arbeit", "token-arbeit"), Helper("protocol=https\nhost=github.com\n")); // by name: Arbeit first
     }
 
     [Fact]
@@ -131,6 +201,42 @@ public sealed class CredentialTests : IDisposable
     }
 
     [Fact]
+    public void The_credential_helper_asks_the_app_for_get_and_ignores_store_and_erase()
+    {
+        var requests = new List<string>();
+        using var pipe = AskpassPipe.Start((_, _, _) => Task.FromResult<string?>("askpass"), (request, _) =>
+        {
+            lock (requests)
+            {
+                requests.Add(request);
+            }
+
+            return Task.FromResult<string?>(request.Contains("host=git.firma.de\n", StringComparison.Ordinal) ? "username=anna\npassword=tök\n" : null);
+        });
+        var environment = new Dictionary<string, string?> { [AskpassPipe.PipeVariable] = pipe.Name };
+        string? Variable(string name) => environment.GetValueOrDefault(name);
+        static MemoryStream Input(string text) => new(Encoding.UTF8.GetBytes(text));
+
+        Assert.True(AskpassPipe.IsCredentialHelperInvocation([AskpassPipe.CredentialHelperArgument, "get"], Variable));
+        Assert.False(AskpassPipe.IsCredentialHelperInvocation([AskpassPipe.CredentialHelperArgument, "get"], _ => null));
+        Assert.False(AskpassPipe.IsInvocation([AskpassPipe.CredentialHelperArgument, "get"], Variable)); // not an askpass prompt
+
+        using var output = new MemoryStream();
+        Assert.Equal(0, AskpassPipe.RunCredentialHelper([AskpassPipe.CredentialHelperArgument, "get"], Input("protocol=https\nhost=git.firma.de\n\n"), output, Variable));
+        Assert.Equal("username=anna\npassword=tök\n", Encoding.UTF8.GetString(output.ToArray()));
+        Assert.Equal(["protocol=https\nhost=git.firma.de\n"], requests);
+
+        // nothing known, store and erase, no pipe: nothing printed, still 0 (git asks the next helper or askpass)
+        using var none = new MemoryStream();
+        Assert.Equal(0, AskpassPipe.RunCredentialHelper([AskpassPipe.CredentialHelperArgument, "get"], Input("protocol=https\nhost=x.example\n\n"), none, Variable));
+        Assert.Equal(0, AskpassPipe.RunCredentialHelper([AskpassPipe.CredentialHelperArgument, "store"], Input("protocol=https\nhost=git.firma.de\nusername=a\npassword=b\n\n"), none, Variable));
+        Assert.Equal(0, AskpassPipe.RunCredentialHelper([AskpassPipe.CredentialHelperArgument, "erase"], Input("protocol=https\nhost=git.firma.de\n\n"), none, Variable));
+        Assert.Equal(0, AskpassPipe.RunCredentialHelper([AskpassPipe.CredentialHelperArgument, "get"], Input("protocol=https\nhost=git.firma.de\n\n"), none, _ => null));
+        Assert.Equal(0, none.Length);
+        Assert.Equal(2, requests.Count);
+    }
+
+    [Fact]
     public void The_askpass_program_prints_the_answer_or_ends_with_1()
     {
         using var pipe = AskpassPipe.Start((prompt, _, _) => Task.FromResult<string?>(prompt == "Password for 'https://h': " ? "tok" : null));
@@ -171,6 +277,14 @@ public sealed class CredentialTests : IDisposable
         Assert.False(environment.ContainsKey("GCM_INTERACTIVE"));
         var pipeName = environment[AskpassPipe.PipeVariable];
 
+        // ThixGit is git's last credential helper (after the person's own), appended to configuration ThixGit's environment passes on
+        var helperIndex = int.Parse(environment["GIT_CONFIG_COUNT"]) - 1;
+        Assert.Equal("credential.helper", environment[$"GIT_CONFIG_KEY_{helperIndex}"]);
+        Assert.Equal($"!'{Path.Combine(_data.Folder, "ThixGit.exe").Replace('\\', '/')}' --credential-helper", environment[$"GIT_CONFIG_VALUE_{helperIndex}"]);
+        var appended = CredentialService.AskpassVariables("/Applications/Thix Git.app/Contents/MacOS/ThixGit", "p", false, name => name == "GIT_CONFIG_COUNT" ? "2" : null);
+        Assert.Equal(("3", "credential.helper", "!'/Applications/Thix Git.app/Contents/MacOS/ThixGit' --credential-helper"),
+            (appended["GIT_CONFIG_COUNT"], appended["GIT_CONFIG_KEY_2"], appended["GIT_CONFIG_VALUE_2"]));
+
         using (CredentialService.BeginBackground())
         {
             await Task.Yield(); // the scope flows with the async call
@@ -181,10 +295,11 @@ public sealed class CredentialTests : IDisposable
 
         Assert.Equal(AskpassPipe.InteractiveMode, GitCli.Environment(new GitRunOptions())[AskpassPipe.ModeVariable]);
 
-        // the pipe of the service answers from the accounts; in the background without a dialog
+        // the pipe of the service: askpass prompts go to the dialog (never to an account), in the background to nobody
         SaveAccount("Firma", HostingKind.Gitea, "https://git.firma.de", "anna", "tok");
         CredentialService.PromptRequested = _ => Task.FromResult<string?>("aus dem Dialog");
-        Assert.Equal("tok", await AskpassPipe.AskAsync(pipeName, "Password for 'https://anna@git.firma.de': ", AskpassPipe.BackgroundMode, default));
+        Assert.Null(await AskpassPipe.AskAsync(pipeName, "Password for 'https://anna@git.firma.de': ", AskpassPipe.BackgroundMode, default));
+        Assert.Equal("aus dem Dialog", await AskpassPipe.AskAsync(pipeName, "Password for 'https://anna@git.firma.de': ", AskpassPipe.InteractiveMode, default));
         Assert.Null(await AskpassPipe.AskAsync(pipeName, "Enter passphrase for key '/k': ", AskpassPipe.BackgroundMode, default));
         Assert.Equal("aus dem Dialog", await AskpassPipe.AskAsync(pipeName, "Enter passphrase for key '/k': ", AskpassPipe.InteractiveMode, default));
 
@@ -214,6 +329,19 @@ public sealed class CredentialTests : IDisposable
             new GitRunOptions { Input = "protocol=https\nhost=unbekannt.example\n\n", Check = false, Timeout = TimeSpan.FromMinutes(1) });
         Assert.False(failed.Succeeded);
         Assert.DoesNotContain("password=", failed.Output);
+
+        // a crafted URL: git itself takes the host from it (evil.example) – the account of git.firma.de does not answer, not even in the dialog
+        var asked = new List<CredentialPrompt>();
+        CredentialService.PromptRequested = prompt =>
+        {
+            asked.Add(prompt);
+            return Task.FromResult<string?>(null);
+        };
+        var crafted = await GitCli.RunAsync(repo.Root, ["credential", "fill"],
+            new GitRunOptions { Input = "url=https://git.firma.de%2F@evil.example/x.git\n\n", Check = false, Timeout = TimeSpan.FromMinutes(1) });
+        Assert.False(crafted.Succeeded);
+        Assert.DoesNotContain("tök-123", crafted.Output);
+        Assert.NotEmpty(asked); // askpass asked the dialog (cancelled), the account was never asked
         Assert.DoesNotContain("tök-123", Logs());
     }
 }

@@ -145,4 +145,44 @@ public sealed class CoreTests : IDisposable
         AccessPolicy.EnsureForcePushAllowed("feature/x");
         AccessPolicy.EnsureBranchChangeAllowed("feature/x");
     }
+
+    [Fact]
+    public async Task The_Keychain_of_macOS_is_written_and_read_by_ThixGit_itself()
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            return; // Windows: DPAPI (the self test checks it in the published program)
+        }
+
+        // the Security framework from this process: no /usr/bin/security with the secret in its arguments; a service of the tests only
+        await Task.Run(KeychainRoundTrip).WaitAsync(TimeSpan.FromSeconds(60)); // a locked Keychain must not hang the run
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("macos")]
+    private static void KeychainRoundTrip()
+    {
+        const string service = "info.schmoldt.thixgit.tests";
+        var account = "test:" + Guid.NewGuid().ToString("N");
+        try
+        {
+            Assert.Null(MacKeychain.Read(service, account));
+            MacKeychain.Save(service, account, "geheim ✓ 1");
+            Assert.Equal("geheim ✓ 1", MacKeychain.Read(service, account));
+            MacKeychain.Save(service, account, "GitHub|https://github.com:443\nghp_zwei"); // replaced, line breaks kept
+            Assert.Equal("GitHub|https://github.com:443\nghp_zwei", MacKeychain.Read(service, account));
+            Assert.True(MacKeychain.Delete(service, account));
+            Assert.Null(MacKeychain.Read(service, account));
+            Assert.False(MacKeychain.Delete(service, account));
+        }
+        finally
+        {
+            try
+            {
+                MacKeychain.Delete(service, account);
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+    }
 }

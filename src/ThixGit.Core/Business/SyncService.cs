@@ -33,6 +33,8 @@ public static class SyncService
     private const int LongPollSeconds = 25;
     private const string NotConnected = "Nicht verbunden";
 
+    private const string PolicyDisabled = "Durch Richtlinie deaktiviert";
+
     private static readonly object Gate = new();
     private static CancellationTokenSource? _stop;
     private static CancellationTokenSource _kick = new();
@@ -210,7 +212,7 @@ public static class SyncService
         var cloud = SettingsService.Get().Cloud;
         if (!cloud.IsConnected || AccessPolicy.IsCloudDisabled)
         {
-            SetStatus(new SyncStatus(CloudState.Off, AccessPolicy.IsCloudDisabled ? "Durch Richtlinie deaktiviert" : NotConnected));
+            SetStatus(new SyncStatus(CloudState.Off, AccessPolicy.IsCloudDisabled ? PolicyDisabled : NotConnected));
             return;
         }
 
@@ -332,6 +334,14 @@ public static class SyncService
                 kickToken = _kick.Token;
             }
 
+            // the policy is read live like every other one: set while ThixGit runs (for days in the tray), nothing more leaves the computer
+            if (AccessPolicy.IsCloudDisabled)
+            {
+                Log.Info("Sync: stopped by the policy DisableCloud");
+                SetStatus(new SyncStatus(CloudState.Off, PolicyDisabled));
+                return;
+            }
+
             var cloud = SettingsService.Get().Cloud;
             var token = ReadToken(cloud);
             if (!cloud.IsConnected || token is null)
@@ -346,6 +356,11 @@ public static class SyncService
                 using var client = CloudClient.Create(cloud.ServerUrl, token);
                 SetStatus(_status with { State = CloudState.Syncing, Message = "Synchronisiere …" });
                 await RoundAsync(client, stopToken);
+                if (AccessPolicy.IsCloudDisabled)
+                {
+                    continue; // the top of the loop stops it
+                }
+
                 SetStatus(new SyncStatus(CloudState.Online, "Synchronisiert", DateTimeOffset.Now));
                 delay = TimeSpan.FromSeconds(2);
 
@@ -414,7 +429,17 @@ public static class SyncService
     /// </summary>
     private static async Task RoundAsync(CloudClient client, CancellationToken cancellationToken)
     {
+        if (AccessPolicy.IsCloudDisabled)
+        {
+            return;
+        }
+
         await PullAsync(client, cancellationToken);
+        if (AccessPolicy.IsCloudDisabled)
+        {
+            return; // set while pulling: nothing goes up
+        }
+
         await PushAsync(client, cancellationToken);
     }
 
@@ -422,6 +447,11 @@ public static class SyncService
     {
         for (var round = 0; round < 100; round++)
         {
+            if (AccessPolicy.IsCloudDisabled)
+            {
+                return;
+            }
+
             var pending = ThixGitStore.Pending(SyncContract.MaxBatchSize);
             if (pending.Count == 0)
             {

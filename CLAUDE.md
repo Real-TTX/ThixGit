@@ -57,10 +57,15 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   repositories).
 - **Sync** (`Business/SyncService`, `ThixGitSyncItems`): MatCloud's general sync, app `git`; sign-in in the browser (code) or with a password,
   the hand-over of MatLauncher (`ConnectFromLauncherAsync`; returns null until the contract copy knows `git`), one loop pull → push → long
-  poll; the last writer wins by UpdatedAt, deletes as tombstones. `DataEvents.Changed` tells the pages.
+  poll; the last writer wins by UpdatedAt, deletes as tombstones. `DataEvents.Changed` tells the pages. `DisableCloud` is read live: every
+  loop round (and before pull and push) – set while ThixGit runs, the loop stops ("Durch Richtlinie deaktiviert") and nothing more goes up.
+  An account from the cloud needs a defined kind and a valid http(s) address (kept normalized), else it is not taken; an account deleted
+  elsewhere takes its token here with it (`SecretService.Forget`).
 - **Settings** (`SettingsService`, `AppSettings`): ComputerId (the key of `Paths`), theme, updates, MinimizeToTray, `GitPath` (empty =
   find git), `AutoFetchMinutes` (10, 0 = off, at most 1440), `CloneFolder` (empty = `<home>/Git`, else a full path), window, the open
-  repository tabs (`OpenRepositories`, `LastSelectedRepository` – `Remember`, no configuration lock), protected secrets, cloud. `SecretService` (internal): `Save/Read/Has/Forget(key)` – DPAPI in settings.json on Windows, Keychain on macOS.
+  repository tabs (`OpenRepositories`, `LastSelectedRepository` – `Remember`, no configuration lock), protected secrets, cloud. `SecretService` (internal): `Save/Read/Has/Forget(key)` – DPAPI in settings.json on Windows, Keychain on macOS
+  (`MacKeychain`: SecItemAdd/Update/CopyMatching/Delete through P/Invoke from the ThixGit process – never `/usr/bin/security` with the secret
+  on its command line, and the item's access list trusts ThixGit; a token an older version stored via `security` asks macOS once).
 - **Policies** (`AccessPolicy`): `LockConfiguration`, `DisableCloud`, `DisableUpdates`, `DisableNetwork`, `DisableForcePush` (switches) and
   `ProtectedBranches` (Windows REG_MULTI_SZ or a `;`-separated REG_SZ, macOS profile array or string; a trailing `*` matches the rest).
   `Ensure…Allowed` throw `BusinessException`; checked **in the business layer**, the UI hides in addition.
@@ -72,8 +77,9 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
 - `dotnet test tests/ThixGit.Tests` – never the real settings, Keychain, registry, browser or network: `TestData` gives every test its own data
   folder, a token store in memory and no policies. `CoreTests` (store round trip with the folders per computer, kinds, the token in the
   secrets not in the record, settings, policies and protected branches), `SyncTests` (two computers against `FakeCloud`: repositories,
-  profiles and accounts shared, the folder per computer, the token stays; JSON items, the newer change wins, tombstones; browser sign-in,
-  MatLauncher hand-over, DisableCloud), `UiTests` (tray option, settings tabs, every page light/dark with the keys, the whole
+  profiles and accounts shared, the folder per computer, the token stays – and is not used for an address changed elsewhere, goes with a
+  delete; invalid accounts refused; JSON items, the newer change wins, tombstones; browser sign-in, MatLauncher hand-over, DisableCloud at
+  sign-in and while the loop runs), `UiTests` (tray option, settings tabs, every page light/dark with the keys, the whole
   snapshot, word mark, version, tray menu, colours only from the theme, the copies), `PagesUiTests` (tabs kept alive / closed / restored,
   auto-fetch watch, the repository list, a real clone from a file:// origin, clone/init/credential dialogs, repository/profile/account
   forms, settings Git and Darstellung, "Git einrichten", tray items), `RepositoryViewTests` (load, WIP and staging, amend, discard asks,
@@ -85,8 +91,9 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   synchronously): they build repositories through `Task.Run` / a helper that clears the synchronization context. `PlatformTests` (setup,
   autostart, updates), `UpdateChannelTests`. The git engine runs real git in temp folders (`TestRepo`: isolated config, fixed names and dates, file:// origins –
   never the network): `GitEngine*Tests`, `UndoTests` (every undo kind, redo, reasons, 20 entries, protected branches), `ConflictTests`
-  (diff3/merge style, CRLF, no newline at the end, BOM, a real merge), `CredentialTests` (prompts, accounts, pipe, askpass client, and
-  `git credential fill` asking the built `ThixGit.exe`), `WatcherTests`, `AutoFetchTests`. The graph: `GraphLayoutTests` (linear, merges,
+  (diff3/merge style, CRLF, no newline at the end, BOM, a real merge), `CredentialTests` (prompts, helper requests, accounts by exact
+  scheme/host/port, prompts never answered from an account, pipe, askpass and helper clients, and `git credential fill` asking the built
+  `ThixGit.exe` – also with a crafted `%2F@` URL), `WatcherTests`, `AutoFetchTests`. The graph: `GraphLayoutTests` (linear, merges,
   octopus, roots, criss-cross, lanes reused, stable colours, paging, missing parents, WIP row, 100k commits < 2 s – every case checks that
   the rows join up), `GraphViewTests` (light/dark, two views side by side, keyboard, NearEnd, chips, pointer, drag, column resize, 100k rows).
   The data: `RepositoryServiceTests`, `ProfileServiceTests`, `AccountServiceTests`, `HostingTests` (25 remote URLs, GitHub/GitLab/Gitea
@@ -126,8 +133,15 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   `GitException` with a German message, git's stderr as Details and `GitFailure`), `GIT_TERMINAL_PROMPT=0`, no pager/colours/quoted paths,
   reads with `GIT_OPTIONAL_LOCKS=0` and a 2-minute timeout; cancelling kills git with its children. Every call is logged with its duration –
   never stdin (messages, patches), never `user:pass@` (`GitCli.StripCredentials`).
-- **GitLocator**: `AppSettings.GitPath` → PATH → the usual places (Git for Windows, ThixGit's MinGit in `<data>/git`; macOS `/usr/bin/git`
-  only with the Xcode command line tools, Homebrew, /usr/local); older than `MinimumVersion` counts as missing (`GitService.MissingGitReason`).
+- **GitLocator**: `AppSettings.GitPath` → PATH (split with the separator of the platform asked about) → the usual places (Git for Windows,
+  ThixGit's MinGit in `<data>/git`; macOS `/usr/bin/git` only with the Xcode command line tools – only "installed" is remembered, so "Erneut
+  suchen" after `xcode-select --install` finds it –, Homebrew, /usr/local); older than `MinimumVersion` counts as missing
+  (`GitService.MissingGitReason`).
+- **Paths**: `GitParsers.NormalizePath` / `SamePath` are the one way to key and compare folders: full, no trailing separator, and on
+  macOS/Linux every symbolic link resolved like git does (`RealPath`, realpath(3) of the deepest existing folder + the missing rest) –
+  `/var/folders/…` (`$TMPDIR`), `/tmp` and linked code folders are `/private/…` / the target in git's output. RepositoryService, the tabs
+  (`MainWindow.NormalizeRoot`), `RepositoryView.SamePath`, UndoService and AutoFetchService go through it. Windows keeps paths as named.
+  Tests compare folders with it too (never `Path.GetFullPath` against git's output).
   `GitService.InstallGitAsync`: Windows downloads MinGit from the git-for-windows release (`MinGitInstaller`, hash checked), macOS runs
   `xcode-select --install`; both refused under DisableNetwork.
 - **Diffs**: `GitDiffParser` (CRLF kept apart in `DiffLine.HasCarriageReturn`, `FileDiff.TextEncoding` utf-8/latin1, > 5 MB or > 20 000
@@ -174,7 +188,13 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   password or token are refused (they would sync); `AddExistingAsync` strips `user:pass@` from origin, returns the existing record for a
   known folder and adopts a record with the same origin but no folder here. The first profile becomes the default; changing/deleting the
   default moves it to the first other profile by name; deleting a profile clears `ProfileId` in repositories. Signing keys: none → key
-  emptied, text with "PRIVATE KEY" refused. Account tokens only in SecretService (`AccountInput.Token`: null = keep, "" = remove).
+  emptied, text with "PRIVATE KEY" refused. Account tokens only in SecretService (`AccountInput.Token`: null = keep, "" = remove), **bound to
+  the address they were typed for**: the protected value is `<Kind>|<scheme>://<host>:<port>\n<token>` (`AccountService.OriginOf`, the
+  scheme's default port when none); `AccountService.Token`/`HasToken` give it only while the record still has that kind and address – an
+  address or kind changed on another computer (via the sync) leaves the token unused (`IsTokenForOtherAddress`, `TestAsync`: "Die Adresse des
+  Kontos hat sich geändert – bitte gib den Token auf diesem Computer neu ein."); changing the address here with the token kept moves the
+  binding along; a token from before the binding is bound to the address at its first read. Folders are kept as git writes them
+  (`RepositoryService.NormalizePath` = `GitParsers.NormalizePath`).
 - **Sync merge of folders** (`ThixGitSyncItems.Apply`): a repository record from the cloud whose entry for this computer is missing or
   different keeps this computer's folder and goes up again as Pending – only the own computer changes its own entry, so it converges.
 - **HostingService** (`Infrastructure/Hosting`: `GitHubClient` REST v3 – api.github.com or `<base>/api/v3` –, `GitLabClient` v4,
@@ -195,18 +215,35 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   pop --index`, branches/tags recreated with `update-ref` (annotated tags keep their tag object). Protected branches apply.
 - **ConflictService**: markers line by line with exactly seven characters (`ConflictFile.EndsWithLineEnding`, `ConflictRegion.BaseLabel`);
   Load/Save keep a UTF-8 BOM and Latin-1 files; Save = write + `GitService.MarkResolvedAsync`.
-- **Credentials (askpass)** – decided 15.12.2026: GIT_ASKPASS = SSH_ASKPASS = **ThixGit's own executable**, no wrapper script. git and ssh
-  run askpass as a program (no shell) with the prompt as the only argument; a `.cmd` is not reliably runnable by Git for Windows /
-  Win32-OpenSSH, a script in the data folder would need the exec bit and quarantine handling on macOS. `Program.Main` recognises the call
-  first thing (`AskpassPipe.IsInvocation`: `THIXGIT_ASKPASS_PIPE` set and the first argument not a `--…` option; `--askpass <prompt>` works
-  too), asks the running app through the pipe, prints the answer + newline (UTF-8) and ends with 0 – else prints nothing and ends with 1, so
-  git fails at once. No UI, no log, ~150 ms in the trimmed build. The pipe (`Infrastructure/AskpassPipe`): random name per start, Windows
-  named pipe with `CurrentUserOnly`, macOS/Linux a Unix socket `$TMPDIR/thixgit-<id>` (0600, peer user checked); one request per connection,
-  frames = int32 length + UTF-8 (`-1` = no answer), hand-written for the trimmer. `CredentialService.Start(exe)` (App start-up, only when the
-  process is ThixGit itself – never a test host) sets `GitCli.AskpassEnvironment` (+ `SSH_ASKPASS_REQUIRE=force`, `THIXGIT_ASKPASS_MODE`).
-  Answers: an account matching the host (github.com for GitHub, gitlab.com for GitLab, else the BaseUrl's host/port) with a token here →
-  user name = account user or `x-access-token` / `oauth2`, password = token; else `PromptRequested` (the dialog). In
-  `CredentialService.BeginBackground()` (AsyncLocal; the auto fetch) only accounts answer, `GCM_INTERACTIVE=never`. Answers are never logged.
+- **Credentials (credential helper + askpass)** – decided 15.12.2026, hardened the same day (review): **which token goes where is decided
+  only from git's credential protocol, never from prompt text.** Every git call gets (`CredentialService.AskpassVariables` via
+  `GitCli.AskpassEnvironment`):
+  - ThixGit as git's **last credential helper**: `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n` (appended to entries ThixGit's own
+    environment passes on) = `credential.helper=!'<ThixGit.exe>' --credential-helper` (git 2.31+; the person's own helpers – GCM,
+    osxkeychain – keep coming first, as before). git runs `<exe> --credential-helper get|store|erase` with its credential protocol on stdin
+    (protocol, host[:port], username – parsed by git from the URL it really connects to); `Program.Main` recognises it first
+    (`AskpassPipe.IsCredentialHelperInvocation`), sends `"credential\n" + the lines` through the pipe and prints the answer
+    (`username=…\npassword=…\n`) or nothing, always exit 0; store/erase are read and ignored. The app answers in
+    `CredentialService.CredentialHelperAnswer` → `ParseCredentialRequest` (http/https only, host = plain name / IPv4 / [IPv6] + port, else
+    nothing) → `AnswerCredential`: an account whose `OriginOf` has **exactly** this scheme (an https account never answers http and the other
+    way round), host and port (the scheme's default when none – no wildcard), whose token is here and bound to that address; user name = the
+    account's or `x-access-token` (GitHub) / `oauth2` (GitLab), password = the token; values with control characters are refused. In the
+    background and interactively alike (the helper never shows a dialog).
+  - GIT_ASKPASS = SSH_ASKPASS = **ThixGit's own executable** (no wrapper script: a `.cmd` is not reliably runnable by Git for Windows /
+    Win32-OpenSSH, a script would need the exec bit and quarantine handling on macOS) for everything else: ssh passphrases, host keys, ssh
+    passwords and http(s) hosts no account answered. Askpass prompts go to the dialog (`PromptRequested`) – **never to an account**: an
+    old git (before credential.sanitizePrompt) prints the URL's user name decoded (`https://github.com%2F@evil.example` → "Password for
+    'https://github.com/@evil.example'"), an old OpenSSH passes a server's prompt word for word. `Parse` gives a host only for a plain URL
+    (no '/', '?', '#', '@', ':' in the user, no '@' in the path); else the dialog names none and cannot "Als Konto merken". In
+    `CredentialService.BeginBackground()` (AsyncLocal; the auto fetch) askpass answers nothing, `GCM_INTERACTIVE=never`.
+  - git older than 2.31 ignores GIT_CONFIG_COUNT: then no account answers and git asks the dialog – safe, never a token by prompt text.
+  `AskpassPipe.IsInvocation`: `THIXGIT_ASKPASS_PIPE` set and the first argument not a `--…` option (`--askpass <prompt>` works too); it asks
+  the running app through the pipe, prints the answer + newline (UTF-8) and ends with 0 – else prints nothing and ends with 1, so git fails at
+  once. No UI, no log, ~150 ms in the trimmed build. The pipe (`Infrastructure/AskpassPipe`): random name per start, Windows named pipe with
+  `CurrentUserOnly`, macOS/Linux a Unix socket `$TMPDIR/thixgit-<id>` (0600, peer user checked); one request per connection, frames = int32
+  length + UTF-8 (`-1` = no answer), first line = askpass mode (`interactive`/`background`) or `credential`; hand-written for the trimmer.
+  `CredentialService.Start(exe)` (App start-up, only when the process is ThixGit itself – never a test host) sets `GitCli.AskpassEnvironment`
+  (+ `SSH_ASKPASS_REQUIRE=force`, `THIXGIT_ASKPASS_MODE`). Answers are never logged. The self test runs both round trips (askpass, helper).
 - **RepositoryWatcher** (Infrastructure, IDisposable): FileSystemWatcher (FSEvents on macOS) on the root; in the git dir only HEAD, index,
   refs/**, packed-refs, MERGE_HEAD, rebase-*, CHERRY_PICK_HEAD, REVERT_HEAD, FETCH_HEAD, config; 300 ms debounce; a check every second lets go
   of a deleted folder and picks it up again.
@@ -281,12 +318,12 @@ src/ThixGit.Core         (no UI) models, business layer (static classes), infras
   Graph/                 GraphTypes (GraphCommit, GraphSpan, GraphLine, GraphRow), GraphLayout (+ GraphCommits)
   Infrastructure/        ThixGitStore (SQLite thixgit.db) + EntityKinds, SettingsStore, TokenStore (DPAPI / Keychain), CloudClient, HttpClients,
                          ProcessRunner, AppPaths, AppInfo (+ CloudAppId), AppClock, Log, ProblemReports, GitCli, GitErrors, GitLocator,
-                         MinGitInstaller, GitParsers, GitDiffParser, GitPatchBuilder, AskpassPipe, RepositoryWatcher
+                         MinGitInstaller, GitParsers (+ RealPath), GitDiffParser, GitPatchBuilder, AskpassPipe, RepositoryWatcher, MacKeychain
     Hosting/             HostingClient (IHostingClient, HostingClients, HostingException), GitHubClient, GitLabClient, GiteaClient, RemoteAddress
   Platform/              FileSystemActions, WindowActivation, Windows/ShellLink
 src/ThixGit              (Avalonia app)
   App / Program          start-up, setup mode, single instance, tray, sync, updates, MatLauncher hand-over, askpass + auto fetch start;
-                         Program: the modes askpass and `--sequence-editor` come first (no UI)
+                         Program: the modes `--credential-helper`, askpass and `--sequence-editor` come first (no UI)
   TrayBehavior           "Anwendung ins Tray minimieren" (AppSettings.MinimizeToTray, installer.json `minimizeToTray` – on by default –,
                          `--minimize-to-tray=yes|no`, Einstellungen › Allgemein): on – the tray icon, the X hides the window, a start in the
                          background stays hidden, macOS: in the Dock only while the window is open –; off – no tray icon, closing ends ThixGit
@@ -347,7 +384,8 @@ tests/ThixGit.Tests      CoreTests, SyncTests, UiTests, PagesUiTests, Repository
   `0.1.42-20261215` (main), nightly `nightly-43-20261215` (dev), local `local-20261215` (everything else).
 - Branches: `main` = release, `dev` = nightly. **Commits are authored by Matthias Schmoldt only – no co-author trailers, no other
   names, no "generated with" lines.**
-- `.github/workflows/desktop.yml`: Windows (test, publish win-x64 single file = `ThixGitSetup.exe`, self test), macOS (test, publish
+- `.github/workflows/desktop.yml` (the Test steps and the macOS packaging at most 30 minutes, `--blame-hang-timeout 10m`): Windows (test,
+  publish win-x64 single file = `ThixGitSetup.exe`, self test), macOS (test, publish
   osx-arm64 + osx-x64, `package-macos.sh` → dmg/zip), publish (manifest `thixgit-update.json` with `installer`, rolling releases
   `release-channel` / `nightly-channel`, versioned release `v<version>` on main). GitHub Actions must be enabled for the repository
   (Settings › Actions › General) before the first push builds anything; `gh workflow run desktop.yml --ref dev` works before that.

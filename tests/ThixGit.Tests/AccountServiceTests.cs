@@ -132,6 +132,54 @@ public sealed class AccountServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task The_token_stays_with_the_address_it_was_typed_for()
+    {
+        var hoster = new FakeHoster();
+        HttpClients.HandlerForTests = hoster;
+        var account = AccountService.Create(new AccountInput { Name = "Firma", Kind = HostingKind.Gitea, BaseUrl = "https://git.firma.de", UserName = "anna", Token = "firma-token" });
+        Assert.Equal(("https", "git.firma.de", 443), AccountService.OriginOf(account));
+
+        // the record changes elsewhere (it comes through the sync): another host, http, another port or another kind – the token is not used
+        foreach (var changed in new[]
+                 {
+                     account with { BaseUrl = "https://git.privat.example" },
+                     account with { BaseUrl = "http://git.firma.de" },
+                     account with { BaseUrl = "https://git.firma.de:8443" },
+                     account with { Kind = HostingKind.GitLab },
+                 })
+        {
+            ThixGitStore.Save(changed);
+            Assert.Null(AccountService.Token(changed));
+            Assert.False(AccountService.HasToken(changed));
+            Assert.True(AccountService.IsTokenForOtherAddress(changed));
+            var origin = AccountService.OriginOf(changed)!.Value;
+            Assert.Null(CredentialService.AnswerCredential(new CredentialRequest(origin.Scheme, origin.Host, origin.Port, null)));
+        }
+
+        var moved = await Assert.ThrowsAsync<BusinessException>(() => AccountService.TestAsync(account.Id));
+        Assert.Equal(("Die Adresse des Kontos hat sich geändert – bitte gib den Token auf diesem Computer neu ein.", "Token"), (moved.Message, moved.Field));
+        Assert.Empty(hoster.Requests); // the token never went to the new address
+        await Assert.ThrowsAsync<BusinessException>(() => HostingService.RepositoriesAsync(account.Id, null));
+        Assert.Empty(hoster.Requests);
+
+        // back at its address: the token works again
+        ThixGitStore.Save(account);
+        Assert.Equal("firma-token", AccountService.Token(account));
+
+        // changed here (in the form, the token kept): the token now belongs to the new address
+        var updated = AccountService.Update(account.Id, AccountService.ToInput(account) with { BaseUrl = "https://git.firma.de:8443" });
+        Assert.Equal("firma-token", AccountService.Token(updated));
+        Assert.Equal(("anna", "firma-token"), CredentialService.AnswerCredential(new CredentialRequest("https", "git.firma.de", 8443, null)));
+        Assert.Null(CredentialService.AnswerCredential(new CredentialRequest("https", "git.firma.de", null, null)));
+
+        // a token kept before the binding (no address in it) is bound to the address the account has then
+        SecretService.Save(updated.SecretKey, "alt-token");
+        Assert.Equal("alt-token", AccountService.Token(updated));
+        ThixGitStore.Save(updated with { BaseUrl = "https://anders.example" });
+        Assert.Null(AccountService.Token(AccountService.Get(account.Id)!));
+    }
+
+    [Fact]
     public void The_policy_LockConfiguration_makes_the_accounts_read_only()
     {
         var account = AccountService.Create(new AccountInput { Name = "GitHub", Kind = HostingKind.GitHub, Token = "ghp_x" });

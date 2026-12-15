@@ -565,8 +565,8 @@ public sealed class PagesUiTests
         Assert.Equal((HostingKind.Gitea, "https://git.example.com", "anna"), (account.Kind, account.BaseUrl, account.UserName));
         Assert.Equal("token-123", AccountService.Token(account));
 
-        // now the account answers git itself
-        Assert.Equal("token-123", Wait(CredentialService.AnswerAsync("Password for 'https://anna@git.example.com': ", allowDialog: false)));
+        // now the account answers git itself (git's credential helper request for that host)
+        Assert.Equal(("anna", "token-123"), CredentialService.AnswerCredential(new CredentialRequest("https", "git.example.com", null, "anna")));
 
         // an ssh passphrase: hidden, nothing to remember
         var passphrase = new CredentialDialog(new CredentialPrompt("Enter passphrase for key '/home/anna/.ssh/id_ed25519': ", null, true, true));
