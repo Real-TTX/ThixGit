@@ -13,6 +13,12 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // git's sequence editor of an interactive rebase ("ThixGit --sequence-editor <plan> <todo>"): copy the plan, no UI, nothing else.
+        if (args.Length > 0 && args[0] == ThixGit.Core.Business.InteractiveRebase.SequenceEditorArgument)
+        {
+            return ThixGit.Core.Business.InteractiveRebase.RunSequenceEditor(args);
+        }
+
         // First of all: no error ends ThixGit without a report (and on Windows a message box).
         var isSnapshot = args.Contains(Snapshot.Argument);
         ThixGit.Core.Infrastructure.ProblemReports.Install(showMessageBox: !args.Contains(SelfTest.Argument) && !isSnapshot);

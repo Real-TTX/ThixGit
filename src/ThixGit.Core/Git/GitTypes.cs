@@ -70,7 +70,11 @@ public sealed record WorkingTreeStatus
 public sealed record RepositoryInfo(string Root, string GitDir, bool IsBare, string? HeadBranch, bool IsEmpty);
 
 public enum DiffLineKind { Context, Added, Removed, NoNewlineAtEnd }
-public sealed record DiffLine(DiffLineKind Kind, string Text, int? OldNumber, int? NewNumber);
+public sealed record DiffLine(DiffLineKind Kind, string Text, int? OldNumber, int? NewNumber)
+{
+    /// <summary>The line ended with "\r\n" in the file (Text never holds the '\r'; partial patches put it back).</summary>
+    public bool HasCarriageReturn { get; init; }
+}
 public sealed record DiffHunk(int OldStart, int OldCount, int NewStart, int NewCount, string Header, IReadOnlyList<DiffLine> Lines);
 public sealed record FileDiff
 {
@@ -83,6 +87,9 @@ public sealed record FileDiff
     public string? NewMode { get; init; }
     public IReadOnlyList<DiffHunk> Hunks { get; init; } = [];
     public string RawPatchHeader { get; init; } = "";   // "diff --git …" up to the first @@ (for building partial patches)
+
+    /// <summary>How git's output was decoded: "utf-8", or "latin1" when it was no valid UTF-8 (every byte kept, so partial patches still apply).</summary>
+    public string TextEncoding { get; init; } = "utf-8";
 }
 
 public enum DiffSource { WorkingTree /* index → worktree */, Index /* HEAD → index */, Commit /* first parent → commit */, Range /* from → to */ }
@@ -131,6 +138,33 @@ public sealed class GitException(string message, string details, int exitCode) :
     public bool IsAuthenticationFailure { get; init; }
     public bool IsNetworkFailure { get; init; }
     public bool IsRejected { get; init; }                // push rejected (non-fast-forward)
+
+    /// <summary>What went wrong, as far as git's message tells (Unknown otherwise).</summary>
+    public GitFailure Failure { get; init; }
+}
+
+/// <summary>The kinds of failure GitCli recognises in git's error output (LC_ALL=C, so English).</summary>
+public enum GitFailure
+{
+    Unknown,
+    GitMissing,
+    NotARepository,
+    UnsafeRepository,
+    Authentication,
+    Network,
+    Rejected,
+    LocalChangesWouldBeOverwritten,
+    UncommittedChanges,
+    NothingToCommit,
+    NotFullyMerged,
+    AlreadyExists,
+    NotFound,
+    Conflict,
+    Locked,
+    MissingIdentity,
+    SigningFailed,
+    NoCommits,
+    Timeout,
 }
 
 public sealed record GitInstallation(string Path, Version Version, string Source /* settings, PATH, bundled, … */);
