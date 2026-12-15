@@ -132,12 +132,16 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   `RepositoryFolderTests` (project folders with real git: nested layouts and the depth, excludes and hidden folders, a repository inside a
   repository, a worktree, a submodule, a junction/symlink loop, adopting by origin, the ignored list, missing + RemoveMissing + a vanished
   folder, deleting with/without repositories, the form's fields, the lock and the background's NotAdded, AutoAdd off, the watcher's filter and
-  events, Start/Stop), `FolderUiTests` (the tabs Repositories | Projektordner, a folder added through its page and scanned with progress
+  events, Start/Stop; review fixes: known repositories join, folded menu groups forgotten, Ignored kept by Update + Unignore, unique names,
+  scanFollows – no background scan racing the form's –, Stop cancels the person's scan, a folder removed during its scan), `FolderUiTests`
+  (the tabs Repositories | Projektordner, a folder added through its page and scanned with progress
   and result, the form's errors at their fields and tabs, depth / excludes / switches saved, a folder of another computer asking for this
   computer's folder, removing a folder with / without its repositories, "Nicht mehr aufnehmen" from the list and "Wieder aufnehmen", what a
   background scan found but did not add waiting on the folder's page, the list's filter / sort / folder column, the picker's sections and
-  search, the notification texts, start-up never starting the scans in a test host), `SyncTests` also with the services on two computers (and a project folder with each computer's own folder: the second
-  computer's scan adopts the same records by origin). `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots. The whole suite (362 tests) takes ~10 minutes
+  search, the notification texts, `FolderScanNotifier` – told once, nothing under the lock or while shown –, a scan that ends after the page
+  moved to another folder, the page following background scans without touching its fields, the list and page listening only while shown,
+  the picker's actions leading to the tab Repositories, the lock on the page and in the picker, "heute, 12:32"), `SyncTests` also with the services on two computers (and a project folder with each computer's own folder: the second
+  computer's scan adopts the same records by origin). `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots. The whole suite (374 tests) takes ~10 minutes
   on Windows (real git; the snapshot test alone ~3).
 - **Snapshots:** `dotnet run --project src/ThixGit -- --snapshot docs/images` draws every window headless (light, dark, 1x, ~3 minutes,
   120 files) from ONE sample, `SampleRepositories` (real git repositories with fixed authors and dates in the snapshot's data folder:
@@ -281,9 +285,13 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   1–8; patterns without separators; Ignored relative) and the configuration lock. `ScanAsync(folderId, progress, ct)` / `ScanAllAsync` (one
   scan at a time, `FolderWalker`): up to ScanDepth, a folder with `.git` (folder or file) is a repository and is not gone into, bare ones
   skipped, excluded names and hidden folders left out, links followed after the direct folders with a real-path set (loops end),
-  unreadable folders = errors; a known folder here costs no git, the Ignored list is skipped, the rest goes through
-  `RepositoryService.AddFolderAsync` (the one place of validation, origin stripping, dedup and adoption by origin; a NEW record gets FolderId,
-  Group, ProfileId). `LastScan(id)` keeps every folder's last result (with `ScannedAt`) in memory for the list; `FolderContaining(record)`
+  unreadable folders = errors; a known folder here costs no git (one without a project folder – added by hand, or its folder is gone –
+  joins this one in a scan that writes: FolderId, the folder's group / profile only where its own are empty), the Ignored list is skipped,
+  the rest goes through `RepositoryService.AddFolderAsync` (the one place of validation, origin stripping, dedup and adoption by origin; a
+  NEW record gets FolderId, Group, ProfileId; a folder removed during its scan gets nothing more). Names are unique (case ignored).
+  `Create/Update(…, scanFollows)`: the caller scans right after, so no background scan of that write (the form); `Ignored = null` in the input
+  (also `ToInput`'s) keeps the stored list, `UnignoreRepository` takes one entry off. `Stop` also cancels the person's scans. Every record
+  that leaves the list goes through `RepositoryService.DeleteRecord` (the folded menu groups go along). `LastScan(id)` keeps every folder's last result (with `ScannedAt`) in memory for the list; `FolderContaining(record)`
   / `RelativePath` tell the UI whether removing a repository is "Nicht mehr aufnehmen". Missing (folder here inside the project folder gone): marked, or with RemoveMissing this computer's folder (the record
   when no computer is left) goes; a project folder gone or not set here = `Problem`, nothing touched. `RepositoryService.Delete` of a record
   with a FolderId remembers it in Ignored; `IgnoreRepository` does it for any repository inside a project folder. `Start/Stop` (the app –
@@ -291,9 +299,10 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   files up to the depth, nothing inside a repository, 2 s debounce), a scan of all at start and every 15 minutes, `Scanned` after every
   scan; background scans add only with AutoAdd and write nothing under LockConfiguration (`NotAdded`). The app starts it in
   `App.StartGitServices` next to the auto fetch – only when `App.IsThixGitProcess` (like the askpass pipe; never a test host or the
-  snapshot) – and stops it at exit; a background scan with news is a notification (`Texts.FolderScanNotice`: "2 neue Repositories in
-  Source" → `MainWindow.ShowFolderRepositories`, "… gefunden – hinzufügen?" → `MainWindow.ShowFolder` on its tab Repositories; none while
-  the window shows that folder, `IsShowingFolder`).
+  snapshot) – and stops it at exit; a background scan with news is a notification (`FolderScanNotifier` + `Texts.FolderScanNotice`: "2 neue
+  Repositories in Source" → `MainWindow.ShowFolderRepositories`, "… gefunden – hinzufügen?" → `MainWindow.ShowFolder` on its tab
+  Repositories – each found path told once per run, nothing found is offered under LockConfiguration; none while the window shows that
+  folder, `IsShowingFolder` – its page and the tab Projektordner follow the scans themselves).
 - **HostingService** (`Infrastructure/Hosting`: `GitHubClient` REST v3 – api.github.com or `<base>/api/v3` –, `GitLabClient` v4,
   `GiteaClient` v1 also for MatGit; `RemoteAddress` parses https/ssh/scp forms to one `Key`): JSON read with `JsonDocument`, written with
   `Utf8JsonWriter` – no reflection, safe for the trimmer. `Match(remoteUrl)` → `HostedRepository` via `AccountService.ForHost` (port must
@@ -415,10 +424,14 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   `FolderScanLine`: running bar, where, Abbrechen), Bearbeiten, ‹gap› Entfernen – `ConfirmDialog.AskWithOptionAsync` with "Seine Repositories
   auch aus der Liste nehmen"), `FolderForm` (Allgemein: name, folder + picker, description, group, profile – a folder synced without a path
   here shows `HereNote` and asks for it; Durchsuchen: depth 1–8, excludes as chips + Hinzufügen + Standard, AutoAdd, RemoveMissing;
-  Repositories – hidden until saved –: Jetzt durchsuchen (saves first) with progress, six tiles Aufgenommen / Übernommen / Bekannt / Fehlen /
-  Ausgelassen / Fehler, the folder's repositories vorhanden / fehlt / nicht auf diesem Computer, "Gefunden, noch nicht aufgenommen" with
-  Aufnehmen, "Nicht mehr aufnehmen" with Wieder aufnehmen (saves + scans), errors; a new folder is scanned right after Speichern; `Rows` for
-  tests). RepositoryForm (Allgemein | Remote | Profil), ProfilesPage + ProfileForm (Allgemein | Signieren),
+  Repositories – hidden until saved –: Jetzt durchsuchen (secondary; saves first) with progress, tiles Aufgenommen / Bekannt always and
+  Übernommen / Fehlen / Ausgelassen / Fehler when not 0, the folder's repositories vorhanden / fehlt / nicht auf diesem Computer, "Gefunden,
+  noch nicht aufgenommen" with Aufnehmen, "Nicht mehr aufnehmen" with Wieder aufnehmen (saves, `UnignoreRepository`, scans), errors; a new
+  folder is scanned right after Speichern; Speichern never writes the Ignored list; Zurück / Entfernen wait for its scan; moving to another
+  folder cancels the scan and nothing of it lands there; while shown it follows `Scanned` and `DataEvents` (never its fields); under the lock
+  the section buttons are off with the lock as reason; `Rows` for tests). Scans run off the UI thread (`FolderScanLine.RunAsync`); the
+  list, the page and the window coalesce DataEvents to one reload per burst; the list and the page listen to the static events only while
+  attached. The picker's Hinzufügen / Klonen / Neu / Verwalten show the tab Repositories (`ShowRepositoryList`) and are off under the lock. RepositoryForm (Allgemein | Remote | Profil), ProfilesPage + ProfileForm (Allgemein | Signieren),
   AccountsPage + AccountForm (Allgemein | Zugang), GitSetupPage, SettingsPage (+ `.Git`: tabs Git and Darstellung). Every list: ListToolbar
   above, DataTable + Pager, actions below left with `PageLayout.Delete()`'s gap. Per-instance test hooks (`PickFolder`, `PathDisplay`,
   `DialogOpening`, …), no static UI state.
@@ -546,7 +559,7 @@ src/ThixGit              (Avalonia app)
   Tray/ Setup/           TrayIcon (state, Open, recent repositories, Alle abrufen, Auto-Fetch pausieren, log folder, update, Beenden),
                          ThixGitSetup (the setup assistant on Windows)
   UiWatchdog, UpdateCoordinator, SelfTest, Snapshot (+ .RepositoryView/.Diff), SampleRepositories (the one sample of the snapshots),
-  Texts (German words of model values), Ui
+  Texts (German words of model values), FolderScanNotifier (a Projektordner's news told once), Ui
 tests/ThixGit.Tests      CoreTests, SyncTests, UiTests, PagesUiTests, FolderUiTests, RepositoryViewTests, RepositoryViewFlowTests, LayoutUiTests, DiffUiTests, SeamUiTests, PlatformTests,
                          UpdateChannelTests, GitEngine*Tests, UndoTests, ConflictTests, CredentialTests, WatcherTests, AutoFetchTests, GraphLayoutTests, GraphViewTests, RepositoryServiceTests,
                          RepositoryFolderTests, ProfileServiceTests, AccountServiceTests, HostingTests; TestData, TestRepo, FakeCloud = MatCloud's general sync

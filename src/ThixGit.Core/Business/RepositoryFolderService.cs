@@ -42,6 +42,12 @@ public static class RepositoryFolderService
     private static Timer? _timer;
     private static CancellationTokenSource? _running;
 
+    /// <summary>Folders a write is saving whose caller scans them right after (Create/Update with scanFollows): no background scan for that change.</summary>
+    private static readonly HashSet<Guid> ScanFollows = [];
+
+    /// <summary>Cancelled by <see cref="Stop"/> (the app ends): the person's scans stop too, before the store closes.</summary>
+    private static CancellationTokenSource _exit = new();
+
     /// <summary>After every scan (also in the background), on the thread that scanned: the UI posts to its thread.</summary>
     public static event EventHandler<FolderScanResult>? Scanned;
 
@@ -108,28 +114,62 @@ public static class RepositoryFolderService
         Group = folder.Group,
         ProfileId = folder.ProfileId,
         RemoveMissing = folder.RemoveMissing,
-        Ignored = folder.Ignored.ToList(),
+        Ignored = null, // kept by Update: "Nicht mehr aufnehmen" has its own calls
     };
 
     // ---- writing ---------------------------------------------------------------------------------------------------
 
-    /// <summary>Creates a project folder (this computer's folder is required). Scan it afterwards with <see cref="ScanAsync"/>.</summary>
-    public static RepositoryFolder Create(RepositoryFolderInput input)
+    /// <summary>
+    /// Creates a project folder (this computer's folder is required). Scan it afterwards with <see cref="ScanAsync"/>. While <see cref="Start"/>
+    /// runs, a new folder is scanned in the background at once – unless <paramref name="scanFollows"/> says the caller scans it itself (the
+    /// form: else two scans race and the person's one finds nothing new).
+    /// </summary>
+    public static RepositoryFolder Create(RepositoryFolderInput input, bool scanFollows = false)
     {
         AccessPolicy.EnsureConfigurationEditable();
         var valid = Validate(input, null, requirePath: true);
         var folder = Apply(new RepositoryFolder(), valid);
         Log.Info($"Project folder {folder.Id} created");
-        return DataWrites.Save(folder);
+        return SaveFolder(folder, scanFollows);
     }
 
-    /// <summary>Changes a project folder; an empty <see cref="RepositoryFolderInput.LocalPath"/> removes only this computer's folder.</summary>
-    public static RepositoryFolder Update(Guid id, RepositoryFolderInput input)
+    /// <summary>
+    /// Changes a project folder; an empty <see cref="RepositoryFolderInput.LocalPath"/> removes only this computer's folder, a null
+    /// <see cref="RepositoryFolderInput.Ignored"/> keeps the stored list. A changed folder, depth or exclude list is scanned in the background
+    /// (while <see cref="Start"/> runs) unless <paramref name="scanFollows"/>.
+    /// </summary>
+    public static RepositoryFolder Update(Guid id, RepositoryFolderInput input, bool scanFollows = false)
     {
         AccessPolicy.EnsureConfigurationEditable();
         var current = Get(id) ?? throw NotFound();
         var valid = Validate(input, id, requirePath: false);
-        return DataWrites.Save(Apply(current, valid));
+        return SaveFolder(Apply(current, valid), scanFollows);
+    }
+
+    private static RepositoryFolder SaveFolder(RepositoryFolder folder, bool scanFollows)
+    {
+        if (!scanFollows)
+        {
+            return DataWrites.Save(folder);
+        }
+
+        // DataEvents are raised inside Save, on this thread: OnDataChanged sees the mark while it syncs the watchers
+        lock (RunGate)
+        {
+            ScanFollows.Add(folder.Id);
+        }
+
+        try
+        {
+            return DataWrites.Save(folder);
+        }
+        finally
+        {
+            lock (RunGate)
+            {
+                ScanFollows.Remove(folder.Id);
+            }
+        }
     }
 
     /// <summary>
@@ -148,7 +188,7 @@ public static class RepositoryFolderService
         {
             if (removeRepositories)
             {
-                DataWrites.Delete(record);
+                RepositoryService.DeleteRecord(record);
             }
             else
             {
@@ -174,7 +214,7 @@ public static class RepositoryFolderService
         {
             if (RelativeIn(folder, record) is { } relative)
             {
-                DataWrites.Delete(record);
+                RepositoryService.DeleteRecord(record);
                 AddIgnored(folder, relative);
                 Log.Info($"Repository {repositoryId} removed and no longer taken by project folder {folder.Id}");
                 return;
@@ -182,6 +222,25 @@ public static class RepositoryFolderService
         }
 
         throw new BusinessException("Das Repository liegt in keinem Projektordner.");
+    }
+
+    /// <summary>
+    /// "Wieder aufnehmen": the path (relative to the folder, '/' or '\') leaves the folder's <see cref="RepositoryFolder.Ignored"/> list – only
+    /// this entry, whatever other computers added meanwhile stays. The next scan takes the repository in again (scan it right after).
+    /// </summary>
+    public static RepositoryFolder UnignoreRepository(Guid folderId, string relative)
+    {
+        AccessPolicy.EnsureConfigurationEditable();
+        ArgumentNullException.ThrowIfNull(relative);
+        var folder = Get(folderId) ?? throw NotFound();
+        var entry = relative.Trim().Replace('\\', '/').Trim('/');
+        if (!folder.Ignored.Contains(entry, PathComparer))
+        {
+            return folder;
+        }
+
+        Log.Info($"Project folder {folderId} takes a repository in again");
+        return DataWrites.Save(folder with { Ignored = folder.Ignored.Where(each => !string.Equals(each, entry, PathComparison)).ToList() });
     }
 
     /// <summary>RepositoryService.Delete of a repository a folder brought: the folder remembers it (the policy was checked there).</summary>
@@ -212,21 +271,51 @@ public static class RepositoryFolderService
     {
         AccessPolicy.EnsureConfigurationEditable();
         var folder = Get(folderId) ?? throw NotFound();
-        return await ScanLockedAsync(folder.Id, write: true, addNew: true, background: false, progress, cancellationToken);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ExitToken());
+        return await ScanLockedAsync(folder.Id, write: true, addNew: true, background: false, progress, linked.Token);
     }
 
     /// <summary>Scans every project folder set on this computer (<see cref="ScanAsync"/> one after the other).</summary>
     public static async Task<IReadOnlyList<FolderScanResult>> ScanAllAsync(IProgress<FolderScanProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         AccessPolicy.EnsureConfigurationEditable();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ExitToken());
         var results = new List<FolderScanResult>();
         var computer = SettingsService.ComputerId;
         foreach (var folder in List().Where(folder => folder.PathOn(computer) is not null))
         {
-            results.Add(await ScanLockedAsync(folder.Id, write: true, addNew: true, background: false, progress, cancellationToken));
+            results.Add(await ScanLockedAsync(folder.Id, write: true, addNew: true, background: false, progress, linked.Token));
         }
 
         return results;
+    }
+
+    private static CancellationToken ExitToken()
+    {
+        lock (RunGate)
+        {
+            return _exit.Token;
+        }
+    }
+
+    /// <summary>Holds the scans back until disposed (tests: a scan that waits while the page moves on).</summary>
+    internal static async Task<IDisposable> HoldScansForTestsAsync()
+    {
+        await ScanGate.WaitAsync();
+        return new GateRelease();
+    }
+
+    private sealed class GateRelease : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+            {
+                ScanGate.Release();
+            }
+        }
     }
 
     /// <summary>A scan in the background: adds only with AutoAdd, writes nothing under LockConfiguration; never throws.</summary>
@@ -315,16 +404,31 @@ public static class RepositoryFolderService
         }
 
         var profileId = folder.ProfileId is { } id && ProfileService.Get(id) is not null ? folder.ProfileId : null;
+        var folderIds = List().Select(each => each.Id).ToHashSet();
         foreach (var candidate in walk.Repositories)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var isIgnored = folder.Ignored.Contains(candidate.Relative, PathComparer);
             if (byPath.TryGetValue(RepositoryService.NormalizePath(candidate.Path), out var already))
             {
+                // already in the list (added by hand before the folder was, or its folder is gone): it joins this folder – the folder's page,
+                // the filter and the picker count it; its own group and profile stay, empty ones take the folder's
+                if (write && !isIgnored && (already.FolderId is not { } owner || (owner != folder.Id && !folderIds.Contains(owner))))
+                {
+                    already = DataWrites.Save(already with
+                    {
+                        FolderId = folder.Id,
+                        Group = already.Group.Trim().Length == 0 ? folder.Group : already.Group,
+                        ProfileId = already.ProfileId ?? profileId,
+                    });
+                    Log.Info($"Repository {already.Id} joined project folder {folder.Id}");
+                }
+
                 known.Add(already);
                 continue;
             }
 
-            if (folder.Ignored.Contains(candidate.Relative, PathComparer))
+            if (isIgnored)
             {
                 ignored.Add(candidate.Relative);
                 continue;
@@ -334,6 +438,13 @@ public static class RepositoryFolderService
             {
                 notAdded.Add(candidate.Path);
                 continue;
+            }
+
+            if (Get(folder.Id) is null)
+            {
+                // removed while this scan ran: add nothing more with its id and group
+                Log.Info($"Project folder {folder.Id} was removed during its scan");
+                return result with { Problem = NotFound().Message, Added = added, Adopted = adopted, Known = known, Errors = errors };
             }
 
             try
@@ -396,11 +507,12 @@ public static class RepositoryFolderService
             var paths = RepositoryService.WithPath(record.Paths, computer, null);
             if (paths.Count == 0)
             {
-                DataWrites.Delete(record);
+                RepositoryService.DeleteRecord(record);
             }
             else
             {
                 DataWrites.Save(record with { Paths = paths });
+                RepositoryService.ForgetCollapsedNavGroups(path);
             }
 
             removed.Add(record with { IsMissingHere = true });
@@ -444,11 +556,13 @@ public static class RepositoryFolderService
         }
     }
 
-    /// <summary>Stops the watchers and the timer; a scan that runs is cancelled.</summary>
+    /// <summary>Stops the watchers and the timer; a scan that runs is cancelled – also one the person started (the app ends).</summary>
     public static void Stop()
     {
         lock (RunGate)
         {
+            _exit.Cancel(); // not disposed: a scan that ends meanwhile may still look at its token
+            _exit = new CancellationTokenSource();
             if (_timer is null)
             {
                 return;
@@ -553,7 +667,7 @@ public static class RepositoryFolderService
                 }
             };
             Watchers[folder.Id] = (watcher, key);
-            if (scanNew && CurrentToken() is { } running)
+            if (scanNew && !ScanFollows.Contains(folderId) && CurrentToken() is { } running)
             {
                 _ = Task.Run(() => ScanInBackgroundAsync(folderId, running));
             }
@@ -562,7 +676,7 @@ public static class RepositoryFolderService
 
     // ---- validation ------------------------------------------------------------------------------------------------
 
-    private sealed record ValidFolder(RepositoryFolderInput Input, string? Root, List<string> Excludes, List<string> Ignored, string Group);
+    private sealed record ValidFolder(RepositoryFolderInput Input, string? Root, List<string> Excludes, List<string>? Ignored, string Group);
 
     private static ValidFolder Validate(RepositoryFolderInput input, Guid? id, bool requirePath)
     {
@@ -601,6 +715,12 @@ public static class RepositoryFolderService
             throw new BusinessException($"Der Name ist zu lang (höchstens {MaxNameLength} Zeichen).", nameof(RepositoryFolderInput.Name));
         }
 
+        // the name is what the filter, the picker's sections and the notifications show: two alike could not be told apart
+        if (List().FirstOrDefault(other => other.Id != id && string.Equals(other.Name.Trim(), name, StringComparison.CurrentCultureIgnoreCase)) is { } twin)
+        {
+            throw new BusinessException($"Es gibt schon einen Projektordner „{twin.Name}“ – bitte wähle einen anderen Namen.", nameof(RepositoryFolderInput.Name));
+        }
+
         if (input.Description.Length > MaxDescriptionLength)
         {
             throw new BusinessException($"Die Beschreibung ist zu lang (höchstens {MaxDescriptionLength} Zeichen).", nameof(RepositoryFolderInput.Description));
@@ -624,7 +744,7 @@ public static class RepositoryFolderService
         }
 
         return new ValidFolder(input with { Name = name }, root, ValidateExcludes(input.Excludes),
-            ValidateIgnored(input.Ignored), group);
+            input.Ignored is null ? null : ValidateIgnored(input.Ignored), group);
     }
 
     /// <summary>A project folder may neither lie in another one of this computer nor contain one (a repository would belong to two).</summary>
@@ -693,10 +813,10 @@ public static class RepositoryFolderService
     }
 
     /// <summary>Paths relative to the folder, '/' as separator, never leaving it.</summary>
-    private static List<string> ValidateIgnored(IReadOnlyList<string>? ignored)
+    private static List<string> ValidateIgnored(IReadOnlyList<string> ignored)
     {
         var valid = new List<string>();
-        foreach (var raw in ignored ?? [])
+        foreach (var raw in ignored)
         {
             var relative = (raw ?? "").Trim().Replace('\\', '/').Trim('/');
             if (relative.Length == 0)
@@ -733,7 +853,7 @@ public static class RepositoryFolderService
             Group = valid.Group,
             ProfileId = input.ProfileId,
             RemoveMissing = input.RemoveMissing,
-            Ignored = valid.Ignored,
+            Ignored = valid.Ignored ?? folder.Ignored,
         };
     }
 

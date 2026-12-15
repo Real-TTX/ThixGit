@@ -58,8 +58,12 @@ public sealed record RepositoryFolderInput
 
     public bool RemoveMissing { get; init; }
 
-    /// <summary>The repositories not taken again (paths relative to the folder) – removing one lets the next scan add it again.</summary>
-    public IReadOnlyList<string> Ignored { get; init; } = [];
+    /// <summary>
+    /// The repositories not taken again (paths relative to the folder) – removing one lets the next scan add it again. Null (the default, also
+    /// ToInput's): Update keeps the stored list – a form never writes back a list another computer changed meanwhile (it uses
+    /// IgnoreRepository / UnignoreRepository); Create starts with none.
+    /// </summary>
+    public IReadOnlyList<string>? Ignored { get; init; }
 }
 
 /// <summary>The form of a Git identity (Profile › Anlegen/Bearbeiten).</summary>

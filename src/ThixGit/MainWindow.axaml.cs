@@ -43,6 +43,7 @@ public partial class MainWindow : MatWindow
     private readonly MatNavItem _navProfiles;
     private readonly MatNavItem _navAccounts;
     private readonly MatNavItem _navSettings;
+    private int _recordsRefreshQueued;
 
     public MainWindow()
     {
@@ -132,7 +133,18 @@ public partial class MainWindow : MatWindow
 
             RefreshCloudStatus();
         });
-        DataEvents.Changed += (_, _) => Ui.Post(RefreshRecords);
+        DataEvents.Changed += (_, _) =>
+        {
+            // one refresh per burst (a Projektordner's scan adds its repositories one by one, from its thread)
+            if (Interlocked.Exchange(ref _recordsRefreshQueued, 1) == 0)
+            {
+                Ui.Post(() =>
+                {
+                    Interlocked.Exchange(ref _recordsRefreshQueued, 0);
+                    RefreshRecords();
+                });
+            }
+        };
         ApplySidebar();
         ApplyGitInstallation(GitService.Installation);
     }
@@ -235,6 +247,19 @@ public partial class MainWindow : MatWindow
 
         _repositories.Value.OpenRoot = CurrentRepository;
         Select(_navRepositories, _repositories.Value);
+    }
+
+    /// <summary>
+    /// The page Repositories on its tab Repositories, a form or a Projektordner's page left (the picker's Hinzufügen / Klonen / Neu / Verwalten:
+    /// their results show in that tab).
+    /// </summary>
+    public void ShowRepositoryList()
+    {
+        ShowRepositories();
+        if (!IsGitMissing)
+        {
+            _repositories.Value.ShowRepositoryList();
+        }
     }
 
     /// <summary>The repositories a Projektordner brought (the list filtered to it) – a notification "2 neue Repositories in Source".</summary>

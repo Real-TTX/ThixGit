@@ -25,7 +25,7 @@ namespace ThixGit.Pages;
 /// </summary>
 public sealed class FolderForm : UserControl
 {
-    /// <summary>The width of the columns of Allgemein and Durchsuchen (the same in both tabs).</summary>
+    /// <summary>The width of the columns of Allgemein, Durchsuchen and Repositories (the same in every tab).</summary>
     private const double FormWidth = 680;
 
     private readonly TextBlock _title = new();
@@ -46,19 +46,21 @@ public sealed class FolderForm : UserControl
     private readonly Button _resetExcludes = PageLayout.Button("restore", "Standard");
     private readonly CheckBox _autoAdd = FormFields.Check("Neue Repositories automatisch aufnehmen");
     private readonly CheckBox _removeMissing = FormFields.Check("Verschwundene Repositories aus der Liste nehmen");
-    private readonly Button _scanButton = PageLayout.Primary("search", "Jetzt durchsuchen");
+    private readonly Button _scanButton = PageLayout.Button("search", "Jetzt durchsuchen");
     private readonly TextBlock _lastScan = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     private readonly FolderScanLine _scanLine = new();
-    private readonly UniformGrid _tiles = new() { Columns = 6, Margin = new Thickness(0, 0, 0, 18), IsVisible = false };
+    private readonly Grid _tiles = new() { ColumnSpacing = 8, Margin = new Thickness(0, 0, 0, 18), IsVisible = false };
     private readonly StackPanel _sections = new() { Spacing = 18 };
     private readonly Button _saveButton = PageLayout.Primary("save", "Speichern");
+    private readonly Button _backButton = PageLayout.Back();
     private readonly Button _deleteButton = PageLayout.Delete("Entfernen");
     private readonly TabItem _repositoriesTab;
     private readonly List<string> _excludes = [];
-    private readonly List<string> _ignored = [];
     private RepositoryFolder? _record;
     private IReadOnlyList<GitProfile> _profiles = [];
     private bool _groupTouched;
+    private bool _listening;
+    private int _refreshQueued;
 
     public FolderForm()
     {
@@ -132,7 +134,7 @@ public sealed class FolderForm : UserControl
         scanBar.Children.Add(_lastScan);
         var repositories = new StackPanel
         {
-            MaxWidth = 900,
+            Width = FormWidth, // the same column as Allgemein and Durchsuchen
             HorizontalAlignment = HorizontalAlignment.Left,
             Margin = new Thickness(0, 12, 0, 0),
             Children = { scanBar, _scanLine, _tiles, _sections },
@@ -142,10 +144,80 @@ public sealed class FolderForm : UserControl
 
         _saveButton.IsDefault = true;
         _saveButton.Click += async (_, _) => await SaveAndCloseAsync();
-        var back = PageLayout.Back();
-        back.Click += (_, _) => Closed?.Invoke(this, null);
+        _backButton.Click += (_, _) => Closed?.Invoke(this, null);
         _deleteButton.Click += async (_, _) => await DeleteAsync();
-        Content = PageLayout.Form(PageLayout.Header(_title, _subtitle), _message, _tabs, new ActionBar { Children = { _saveButton, back, _deleteButton } });
+        _scanLine.RunningChanged += (_, _) => UpdateActions();
+        Content = PageLayout.Form(PageLayout.Header(_title, _subtitle), _message, _tabs, new ActionBar { Children = { _saveButton, _backButton, _deleteButton } });
+
+        // what a scan in the background found or added, and changes by the sync, show on the page while it is shown (no notification is
+        // made for the folder the page shows); static events – listened to only while attached, so a page that is gone is not kept alive
+        AttachedToVisualTree += (_, _) =>
+        {
+            if (_listening)
+            {
+                return;
+            }
+
+            _listening = true;
+            RepositoryFolderService.Scanned += OnScanned;
+            DataEvents.Changed += OnDataChanged;
+            QueueRefresh();
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _listening = false;
+            RepositoryFolderService.Scanned -= OnScanned;
+            DataEvents.Changed -= OnDataChanged;
+        };
+    }
+
+    /// <summary>Whether the page listens to the scans and the data (only while it is shown).</summary>
+    internal bool IsListening => _listening;
+
+    private void OnScanned(object? sender, FolderScanResult result) => Ui.Post(() =>
+    {
+        if (_listening && _record?.Id == result.FolderId && RepositoryFolderService.Get(result.FolderId) is not null)
+        {
+            Result = result;
+            Refresh();
+        }
+    });
+
+    private void OnDataChanged(object? sender, DataChange change)
+    {
+        if (change.Kind is Core.Infrastructure.EntityKind.Repository or Core.Infrastructure.EntityKind.Folder)
+        {
+            QueueRefresh();
+        }
+    }
+
+    /// <summary>One refresh per burst: a scan adds its repositories one by one (each a DataEvent), the page reads once.</summary>
+    private void QueueRefresh()
+    {
+        if (Interlocked.Exchange(ref _refreshQueued, 1) == 1)
+        {
+            return;
+        }
+
+        Ui.Post(() =>
+        {
+            Interlocked.Exchange(ref _refreshQueued, 0);
+            if (_listening && _record is not null)
+            {
+                Refresh();
+            }
+        });
+    }
+
+    /// <summary>The saved folder read again and the state shown – never the fields the person may be editing.</summary>
+    private void Refresh()
+    {
+        if (_record is { } folder && RepositoryFolderService.Get(folder.Id) is { } current)
+        {
+            _record = current;
+        }
+
+        ShowState();
     }
 
     /// <summary>The form closed: a message for the list and the folder to select (null: "Zurück").</summary>
@@ -198,8 +270,10 @@ public sealed class FolderForm : UserControl
     /// <summary>The excluded names as the form holds them.</summary>
     public IReadOnlyList<string> Excludes => _excludes;
 
-    /// <summary>The paths "Nicht mehr aufnehmen" as the form holds them.</summary>
-    public IReadOnlyList<string> Ignored => _ignored;
+    /// <summary>The paths "Nicht mehr aufnehmen" of the saved folder (the form never writes them back: "Wieder aufnehmen" has its own call).</summary>
+    public IReadOnlyList<string> Ignored => _record?.Ignored ?? [];
+
+    public Button BackButton => _backButton;
 
     public CheckBox AutoAddBox => _autoAdd;
 
@@ -221,6 +295,12 @@ public sealed class FolderForm : UserControl
 
     public void Load(RepositoryFolder? folder, RepositoryFolderInput input)
     {
+        if (_scanLine.IsRunning && _record?.Id != folder?.Id)
+        {
+            // the page moves to another folder (a notification, the picker): the scan of the one before stops – its result would land here
+            _scanLine.Cancel();
+        }
+
         _record = folder;
         _message.Hide();
         FormErrors.ShowError(this, null, "");
@@ -244,8 +324,6 @@ public sealed class FolderForm : UserControl
         _excludes.AddRange(input.Excludes);
         _excludeBox.Text = "";
         BuildExcludes();
-        _ignored.Clear();
-        _ignored.AddRange(input.Ignored);
         _autoAdd.IsChecked = input.AutoAdd;
         _removeMissing.IsChecked = input.RemoveMissing;
         Result = folder is null ? null : RepositoryFolderService.LastScan(folder.Id);
@@ -281,7 +359,7 @@ public sealed class FolderForm : UserControl
         Group = (_group.Text ?? _group.SelectedItem as string ?? "").Trim(),
         ProfileId = _profile.SelectedIndex > 0 && _profile.SelectedIndex - 1 < _profiles.Count ? _profiles[_profile.SelectedIndex - 1].Id : null,
         RemoveMissing = _removeMissing.IsChecked == true,
-        Ignored = _ignored.ToList(),
+        Ignored = null, // the stored list stays: another computer may have added to it while this page was open
     };
 
     /// <summary>
@@ -290,7 +368,7 @@ public sealed class FolderForm : UserControl
     public async Task SaveAndCloseAsync()
     {
         var isNew = _record is null;
-        if (Save() is not { } saved)
+        if (Save(scanFollows: isNew) is not { } saved)
         {
             return;
         }
@@ -306,15 +384,20 @@ public sealed class FolderForm : UserControl
         await ScanCoreAsync();
     }
 
-    /// <summary>Saves the form (staying on the page); errors at their fields. Null: not saved.</summary>
-    public RepositoryFolder? Save()
+    /// <summary>
+    /// Saves the form (staying on the page); errors at their fields. Null: not saved. <paramref name="scanFollows"/>: the page scans right after
+    /// (no scan in the background for this change – the two would race).
+    /// </summary>
+    public RepositoryFolder? Save(bool scanFollows = false)
     {
         FormErrors.ShowError(this, null, "");
         _message.Hide();
         try
         {
             var input = Read();
-            _record = _record is null ? RepositoryFolderService.Create(input) : RepositoryFolderService.Update(_record.Id, input);
+            _record = _record is null
+                ? RepositoryFolderService.Create(input, scanFollows)
+                : RepositoryFolderService.Update(_record.Id, input, scanFollows);
             ShowState();
             return _record;
         }
@@ -328,7 +411,7 @@ public sealed class FolderForm : UserControl
     /// <summary>"Jetzt durchsuchen": saves first (the depth and excludes as shown count), then scans with progress and shows the result.</summary>
     public async Task ScanAsync()
     {
-        if (Save() is null)
+        if (Save(scanFollows: true) is null)
         {
             return;
         }
@@ -336,17 +419,30 @@ public sealed class FolderForm : UserControl
         await ScanCoreAsync();
     }
 
-    /// <summary>"Wieder aufnehmen": the path leaves the list "Nicht mehr aufnehmen", the folder is saved and scanned – the repository comes back.</summary>
+    /// <summary>
+    /// "Wieder aufnehmen": saves what the page shows, takes the path off the list "Nicht mehr aufnehmen" (only this entry – the rest of the list
+    /// stays as stored) and scans – the repository comes back.
+    /// </summary>
     public async Task TakeBackAsync(string relative)
     {
-        _ignored.RemoveAll(entry => string.Equals(entry, relative, StringComparison.OrdinalIgnoreCase));
-        if (Save() is null)
+        if (Save(scanFollows: true) is not { } saved)
         {
             return;
         }
 
+        try
+        {
+            _record = RepositoryFolderService.UnignoreRepository(saved.Id, relative);
+        }
+        catch (BusinessException exception)
+        {
+            _message.Show(exception.Message, InfoSeverity.Error);
+            return;
+        }
+
+        ShowState();
         await ScanCoreAsync();
-        if (Result?.Added.Concat(Result.Adopted).Any() == true)
+        if (_record?.Id == saved.Id && Result?.Added.Concat(Result.Adopted).Any() == true)
         {
             _message.Show($"„{relative}“ ist wieder in der Liste.", InfoSeverity.Success);
         }
@@ -365,34 +461,51 @@ public sealed class FolderForm : UserControl
             return;
         }
 
-        _scanButton.IsEnabled = false;
+        // a scan of the folder this page showed before may still be ending (Load cancelled it)
+        await _scanLine.WhenIdleAsync();
+        if (_record?.Id != folder.Id)
+        {
+            return;
+        }
+
+        FolderScanResult? result = null;
+        string? error = null;
         try
         {
-            var result = await _scanLine.RunAsync(folder.Name, (progress, token) => RepositoryFolderService.ScanAsync(folder.Id, progress, token));
-            if (result is null)
-            {
-                _message.Show("Das Durchsuchen ist abgebrochen.", InfoSeverity.Info);
-                return;
-            }
-
-            Result = result;
-            if (result.Problem is { } problem)
-            {
-                _message.Show(problem, InfoSeverity.Warning);
-            }
+            result = await _scanLine.RunAsync(folder.Name, new Dictionary<Guid, string> { [folder.Id] = folder.Name },
+                (progress, token) => RepositoryFolderService.ScanAsync(folder.Id, progress, token));
         }
         catch (BusinessException exception)
         {
-            _message.Show(exception.Message, InfoSeverity.Error);
+            error = exception.Message;
         }
-        finally
+
+        if (_record?.Id != folder.Id)
         {
-            _record = RepositoryFolderService.Get(folder.Id) ?? _record;
-            _ignored.Clear();
-            _ignored.AddRange(_record?.Ignored ?? []);
-            ShowState();
+            return; // the page shows another folder now: nothing of this scan belongs to it
+        }
+
+        _record = RepositoryFolderService.Get(folder.Id) ?? _record;
+        if (result is not null)
+        {
+            Result = result;
+        }
+
+        ShowState();
+        if (error is not null)
+        {
+            _message.Show(error, InfoSeverity.Error);
+        }
+        else if (result is null)
+        {
+            _message.Show("Das Durchsuchen ist abgebrochen.", InfoSeverity.Info);
+        }
+        else if (result.Problem is { } problem)
+        {
+            _message.Show(problem, InfoSeverity.Warning);
         }
     }
+
 
     private async Task PickAsync()
     {
@@ -505,33 +618,62 @@ public sealed class FolderForm : UserControl
             _hereNote.Hide();
         }
 
-        var locked = AccessPolicy.IsConfigurationLocked;
-        _deleteButton.IsVisible = folder is not null;
-        _saveButton.IsEnabled = _deleteButton.IsEnabled = !locked;
         _repositoriesTab.IsVisible = folder is not null;
-        _scanButton.IsEnabled = !locked && path is not null && !_scanLine.IsRunning;
         ToolTip.SetTip(_scanButton, path is null ? "Erst den Ordner auf diesem Computer wählen (Allgemein)" : "Speichern und den Ordner jetzt durchsuchen – neue Repositories kommen in die Liste");
         _lastScan.Text = Result is { } result
             ? $"Zuletzt durchsucht {Texts.Ago(result.ScannedAt)} · {Texts.FolderScanSummary(result)}"
-            : path is null ? "Auf diesem Computer noch nicht eingerichtet." : "In dieser Sitzung noch nicht durchsucht.";
+            : path is null ? "Auf diesem Computer noch nicht eingerichtet." : $"{Texts.NotScannedYet}.";
         ShowRepositories(folder, path, members);
+        UpdateActions();
+    }
+
+    /// <summary>
+    /// Speichern / Entfernen under the lock, and while a scan of this page runs: no scan button, no Zurück (the scan would end on a page that
+    /// shows something else) and no Entfernen (the folder would go while its scan adds repositories to it).
+    /// </summary>
+    private void UpdateActions()
+    {
+        var locked = AccessPolicy.IsConfigurationLocked;
+        var scanning = _scanLine.IsRunning;
+        var path = _record is null ? null : RepositoryFolderService.LocalPath(_record);
+        _deleteButton.IsVisible = _record is not null;
+        _saveButton.IsEnabled = !locked;
+        _deleteButton.IsEnabled = !locked && !scanning;
+        _backButton.IsEnabled = !scanning;
+        _scanButton.IsEnabled = !locked && path is not null && !scanning;
+        UpdateSectionButtons();
     }
 
     private void ShowRepositories(RepositoryFolder? folder, string? root, IReadOnlyList<RepositoryRecord> members)
     {
         var rows = new List<(string, string, string)>();
+        var locked = AccessPolicy.IsConfigurationLocked;
         _sections.Children.Clear();
         _tiles.Children.Clear();
+        _tiles.ColumnDefinitions.Clear();
         _tiles.IsVisible = Result is { Problem: null };
         if (Result is { Problem: null } result)
         {
-            foreach (var (icon, label, value) in new[]
-                     {
-                         ("plus", "Aufgenommen", result.Added.Count), ("download", "Übernommen", result.Adopted.Count), ("check", "Bekannt", result.Known.Count),
-                         ("alert", "Fehlen", result.Missing.Count + result.Removed.Count), ("eye-off", "Ausgelassen", result.Ignored.Count), ("x-circle", "Fehler", result.Errors.Count),
-                     })
+            // Aufgenommen and Bekannt always, the others only when they have something – a row of zeros says nothing
+            var tiles = new[]
+                {
+                    ("plus", "Aufgenommen", result.Added.Count, true), ("download", "Übernommen", result.Adopted.Count, false),
+                    ("check", "Bekannt", result.Known.Count, true), ("alert", "Fehlen", result.Missing.Count + result.Removed.Count, false),
+                    ("eye-off", "Ausgelassen", result.Ignored.Count, false), ("x-circle", "Fehler", result.Errors.Count, false),
+                }
+                .Where(tile => tile.Item4 || tile.Item3 > 0)
+                .ToList();
+            // at least four columns: two tiles do not stretch over the whole width
+            for (var column = 0; column < Math.Max(tiles.Count, 4); column++)
             {
-                var tile = new StatTile(icon, label, compact: true) { Value = Ui.FormatCount(value), Margin = new Thickness(0, 0, 8, 0) };
+                _tiles.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            }
+
+            for (var index = 0; index < tiles.Count; index++)
+            {
+                var (icon, label, value, _) = tiles[index];
+                var tile = new StatTile(icon, label, compact: true) { Value = Ui.FormatCount(value) };
+                Grid.SetColumn(tile, index);
                 _tiles.Children.Add(tile);
             }
         }
@@ -560,10 +702,11 @@ public sealed class FolderForm : UserControl
         if (Result is { NotAdded.Count: > 0 } found && root is not null)
         {
             var known = members.Select(record => RepositoryService.LocalPath(record)).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var waiting = found.NotAdded.Where(path => !known.Contains(path)).ToList();
+            var waiting = found.NotAdded.Where(path => !known.Contains(path) && RepositoryService.FindByPath(path) is null).ToList();
             if (waiting.Count > 0)
             {
                 var takeIn = PageLayout.Button("plus", waiting.Count == 1 ? "Aufnehmen" : "Alle aufnehmen");
+                ToolTip.SetTip(takeIn, locked ? Texts.LockedNote : "Den Ordner jetzt durchsuchen – was er findet, kommt in die Liste");
                 takeIn.Click += async (_, _) => await ScanAsync();
                 var foundRows = waiting.Select(path =>
                 {
@@ -572,16 +715,18 @@ public sealed class FolderForm : UserControl
                     return Row("folder", Path.GetFileName(path), relative, null);
                 }).ToList<Control>();
                 _sections.Children.Add(Section("Gefunden, noch nicht aufgenommen", foundRows, "", takeIn,
-                    "„Neue Repositories automatisch aufnehmen“ ist aus – ThixGit nimmt sie erst auf, wenn du es sagst."));
+                    locked ? $"{Texts.LockedNote} ThixGit nimmt neue Repositories deshalb nicht auf."
+                    : folder.AutoAdd ? "ThixGit hat sie gefunden, aber noch nicht aufgenommen."
+                    : "„Neue Repositories automatisch aufnehmen“ ist aus – ThixGit nimmt sie erst auf, wenn du es sagst."));
             }
         }
 
         // "Nicht mehr aufnehmen"
-        var ignoredRows = _ignored.Select(relative =>
+        var ignoredRows = folder.Ignored.Select(relative =>
         {
             rows.Add(("Nicht mehr aufnehmen", relative, "ausgelassen"));
             var back = PageLayout.Button("restore", "Wieder aufnehmen");
-            back.IsEnabled = !AccessPolicy.IsConfigurationLocked;
+            ToolTip.SetTip(back, locked ? Texts.LockedNote : null);
             back.Click += async (_, _) => await TakeBackAsync(relative);
             return Row("eye-off", relative.Split('/').Last(), relative, back);
         }).ToList<Control>();
@@ -603,7 +748,31 @@ public sealed class FolderForm : UserControl
         }
 
         Rows = rows;
+        UpdateSectionButtons();
     }
+
+    /// <summary>The buttons in the sections (Aufnehmen, Wieder aufnehmen): off under the lock and while a scan runs.</summary>
+    private void UpdateSectionButtons()
+    {
+        var enabled = !AccessPolicy.IsConfigurationLocked && !_scanLine.IsRunning;
+        foreach (var button in SectionButtons())
+        {
+            button.IsEnabled = enabled;
+        }
+    }
+
+    /// <summary>The buttons of the tab Repositories' sections (Aufnehmen, Wieder aufnehmen) – also before they are laid out.</summary>
+    private IEnumerable<Button> SectionButtons() => _sections.Children.OfType<StackPanel>()
+        .SelectMany(section => section.Children)
+        .SelectMany(child => child switch
+        {
+            Grid head => head.Children.OfType<Button>(),
+            Border { Child: StackPanel list } => list.Children.OfType<Grid>().SelectMany(row => row.Children.OfType<Button>()),
+            _ => [],
+        });
+
+    /// <summary>The section buttons as they are now (tests: enabled or not).</summary>
+    internal IReadOnlyList<Button> ActionButtonsOfSections => SectionButtons().ToList();
 
     private static Control Section(string caption, IReadOnlyList<Control>? rows, string empty, Control? action = null, string? note = null)
     {

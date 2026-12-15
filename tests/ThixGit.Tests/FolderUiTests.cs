@@ -549,20 +549,251 @@ public sealed class FolderUiTests
         Assert.Equal("Den Ordner gibt es nicht.", Texts.FolderScanSummary(added with { Problem = "Den Ordner gibt es nicht." }));
     }
 
-    [AvaloniaFact]
+    [Fact]
     public void Start_up_scans_the_Projektordner_only_in_ThixGit_itself_never_in_a_test_host()
     {
-        using var data = new TestData();
+        // App.StartGitServices starts RepositoryFolderService only when this is true (like the askpass pipe)
         Assert.False(App.IsThixGitProcess(Environment.ProcessPath));
         Assert.False(App.IsThixGitProcess(null));
         Assert.True(App.IsThixGitProcess(OperatingSystem.IsWindows() ? @"C:\Programme\ThixGit\ThixGit.exe" : "/Applications/ThixGit.app/Contents/MacOS/ThixGit"));
         Assert.False(App.IsThixGitProcess(OperatingSystem.IsWindows() ? @"C:\tools\testhost.exe" : "/usr/local/bin/testhost"));
+    }
+
+    [Fact]
+    public void What_a_folder_found_is_told_once_never_under_the_lock_and_not_while_the_window_shows_it()
+    {
+        using var data = new TestData();
+        var told = new List<FolderNotice>();
+        var showing = false;
+        var notifier = new FolderScanNotifier(_ => showing, told.Add);
+        var id = Guid.NewGuid();
+        var found = new FolderScanResult { FolderId = id, FolderName = "Kunden", IsBackground = true, NotAdded = [@"C:\Kunden\shop"] };
+        string? Text(FolderScanResult result) => notifier.Handle(result)?.Text;
+
+        // the first scan tells it; the next ones (every 15 minutes, the watcher, every start) find the same and say nothing
+        Assert.Equal("1 neues Repository in Kunden gefunden – hinzufügen?", Text(found));
+        Assert.Null(Text(found));
+        Assert.Null(Text(found with { ScannedAt = AppClock.UtcNow.AddMinutes(15) }));
+
+        // a second one: only it counts; a path that went and comes back is new again
+        Assert.Equal("1 neues Repository in Kunden gefunden – hinzufügen?", Text(found with { NotAdded = [@"C:\Kunden\shop", @"C:\Kunden\app"] }));
+        Assert.Null(Text(found with { NotAdded = [@"C:\Kunden\app"] }));
+        Assert.Equal("1 neues Repository in Kunden gefunden – hinzufügen?", Text(found with { NotAdded = [@"C:\Kunden\shop", @"C:\Kunden\app"] }));
+
+        // a scan that failed changes nothing of what was told
+        Assert.Null(Text(found with { Problem = "Den Ordner gibt es nicht.", NotAdded = [] }));
+        Assert.Null(Text(found with { NotAdded = [@"C:\Kunden\shop", @"C:\Kunden\app"] }));
+
+        // while the window shows the folder: nothing – and what it showed counts as told
+        showing = true;
+        Assert.Null(Text(found with { NotAdded = [@"C:\Kunden\neu"] }));
+        showing = false;
+        Assert.Null(Text(found with { NotAdded = [@"C:\Kunden\neu"] }));
+
+        // under LockConfiguration nothing is offered (nobody could add it); added ones are told every time (they are new each time)
+        AccessPolicy.UsePolicyReaderForTests(name => name == "LockConfiguration");
+        Assert.Null(Text(found with { NotAdded = [@"C:\Kunden\gesperrt"] }));
+        AccessPolicy.UsePolicyReaderForTests(_ => false);
+        var added = new FolderScanResult { FolderId = id, FolderName = "Kunden", IsBackground = true, Added = [new RepositoryRecord { Name = "a" }] };
+        Assert.Equal("1 neues Repository in Kunden", Text(added));
+        Assert.Equal("1 neues Repository in Kunden", Text(added));
+        Assert.Null(Text(added with { IsBackground = false })); // the person's own scan shows on its page
+        Assert.Equal(5, told.Count);
+        Assert.All(told, notice => Assert.Equal(id, notice.FolderId));
+    }
+
+    [AvaloniaFact]
+    public void A_scan_that_ends_after_the_page_moved_to_another_folder_leaves_that_folder_alone()
+    {
+        string first = "", second = "";
+        using var repo = Repo(r =>
+        {
+            first = Projects(r, "atlas");
+            second = Path.Combine(r.Base, "zweite");
+            r.Init(Path.Combine("zweite", "dotfiles"));
+        });
+        var a = RepositoryFolderService.Create(new RepositoryFolderInput { LocalPath = first, Name = "Arbeit", Description = "A" });
+        var b = RepositoryFolderService.Create(new RepositoryFolderInput { LocalPath = second, Name = "Privat", Description = "B", ScanDepth = 2 });
         var window = Open();
-        window.ShowRepositories();
-        window.RepositoriesPage.ShowFolders();
+        var page = window.RepositoriesPage;
+        page.ShowFolderEdit(a, showRepositories: true);
         Settle(window);
-        Assert.False(RepositoryFolderService.IsRunning);
+        var form = page.FolderForm;
+
+        // "Jetzt durchsuchen" of A waits (another scan holds the gate): Zurück and Entfernen are off meanwhile
+        var hold = WaitResult(RepositoryFolderService.HoldScansForTestsAsync())!;
+        try
+        {
+            Click(form.ScanButton);
+            Settle(window);
+            Assert.True(form.ScanLine.IsRunning);
+            Assert.False(form.BackButton.IsEnabled);
+            Assert.False(form.DeleteButton.IsEnabled);
+            Assert.False(form.ScanButton.IsEnabled);
+
+            // a notification (or the picker) shows B meanwhile: A's scan stops, nothing of it lands on B's page
+            window.ShowFolder(b.Id);
+            Settle(window);
+        }
+        finally
+        {
+            hold.Dispose();
+        }
+
+        WaitUntil(window, () => !form.ScanLine.IsRunning);
+        Assert.Equal(b.Id, form.Folder!.Id);
+        Assert.Equal("Privat", form.NameBox.Text);
+        Assert.Equal("B", form.DescriptionBox.Text);
+        Assert.DoesNotContain("abgebrochen", form.Message.Text ?? "");
+        Assert.True(form.BackButton.IsEnabled);
+        Assert.True(form.DeleteButton.IsEnabled);
+
+        // Speichern saves B as shown – A keeps its own name, folder and depth
+        form.DescriptionBox.Text = "B geändert";
+        Click(form.SaveButton);
+        Settle(window);
+        var savedA = RepositoryFolderService.Get(a.Id)!;
+        var savedB = RepositoryFolderService.Get(b.Id)!;
+        Assert.Equal(("Arbeit", "A", 3), (savedA.Name, savedA.Description, savedA.ScanDepth));
+        Assert.Equal(first, RepositoryFolderService.LocalPath(savedA));
+        Assert.Equal(("Privat", "B geändert", 2), (savedB.Name, savedB.Description, savedB.ScanDepth));
+        Assert.Empty(RepositoryService.List()); // A's scan was cancelled before it took anything in
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_folders_page_shows_what_a_scan_in_the_background_found_and_added_without_touching_its_fields()
+    {
+        string projects = "";
+        using var repo = Repo(r => projects = Projects(r, "atlas"));
+        var folder = RepositoryFolderService.Create(new RepositoryFolderInput { LocalPath = projects, Name = "Kunden", AutoAdd = false });
+        var window = Open();
+        var page = window.RepositoriesPage;
+
+        // the tab Projektordner listens to the scans only while it is shown (a static event must not keep a list alive)
+        Assert.False(page.Folders.IsListening);
+        page.ShowFolders();
+        Settle(window);
+        Assert.True(page.Folders.IsListening);
+
+        page.ShowFolderEdit(folder, showRepositories: true);
+        Settle(window);
+        var form = page.FolderForm;
+        Assert.True(form.IsListening);
+        Assert.False(page.Folders.IsListening);
+        Assert.DoesNotContain(form.Rows, row => row.Section == "Gefunden");
+        form.DescriptionBox.Text = "noch nicht gespeichert";
+
+        // a scan in the background (no notification: the window shows this folder) – the page shows what it found
+        WaitResult(RepositoryFolderService.ScanInBackgroundAsync(folder.Id, CancellationToken.None));
+        Settle(window);
+        Assert.True(window.IsShowingFolder(folder.Id));
+        Assert.Contains(("Gefunden", "atlas", "nicht aufgenommen"), form.Rows);
+        Assert.True(form.Result!.IsBackground);
+        Assert.Contains("1 gefunden, nicht aufgenommen", form.LastScanText);
+
+        // the folder changed elsewhere (the sync, another window) to take new ones in, and the next background scan adds it: the page follows
+        RepositoryFolderService.Update(folder.Id, RepositoryFolderService.ToInput(folder) with { AutoAdd = true });
+        WaitResult(RepositoryFolderService.ScanInBackgroundAsync(folder.Id, CancellationToken.None));
+        Settle(window);
+        Assert.Contains(("Repositories", "atlas", "vorhanden"), form.Rows);
+        Assert.DoesNotContain(form.Rows, row => row.Section == "Gefunden");
+        Assert.Equal("noch nicht gespeichert", form.DescriptionBox.Text);
+        Assert.False(form.AutoAddBox.IsChecked); // the fields stay as the person left them
+
+        // the tiles: only what has something (and always Aufgenommen / Bekannt)
+        Assert.Equal(["Aufgenommen", "Bekannt"], TextsOf(form).Where(text => text is "Aufgenommen" or "Übernommen" or "Bekannt" or "Fehlen" or "Ausgelassen" or "Fehler"));
+
+        // back to the list: the page no longer listens, the list does again
+        page.ShowFolders();
+        Settle(window);
+        Assert.False(form.IsListening);
+        Assert.True(page.Folders.IsListening);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_pickers_actions_lead_to_the_tab_Repositories_also_from_a_folders_page()
+    {
+        string projects = "";
+        using var repo = Repo(r => projects = Projects(r, "atlas"));
+        var folder = RepositoryFolderService.Create(new RepositoryFolderInput { LocalPath = projects, Name = "Source" });
+        var window = Open();
+        var page = window.RepositoriesPage;
+        foreach (var action in new[] { "Repositories verwalten …", "Repository hinzufügen …" })
+        {
+            page.ShowFolderEdit(folder);
+            Settle(window);
+            page.PickFolder = _ => Task.FromResult<string?>(null);
+            window.OpenPicker();
+            Settle(window);
+            Click(Buttons(window.RepositoryPicker).Single(button => ButtonText(button) == action));
+            Settle(window);
+            Assert.False(page.IsFolderFormShown);
+            Assert.Same(page.RepositoriesTab, page.Tabs.SelectedItem);
+
+            page.ShowFolders();
+            window.OpenPicker();
+            Settle(window);
+            Click(Buttons(window.RepositoryPicker).Single(button => ButtonText(button) == action));
+            Settle(window);
+            Assert.Same(page.RepositoriesTab, page.Tabs.SelectedItem);
+        }
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Under_the_lock_the_folders_page_and_the_picker_offer_nothing_that_writes_and_say_why()
+    {
+        string projects = "";
+        using var repo = Repo(r => projects = Projects(r, "atlas"));
+        var folder = RepositoryFolderService.Create(new RepositoryFolderInput { LocalPath = projects, Name = "Source", Ignored = ["alt"] });
+        AccessPolicy.UsePolicyReaderForTests(name => name == "LockConfiguration");
+        try
+        {
+            var found = WaitResult(RepositoryFolderService.ScanInBackgroundAsync(folder.Id, CancellationToken.None))!;
+            Assert.Single(found.NotAdded); // AutoAdd is on – the lock kept it out
+            var window = Open();
+            window.ShowFolder(folder.Id);
+            Settle(window);
+            var form = window.RepositoriesPage.FolderForm;
+            Assert.Contains(("Gefunden", "atlas", "nicht aufgenommen"), form.Rows);
+            var texts = TextsOf(form);
+            Assert.Contains(texts, text => text.Contains("LockConfiguration", StringComparison.Ordinal));
+            Assert.DoesNotContain(texts, text => text.Contains("automatisch aufnehmen“ ist aus", StringComparison.Ordinal));
+            Assert.Equal(2, form.ActionButtonsOfSections.Count); // Aufnehmen, Wieder aufnehmen
+            Assert.All(form.ActionButtonsOfSections, button => Assert.False(button.IsEnabled));
+            Assert.False(form.SaveButton.IsEnabled);
+            Assert.False(form.ScanButton.IsEnabled);
+            Assert.False(form.DeleteButton.IsEnabled);
+
+            window.OpenPicker();
+            Settle(window);
+            var picker = window.RepositoryPicker;
+            Assert.All(new[] { picker.AddButton, picker.AddFolderButton, picker.CloneNewButton, picker.InitButton }, button =>
+            {
+                Assert.False(button.IsEnabled);
+                Assert.Equal(Texts.LockedNote, ToolTip.GetTip(button));
+            });
+            window.Close();
+        }
+        finally
+        {
+            AccessPolicy.UsePolicyReaderForTests(_ => false);
+        }
+    }
+
+    [Fact]
+    public void Times_say_their_day_and_the_two_ways_of_taking_in_look_different()
+    {
+        using var data = new TestData();
+        var now = new DateTimeOffset(2026, 12, 15, 14, 0, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 12, 15, 14, 0, 0)));
+        AppClock.Pin(now);
+        Assert.Equal("gerade eben", Texts.Ago(now.AddSeconds(-5)));
+        Assert.Equal("vor 12 Min.", Texts.Ago(now.AddMinutes(-12)));
+        Assert.Equal("heute, 12:32", Texts.Ago(now.AddMinutes(-88)));
+        Assert.Equal("gestern, 09:10", Texts.Ago(now.AddHours(-28).AddMinutes(-50)));
     }
 
     // ---- helpers ----------------------------------------------------------------------------------------------------

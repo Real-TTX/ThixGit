@@ -7,15 +7,36 @@ namespace ThixGit;
 /// <summary>The German words of the model values (hosters, signing formats, sync states).</summary>
 internal static class Texts
 {
-    /// <summary>"vor 3 Min." / "Heute, 14:28" …</summary>
+    /// <summary>"gerade eben", "vor 3 Min.", "heute, 14:28", "gestern, 09:10", then the date – never a bare time without its day.</summary>
     public static string Ago(DateTimeOffset value)
     {
         var span = AppClock.UtcNow - value.ToUniversalTime();
-        return span.TotalSeconds < 10 ? "gerade eben"
-            : span.TotalMinutes < 1 ? $"vor {(int)span.TotalSeconds} s"
-            : span.TotalMinutes < 60 ? $"vor {(int)span.TotalMinutes} Min."
+        if (span.TotalSeconds < 10)
+        {
+            return "gerade eben";
+        }
+
+        if (span.TotalMinutes < 1)
+        {
+            return $"vor {(int)span.TotalSeconds} s";
+        }
+
+        if (span.TotalMinutes < 60)
+        {
+            return $"vor {(int)span.TotalMinutes} Min.";
+        }
+
+        var local = value.ToLocalTime();
+        return local.Date == AppClock.Today ? $"heute, {local:HH:mm}"
+            : local.Date == AppClock.Today.AddDays(-1) ? $"gestern, {local:HH:mm}"
             : Ui.FormatTime(value);
     }
+
+    /// <summary>A Projektordner without a scan since ThixGit started (the list's column and the page say the same).</summary>
+    public const string NotScannedYet = "Noch nicht durchsucht";
+
+    /// <summary>Why an action that writes is off: the policy LockConfiguration (the words of the business layer's refusal).</summary>
+    public const string LockedNote = "Die Einstellungen wurden von einem Administrator gesperrt (Richtlinie LockConfiguration).";
 
     /// <summary>"1 Repository", "3 Repositories".</summary>
     public static string Count(int count, string one, string many) => count == 1 ? $"1 {one}" : $"{Ui.FormatCount(count)} {many}";

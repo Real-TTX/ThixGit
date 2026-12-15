@@ -201,8 +201,13 @@ public partial class App : Application
         AutoFetchService.Start();
 
         // the Projektordner: a watcher per folder and a scan of all now and every 15 minutes – only the real program, like the askpass pipe
-        // (a test host or the snapshot never scans folders in the background)
-        RepositoryFolderService.Scanned += (_, result) => Ui.Post(() => NotifyFolderScan(result));
+        // (a test host or the snapshot never scans folders in the background); what a background scan found is told once (FolderScanNotifier)
+        var folderNotifier = new FolderScanNotifier(
+            folderId => _mainWindow is { IsActive: true } window && window.IsShowingFolder(folderId),
+            notice => Notify(notice.Title, notice.Text, navigate: notice.Target == FolderNoticeTarget.Folder
+                ? window => window.ShowFolder(notice.FolderId)
+                : window => window.ShowFolderRepositories(notice.FolderId)));
+        RepositoryFolderService.Scanned += (_, result) => Ui.Post(() => folderNotifier.Handle(result));
         if (isThixGit)
         {
             RepositoryFolderService.Start();
@@ -212,22 +217,6 @@ public partial class App : Application
     /// <summary>Whether <paramref name="executable"/> is ThixGit itself (ThixGit.exe, the app bundle's ThixGit) – never a test host.</summary>
     internal static bool IsThixGitProcess(string? executable) =>
         executable is { Length: > 0 } && Path.GetFileNameWithoutExtension(executable).Equals(AppInfo.ProductName, StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// A Projektordner's scan in the background found something: "2 neue Repositories in Source" (a click shows them in the list) or "… gefunden –
-    /// hinzufügen?" (a click opens the folder's page). Not while the person looks at that folder in ThixGit – the page shows it already.
-    /// </summary>
-    private void NotifyFolderScan(FolderScanResult result)
-    {
-        if (Texts.FolderScanNotice(result) is not { } notice || (_mainWindow is { IsActive: true } window && window.IsShowingFolder(result.FolderId)))
-        {
-            return;
-        }
-
-        Notify(notice.Title, notice.Text, navigate: notice.Target == FolderNoticeTarget.Folder
-            ? window => window.ShowFolder(notice.FolderId)
-            : window => window.ShowFolderRepositories(notice.FolderId));
-    }
 
     /// <summary>"3 neue Commits auf origin/main" – a click opens the repository's tab.</summary>
     private void NotifyNewCommits(string root, string branch, int count)

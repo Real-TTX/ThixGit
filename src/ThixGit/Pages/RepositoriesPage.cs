@@ -56,7 +56,8 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
     private Func<string, string> _pathDisplay = path => path;
     private IReadOnlyList<RepositoryRecord> _repositories = [];
     private Dictionary<Guid, RepositoryFolder> _folderById = [];
-    private IReadOnlyList<(string Label, Func<RepositoryRecord, bool>? Match)> _filters = [];
+    private IReadOnlyList<(string Key, string Label, Func<RepositoryRecord, bool>? Match)> _filters = [];
+    private int _refreshQueued;
 
     public RepositoriesPage()
     {
@@ -133,7 +134,18 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
         };
         _listView = PageLayout.Tabbed("Repositories", _intro, _tabs);
         Content = _listView;
-        DataEvents.Changed += (_, _) => Ui.Post(Refresh);
+        DataEvents.Changed += (_, _) =>
+        {
+            // one reload per burst: a scan adds its repositories one by one (each a DataEvent, from its thread)
+            if (Interlocked.Exchange(ref _refreshQueued, 1) == 0)
+            {
+                Ui.Post(() =>
+                {
+                    Interlocked.Exchange(ref _refreshQueued, 0);
+                    Refresh();
+                });
+            }
+        };
         PickFolder = Pickers.For(this, "Repository-Ordner wählen");
         Load();
     }
@@ -243,19 +255,30 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
         Load();
     }
 
+    /// <summary>
+    /// The tab Repositories (leaving a form or a folder's page): the picker's "Repository hinzufügen …", "Klonen …", "Neues Repository …" and
+    /// "Repositories verwalten …" – their results show in this tab's message.
+    /// </summary>
+    public void ShowRepositoryList()
+    {
+        Content = _listView;
+        _tabs.SelectedItem = _repositoriesTab;
+        Load();
+    }
+
     /// <summary>The tab Repositories filtered to one Projektordner (a notification "2 neue Repositories in Source" leads here).</summary>
     public void ShowFolderRepositories(Guid folderId)
     {
         Content = _listView;
         _tabs.SelectedItem = _repositoriesTab;
         Load();
-        if (RepositoryFolderService.Get(folderId) is not { } folder)
+        if (RepositoryFolderService.Get(folderId) is null)
         {
             return;
         }
 
         _toolbar.Search.Text = "";
-        var index = _filters.ToList().FindIndex(filter => filter.Label == FolderFilterLabel(folder));
+        var index = _filters.ToList().FindIndex(filter => filter.Key == FolderFilterKey(folderId));
         if (index >= 0)
         {
             _toolbar.FilterIndex = index;
@@ -282,6 +305,9 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
 
     /// <summary>The filter entry of a Projektordner ("Projektordner: Source").</summary>
     public static string FolderFilterLabel(RepositoryFolder folder) => $"Projektordner: {folder.Name}";
+
+    /// <summary>The filter entry's key of a Projektordner: its id (two with one name – synced from two computers – stay apart).</summary>
+    private static string FolderFilterKey(Guid folderId) => $"folder:{folderId:N}";
 
     public void ShowNew(string folder = "")
     {
@@ -402,35 +428,36 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
         _repositories = RepositoryService.List();
         LoadFolders();
         _folders.Load();
-        var filters = new List<(string Label, Func<RepositoryRecord, bool>? Match)>
+        var filters = new List<(string Key, string Label, Func<RepositoryRecord, bool>? Match)>
         {
-            (FixedFilters[0], null),
-            (FixedFilters[1], record => record.IsFavorite),
-            (FixedFilters[2], RepositoryService.ExistsHere),
+            (FixedFilters[0], FixedFilters[0], null),
+            (FixedFilters[1], FixedFilters[1], record => record.IsFavorite),
+            (FixedFilters[2], FixedFilters[2], RepositoryService.ExistsHere),
         };
         foreach (var folder in _folderById.Values.OrderBy(folder => folder.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             var id = folder.Id;
-            filters.Add((FolderFilterLabel(folder), record => record.FolderId == id));
+            filters.Add((FolderFilterKey(id), FolderFilterLabel(folder), record => record.FolderId == id));
         }
 
         if (_folderById.Count > 0)
         {
-            filters.Add((WithoutFolderFilter, record => FolderOf(record) is null));
+            filters.Add((WithoutFolderFilter, WithoutFolderFilter, record => FolderOf(record) is null));
         }
 
         foreach (var group in RepositoryService.Groups())
         {
-            filters.Add(($"Gruppe: {group}", record => string.Equals(record.Group.Trim(), group, StringComparison.CurrentCultureIgnoreCase)));
+            var label = $"Gruppe: {group}";
+            filters.Add((label, label, record => string.Equals(record.Group.Trim(), group, StringComparison.CurrentCultureIgnoreCase)));
         }
 
-        if (!filters.Select(entry => entry.Label).SequenceEqual(_filters.Select(entry => entry.Label)) && _toolbar.Filter is { } filter)
+        if (!filters.Select(entry => (entry.Key, entry.Label)).SequenceEqual(_filters.Select(entry => (entry.Key, entry.Label))) && _toolbar.Filter is { } filter)
         {
-            var selected = filter.SelectedItem as string;
+            // the entry chosen stays chosen by its key (a renamed Projektordner keeps its filter), else Alle
+            var selectedKey = _toolbar.FilterIndex >= 0 && _toolbar.FilterIndex < _filters.Count ? _filters[_toolbar.FilterIndex].Key : null;
             _filters = filters;
-            var labels = filters.Select(entry => entry.Label).ToList();
-            filter.ItemsSource = labels;
-            filter.SelectedItem = selected is not null && labels.Contains(selected) ? selected : labels[0];
+            filter.ItemsSource = filters.Select(entry => entry.Label).ToList();
+            filter.SelectedIndex = Math.Max(0, filters.FindIndex(entry => entry.Key == selectedKey));
         }
         else
         {

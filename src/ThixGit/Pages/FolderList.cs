@@ -78,15 +78,36 @@ public sealed class FolderList
         table.Children.Add(_table);
         Body = PageLayout.ListBody(_toolbar, _message, table,
             new ActionBar { Children = { _newButton, _scanButton, _editButton, _removeButton } }, _count);
-        // a scan in the background (or of the folder's page) changes the column "Zuletzt durchsucht"
-        RepositoryFolderService.Scanned += (_, _) => Ui.Post(() =>
+        _scanLine.RunningChanged += (_, _) => UpdateActions();
+        // a scan in the background (or of the folder's page) changes the column "Zuletzt durchsucht" – listened to only while the tab is shown
+        // (the event is static: a list that is gone must not stay alive through it); shown again, the list reads what happened meanwhile
+        Body.AttachedToVisualTree += (_, _) =>
         {
-            if (!_scanLine.IsRunning)
+            if (!IsListening)
             {
-                Load();
+                IsListening = true;
+                RepositoryFolderService.Scanned += OnScanned;
             }
-        });
+
+            Load();
+        };
+        Body.DetachedFromVisualTree += (_, _) =>
+        {
+            IsListening = false;
+            RepositoryFolderService.Scanned -= OnScanned;
+        };
     }
+
+    private void OnScanned(object? sender, FolderScanResult result) => Ui.Post(() =>
+    {
+        if (!_scanLine.IsRunning && IsListening)
+        {
+            Load();
+        }
+    });
+
+    /// <summary>Whether the list listens to the scans (only while it is shown).</summary>
+    internal bool IsListening { get; private set; }
 
     /// <summary>"Projektordner hinzufügen …".</summary>
     public event EventHandler? NewRequested;
@@ -158,7 +179,8 @@ public sealed class FolderList
         try
         {
             var what = folders.Count == 1 ? folders[0].Name : Texts.Count(folders.Count, "Projektordner", "Projektordner");
-            var results = await _scanLine.RunAsync(what, async (progress, token) =>
+            var names = folders.ToDictionary(folder => folder.Id, folder => folder.Name);
+            var results = await _scanLine.RunAsync(what, names, async (progress, token) =>
             {
                 var all = new List<FolderScanResult>();
                 foreach (var folder in folders)
@@ -317,7 +339,7 @@ public sealed class FolderList
 
         if (RepositoryFolderService.LastScan(folder.Id) is not { } scan)
         {
-            return DataTable.Text(RepositoryFolderService.LocalPath(folder) is null ? "–" : "Noch nicht durchsucht", muted: true);
+            return DataTable.Text(RepositoryFolderService.LocalPath(folder) is null ? "–" : Texts.NotScannedYet, muted: true);
         }
 
         var summary = Texts.FolderScanSummary(scan);
@@ -335,7 +357,8 @@ public sealed class FolderList
 
     private static Control AutoAddCell(RepositoryFolder folder)
     {
-        var badge = DataTable.Badge(folder.AutoAdd ? "Automatisch" : "Nachfragen", soft: true);
+        // "Automatisch" in the soft accent, "Nachfragen" quiet and outlined – the two must be told apart at a glance
+        var badge = folder.AutoAdd ? DataTable.Badge("Automatisch", soft: true) : DataTable.QuietBadge("Nachfragen");
         ToolTip.SetTip(badge, folder.AutoAdd
             ? "Neue Repositories in diesem Ordner kommen von selbst in die Liste."
             : "Neue Repositories meldet ThixGit nur – „Jetzt durchsuchen“ nimmt sie auf.");

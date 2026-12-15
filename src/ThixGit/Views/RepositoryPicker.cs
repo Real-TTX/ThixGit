@@ -60,16 +60,20 @@ public sealed class RepositoryPicker : UserControl
 
         CloseButton = Action("x", "Repository schließen", () => CloseRequested?.Invoke(this, EventArgs.Empty));
         ToolTip.SetTip(CloseButton, $"Das offene Repository schließen – nicht mehr beobachten, kein Abrufen im Hintergrund ({Ui.CommandKey.Name}+Umschalt+W)");
+        AddButton = Action("plus", "Repository hinzufügen …", () => AddRequested?.Invoke(this, EventArgs.Empty));
+        AddFolderButton = Action("folder", "Projektordner hinzufügen …", () => AddFolderRequested?.Invoke(this, EventArgs.Empty));
+        CloneNewButton = Action("download", "Klonen …", () => CloneRequested?.Invoke(this, null));
+        InitButton = Action("file-new", "Neues Repository …", () => InitRequested?.Invoke(this, EventArgs.Empty));
         var actions = new StackPanel
         {
             Spacing = 1,
             Margin = new Thickness(6, 6, 6, 8),
             Children =
             {
-                Action("plus", "Repository hinzufügen …", () => AddRequested?.Invoke(this, EventArgs.Empty)),
-                Action("folder", "Projektordner hinzufügen …", () => AddFolderRequested?.Invoke(this, EventArgs.Empty)),
-                Action("download", "Klonen …", () => CloneRequested?.Invoke(this, null)),
-                Action("file-new", "Neues Repository …", () => InitRequested?.Invoke(this, EventArgs.Empty)),
+                AddButton,
+                AddFolderButton,
+                CloneNewButton,
+                InitButton,
                 Action("list", "Repositories verwalten …", () => ManageRequested?.Invoke(this, EventArgs.Empty)),
                 CloseButton,
             },
@@ -117,6 +121,15 @@ public sealed class RepositoryPicker : UserControl
 
     /// <summary>"Repository schließen" (only while one is open).</summary>
     public Button CloseButton { get; }
+
+    /// <summary>The actions that write the list (off under LockConfiguration – with its reason as tip; Klonen … also under DisableNetwork).</summary>
+    public Button AddButton { get; }
+
+    public Button AddFolderButton { get; }
+
+    public Button CloneNewButton { get; }
+
+    public Button InitButton { get; }
 
     /// <summary>"Repository schließen": the window lets go of the open repository.</summary>
     public event EventHandler? CloseRequested;
@@ -169,6 +182,18 @@ public sealed class RepositoryPicker : UserControl
         _currentRoot = currentRoot;
         _currentBranch = currentBranch;
         CloseButton.IsVisible = currentRoot is not null;
+        var locked = AccessPolicy.IsConfigurationLocked;
+        foreach (var button in new[] { AddButton, AddFolderButton, CloneNewButton, InitButton })
+        {
+            button.IsEnabled = !locked;
+            ToolTip.SetTip(button, locked ? Texts.LockedNote : null);
+        }
+
+        if (!locked && AccessPolicy.IsNetworkDisabled)
+        {
+            CloneNewButton.IsEnabled = false;
+            ToolTip.SetTip(CloneNewButton, "Von deiner Organisation ausgeschaltet (Richtlinie DisableNetwork).");
+        }
         _all = RepositoryService.List()
             .OrderByDescending(record => record.IsFavorite)
             .ThenByDescending(record => record.IsFavorite ? DateTimeOffset.MinValue : record.LastOpened ?? DateTimeOffset.MinValue)

@@ -33,8 +33,14 @@ UI rules (docs/CONCEPT.md section 6), "Apple-like" calm layout (MatDesktop look 
 - Projektordner (added 15.12.2026, after wave B): RepositoriesPage holds two tabs, Repositories | Projektordner. `FolderList` (the tab:
   ListToolbar, DataTable – name, folder on this computer or "Nicht auf diesem Computer", count, last scan + result, "Neue aufnehmen" –,
   Projektordner hinzufügen …, Jetzt durchsuchen, Bearbeiten, ‹gap› Entfernen asking whether the repositories stay) and `FolderForm` (tabs
-  Allgemein | Durchsuchen | Repositories; a new folder is scanned right after Speichern; `FolderScanLine` shows the progress). Removing a
-  repository of a Projektordner is "Nicht mehr aufnehmen" (`RepositoryRemoval`).
+  Allgemein | Durchsuchen | Repositories; a new folder is scanned right after Speichern; `FolderScanLine` shows the progress and runs the
+  scan off the UI thread). Removing a repository of a Projektordner is "Nicht mehr aufnehmen" (`RepositoryRemoval`). After the review
+  (15.12.2026): the page follows the background scans and the data of its folder while it is shown (never its fields), Zurück and Entfernen
+  wait for its scan, a scan of another folder the page showed before is cancelled and never lands on it, Speichern never writes the
+  Ignored list back (`UnignoreRepository`), "Jetzt durchsuchen" is a secondary button, the tiles show only what has something (Aufgenommen
+  and Bekannt always), under LockConfiguration Aufnehmen / Wieder aufnehmen and the picker's writing entries are off with the lock as reason;
+  `FolderScanNotifier` tells what a folder found once (not again every 15 minutes, nothing under the lock); the picker's Hinzufügen / Klonen /
+  Neu / Verwalten show the tab Repositories; "Nachfragen" is a quiet outlined badge; times say their day ("heute, 12:32").
 - RepositoryForm (tabs Allgemein | Remote | Profil): name, description, group (editable combo of RepositoryService.Groups()), colour,
   favourite; folder (picker) on this computer; remote URL, default branch; profile (combo, "Standardprofil"), "Profil jetzt anwenden".
   Actions: Speichern, Zurück, ‹gap› Entfernen.

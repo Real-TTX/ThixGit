@@ -87,11 +87,15 @@ gepushte Commits). Geprüft **im Business-Layer** (`GitService`, `RepositoryServ
   weiter hineinschaut; **Ausschlüsse** (`node_modules`, `bin`, `obj` …, `*`/`?` erlaubt) und versteckte Ordner bleiben außen vor.
 - Neue Repositories kommen **automatisch** in die Liste (mit der Gruppe und dem Profil des Projektordners) – oder, wenn „Neue Repositories
   automatisch aufnehmen“ aus ist, meldet ThixGit sie nur („1 neues Repository in Kunden gefunden – hinzufügen?“).
+- Repositories, die schon (von Hand) in der Liste stehen, **gehören ab dem ersten Scan zum Projektordner** – ihre eigene Gruppe und ihr
+  Profil bleiben, leere bekommen die des Projektordners. Zwei Projektordner heißen nie gleich.
 - **Verschwundene** Repositories werden als „fehlt“ markiert – oder, wenn gewünscht, vergisst dieser Computer ihren Ordner.
 - Ein Repository des Projektordners, das man aus der Liste entfernt, steht auf der Liste **„Nicht mehr aufnehmen“** – kein Scan auf keinem
   Computer holt es zurück, bis man „Wieder aufnehmen“ wählt.
 - Im Hintergrund beobachtet ThixGit jeden Projektordner (neue/verschobene Ordner → nach 2 s Ruhe ein Scan), durchsucht alle beim Start und
-  alle 15 Minuten und meldet Neues im Infobereich („2 neue Repositories in Source“; ein Klick zeigt sie in der Liste).
+  alle 15 Minuten und meldet Neues im Infobereich („2 neue Repositories in Source“; ein Klick zeigt sie in der Liste) – ein gefundenes,
+  nicht aufgenommenes Repository nur **einmal**, unter der Richtlinie LockConfiguration gar nicht; zeigt das Fenster den Projektordner, steht
+  es dort statt in einer Meldung.
 - Mit der MatCloud gilt derselbe Projektordner auf jedem Computer, **jeder mit seinem eigenen Ordner**; ein Computer ohne Ordner fragt
   danach. Findet ein Computer ein Repository, das ein anderer schon kennt (gleiche Remote-Adresse), übernimmt er es statt es doppelt
   anzulegen.
@@ -99,7 +103,8 @@ gepushte Commits). Geprüft **im Business-Layer** (`GitService`, `RepositoryServ
   Repository-Liste, das Menü bleibt bei drei Seiten). Die Liste der Projektordner (Name, Ordner auf diesem Computer bzw. „Nicht auf diesem
   Computer“, Anzahl, zuletzt durchsucht + Ergebnis, „Neue aufnehmen“; Projektordner hinzufügen …, Jetzt durchsuchen, Bearbeiten, ‹Abstand›
   Entfernen – fragt, ob seine Repositories in der Liste bleiben); die Seite eines Projektordners mit den Tabs Allgemein | Durchsuchen |
-  Repositories (Scan mit Fortschritt und Ergebnis, „Nicht mehr aufnehmen“ mit „Wieder aufnehmen“). Die Repository-Liste filtert und
+  Repositories (Scan mit Fortschritt und Ergebnis – nur die Kacheln, die etwas zeigen –, „Gefunden, noch nicht aufgenommen“ mit Aufnehmen,
+  „Nicht mehr aufnehmen“ mit „Wieder aufnehmen“; die Seite folgt den Scans im Hintergrund, während sie offen ist). Die Repository-Liste filtert und
   sortiert nach Projektordner, die Auswahl in der Titelleiste gruppiert danach.
 
 ## 5. Schichten (C#-Guideline)
