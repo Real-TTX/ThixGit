@@ -140,7 +140,7 @@ public sealed class CoreTests : IDisposable
         Assert.Null(settings.OpenRepositories);
         Assert.Null(settings.LastSelectedRepository);
         Assert.Equal(ThemeChoice.Dark, settings.Theme);
-        Assert.Equal(340, settings.HistoryDetailsHeight); // the widths of the old columns mean nothing now: the defaults
+        Assert.Equal(380, settings.HistoryDetailsHeight); // the widths of the old columns mean nothing now: the defaults
 
         // the next write leaves the old fields out (read once, never written again)
         SettingsService.Remember(current => current with { WindowWidth = 1500 });

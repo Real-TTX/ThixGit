@@ -64,20 +64,21 @@ public sealed class CommitDetailsPanel : UserControl
         shaRow.Children.Add(shaButtons);
         shaRow.Children.Add(_sha);
 
-        var names = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { _author, _authored, _committed } };
-        _person = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _avatar, names } };
         _parentsRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 8,
             Children = { RepoUi.Muted("Eltern"), _parents },
         };
+        // the parents under the author: the header stays short where it stands below the graph
+        var names = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { _author, _authored, _committed, _parentsRow } };
+        _person = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _avatar, names } };
 
         var header = new StackPanel
         {
-            Spacing = 10,
+            Spacing = 8,
             Margin = new Thickness(18, 12, 14, 12),
-            Children = { shaRow, _subject, _body, _person, _parentsRow },
+            Children = { shaRow, _subject, _body, _person },
         };
 
         var filesHead = new DockPanel { Margin = new Thickness(18, 8, 12, 4) };
@@ -88,7 +89,7 @@ public sealed class CommitDetailsPanel : UserControl
 
         // the header takes at most half of the panel (a long message scrolls): the files keep their room below
         var headerScroll = new ScrollViewer { Content = header, MaxHeight = 320, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
-        SizeChanged += (_, e) => headerScroll.MaxHeight = Math.Max(110, e.NewSize.Height * 0.5);
+        SizeChanged += (_, e) => headerScroll.MaxHeight = Math.Max(110, e.NewSize.Height * 0.55);
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*") };
         layout.Children.Add(headerScroll);
         var line = RepoUi.Line();
@@ -189,7 +190,7 @@ public sealed class CommitDetailsPanel : UserControl
         _subject.Text = commit.Subject;
         _body.Text = commit.Body.Trim();
         _body.IsVisible = _body.Text.Length > 0;
-        _avatar.Content = RepoUi.Avatar(commit.Author.Name, laneColor);
+        _avatar.Content = RepoUi.Avatar(commit.Author.Name, laneColor, 34);
         _author.Text = commit.Author.Name;
         ToolTip.SetTip(_author, commit.Author.Email);
         _authored.Text = $"{commit.Author.Email} · {Ui.FormatDateTime(commit.Author.When)}";

@@ -63,7 +63,8 @@ public sealed class RepositoryPicker : UserControl
                 Action("list", "Repositories verwalten …", () => ManageRequested?.Invoke(this, EventArgs.Empty)),
             },
         };
-        var scroll = new ScrollViewer { Content = _rows, MaxHeight = 380, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(6, 6, 6, 4) };
+        _rows.Margin = new Thickness(6, 6, 6, 6);
+        var scroll = new ScrollViewer { Content = _rows, MaxHeight = 470, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         var layout = new DockPanel();
         DockPanel.SetDock(SearchBox, Dock.Top);
         layout.Children.Add(SearchBox);

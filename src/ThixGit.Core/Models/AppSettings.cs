@@ -111,7 +111,7 @@ public sealed record AppSettings
     public bool IsSidebarCollapsed { get; init; }
 
     /// <summary>The height of the commit details below the graph (tab Verlauf of a repository).</summary>
-    public double HistoryDetailsHeight { get; init; } = 340;
+    public double HistoryDetailsHeight { get; init; } = 380;
 
     /// <summary>The width of the left part of the commit details (header and files; the diff takes the rest).</summary>
     public double CommitFilesWidth { get; init; } = 400;
