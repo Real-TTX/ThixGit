@@ -85,6 +85,41 @@ public sealed class WatcherTests : IDisposable
     }
 
     [Fact]
+    public void Paths_git_ignores_report_nothing_but_a_tracked_file_among_them_does()
+    {
+        _repo.Commit("Erster", ("a.txt", "1\n"), (".gitignore", "bin/\nobj/\n*.log\n"));
+        _repo.Write("src/bin/keep.txt", "k\n");
+        _repo.Git("add", "-f", "src/bin/keep.txt");
+        _repo.Git("commit", "-q", "-m", "Behalten");
+        var watcher = Watch();
+        var stamps = new ConcurrentQueue<long>();
+        watcher.Changed += (_, _) => stamps.Enqueue(watcher.LastEventTimestamp);
+
+        // a build: bin/ and obj/ written, a log, obj/ cleaned away again – all ignored, nothing to report
+        for (var index = 0; index < 50; index++)
+        {
+            _repo.Write($"src/bin/Debug/app{index}.dll", "x\n");
+            _repo.Write($"src/obj/cache{index}.json", "x\n");
+        }
+
+        _repo.Write("build.log", "x\n");
+        Directory.Delete(Path.Combine(_repo.Root, "src", "obj"), recursive: true);
+        Assert.Empty(Drain());
+
+        // a tracked file inside an ignored folder counts, so does a normal file among ignored ones
+        _repo.Write("src/bin/keep.txt", "k2\n");
+        Assert.Equal(RepositoryChangeKind.Status, Next());
+        _repo.Write("src/bin/Debug/more.dll", "x\n");
+        _repo.Write("src/app.cs", "class App;\n");
+        Assert.Equal(RepositoryChangeKind.Status, Next());
+        Assert.Empty(Drain());
+
+        // the time of the burst's last file event comes with every report (a reader that started later saw it all)
+        Assert.Equal(2, stamps.Count);
+        Assert.All(stamps, stamp => Assert.InRange(stamp, 1, System.Diagnostics.Stopwatch.GetTimestamp()));
+    }
+
+    [Fact]
     public void Work_tree_changes_come_as_one_status_event_per_burst()
     {
         _repo.Commit("Erster", ("a.txt", "1\n"));

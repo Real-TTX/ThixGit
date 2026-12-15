@@ -11,7 +11,7 @@ public static class SettingsService
 {
     private static readonly object IdGate = new();
 
-    /// <summary>Raised after every saved change (any thread).</summary>
+    /// <summary>Raised after every saved change that changed something (any thread).</summary>
     public static event EventHandler<AppSettings>? Changed;
 
     public static AppSettings Get() => SettingsStore.Read();
@@ -41,26 +41,28 @@ public static class SettingsService
     public static AppSettings Update(Func<AppSettings, AppSettings> change)
     {
         AccessPolicy.EnsureConfigurationEditable();
-        var current = SettingsStore.Read();
-        var next = change(current) with
+        // read-modify-write under the store's lock: the sync loop writes the cloud part from another thread at any time
+        return Save(latest =>
         {
-            ComputerId = current.ComputerId,
-            Cloud = current.Cloud,
-            ProtectedSecrets = current.ProtectedSecrets,
-        };
-        Validate(next);
-        return Save(_ => next);
+            var next = change(latest) with
+            {
+                ComputerId = latest.ComputerId,
+                Cloud = latest.Cloud,
+                ProtectedSecrets = latest.ProtectedSecrets,
+            };
+            Validate(next);
+            return next;
+        });
     }
 
     /// <summary>The narrowest refs sidebar / right panel of a repository view, and the widest of both.</summary>
     public const double MinRepositorySidebarWidth = 180, MinRepositoryPanelWidth = 300, MaxRepositoryColumnWidth = 900;
 
     /// <summary>Things the app remembers by itself (window, menu, the columns of the repository views): no configuration lock.</summary>
-    public static AppSettings Remember(Func<AppSettings, AppSettings> change)
+    public static AppSettings Remember(Func<AppSettings, AppSettings> change) => Save(latest =>
     {
-        var current = SettingsStore.Read();
-        var next = change(current);
-        return Save(_ => current with
+        var next = change(latest);
+        return latest with
         {
             WindowWidth = Math.Clamp(next.WindowWidth, 720, 4000),
             WindowHeight = Math.Clamp(next.WindowHeight, 480, 3000),
@@ -70,8 +72,8 @@ public static class SettingsService
             IsRepositoryPanelCollapsed = next.IsRepositoryPanelCollapsed,
             OpenRepositories = next.OpenRepositories,
             LastSelectedRepository = next.LastSelectedRepository,
-        });
-    }
+        };
+    });
 
     /// <summary>The cloud part (only <see cref="SyncService"/>).</summary>
     internal static AppSettings UpdateCloud(Func<CloudSettings, CloudSettings> change) =>
@@ -81,10 +83,15 @@ public static class SettingsService
     internal static AppSettings UpdateSecrets(Func<IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, string>> change) =>
         Save(settings => settings with { ProtectedSecrets = change(settings.ProtectedSecrets) });
 
+    /// <summary>One atomic change (the store's lock); <see cref="Changed"/> only when something really changed.</summary>
     private static AppSettings Save(Func<AppSettings, AppSettings> change)
     {
-        var saved = SettingsStore.Update(change);
-        Changed?.Invoke(null, saved);
+        var saved = SettingsStore.Update(change, out var changed);
+        if (changed)
+        {
+            Changed?.Invoke(null, saved);
+        }
+
         return saved;
     }
 

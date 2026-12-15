@@ -149,6 +149,9 @@ public sealed class CommitDetailsPanel : UserControl
         {
             if (version == _version)
             {
+                // never the old commit's message and files under the new sha – and the next ShowAsync of this sha tries again
+                Details = null;
+                ShowFailed(sha);
                 Failed?.Invoke(this, exception);
             }
         }
@@ -210,6 +213,22 @@ public sealed class CommitDetailsPanel : UserControl
         _person.IsVisible = false;
         _parentsRow.IsVisible = false;
         ShowFiles(files);
+    }
+
+    /// <summary>Loading a commit failed: its short sha, no message, no person, no files (the view's message says why).</summary>
+    private void ShowFailed(string sha)
+    {
+        _caption.Text = "COMMIT";
+        _sha.Text = Short(sha);
+        ToolTip.SetTip(_sha, sha);
+        _subject.Text = "Der Commit ließ sich nicht laden.";
+        _body.Text = "";
+        _body.IsVisible = false;
+        _person.IsVisible = false;
+        _parentsRow.IsVisible = false;
+        _parents.Children.Clear();
+        _filesSummary.Text = "";
+        Files.Files = [];
     }
 
     private void ShowFiles(IReadOnlyList<FileChange> files)

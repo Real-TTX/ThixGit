@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Text;
 using ThixGit.Core.Git;
 
 namespace ThixGit.Core.Infrastructure;
@@ -15,11 +17,17 @@ public sealed record RepositoryWatcherOptions(TimeSpan Debounce)
 /// REVERT_HEAD, FETCH_HEAD, config; never objects/, logs/ or *.lock. A worktree's or submodule's ".git" file points to its git dir, which is
 /// watched too. The kinds: work-tree files → Status, refs → Refs (refs/stash → Stashes), HEAD → Head, index → Status, config → Config, an
 /// operation's files → All; several kinds in one burst → All. The folder may go away (deleted, a drive unplugged): a check every second lets
-/// go of it (All), waits for it to come back and then reports All again. Events come on a thread-pool thread.
+/// go of it (All), waits for it to come back and then reports All again. Events come on a thread-pool thread. Work-tree paths git ignores
+/// (bin/, obj/, node_modules/ … – `git check-ignore` once per burst for its paths) do not count: a build in the folder reports nothing.
 /// </summary>
 public sealed class RepositoryWatcher : IDisposable
 {
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(1);
+
+    /// <summary>More work-tree paths in one burst are not checked one by one: the burst counts as Status.</summary>
+    internal const int MaxCheckedPaths = 5000;
+
+    private static readonly GitRunOptions CheckIgnoreOptions = new() { IsRead = true, Check = false, Timeout = TimeSpan.FromSeconds(20) };
 
     private readonly object _gate = new();
     private readonly RepositoryWatcherOptions _options;
@@ -28,7 +36,11 @@ public sealed class RepositoryWatcher : IDisposable
     private readonly List<FileSystemWatcher> _watchers = [];
     private string? _gitDir;
     private FileSystemWatcher? _gitDirWatcher;
+    private readonly SemaphoreSlim _flushing = new(1, 1);
+    private readonly HashSet<string> _workTreePaths = new(StringComparer.Ordinal);
     private RepositoryChangeKind? _pending;
+    private bool _tooManyPaths;
+    private long _lastEvent;
     private bool _isDisposed;
 
     public RepositoryWatcher(string root, RepositoryWatcherOptions? options = null)
@@ -43,6 +55,12 @@ public sealed class RepositoryWatcher : IDisposable
 
     /// <summary>One burst of changes (on a thread-pool thread).</summary>
     public event EventHandler<RepositoryChangeKind>? Changed;
+
+    /// <summary>
+    /// When the last file event of the burst being reported came (<see cref="Stopwatch.GetTimestamp"/>): read it in a handler of
+    /// <see cref="Changed"/> – a reader that started after it has seen the whole burst already. Bursts are reported one after the other.
+    /// </summary>
+    public long LastEventTimestamp { get; private set; }
 
     public string Root { get; }
 
@@ -123,8 +141,12 @@ public sealed class RepositoryWatcher : IDisposable
     /// another spelling of the folder, /private/var for /var); null when it does not matter. <paramref name="contentOnly"/>: a "changed"
     /// event (a folder's own time stamp), which never counts for the git dir itself.
     /// </summary>
-    private RepositoryChangeKind? Classify(object sender, string? name, bool contentOnly = false)
+    private RepositoryChangeKind? Classify(object sender, string? name, bool contentOnly = false) => Classify(sender, name, contentOnly, out _);
+
+    /// <summary>As above; <paramref name="workTreePath"/> is the path of a work-tree change (checked against git's ignore rules later).</summary>
+    private RepositoryChangeKind? Classify(object sender, string? name, bool contentOnly, out string? workTreePath)
     {
+        workTreePath = null;
         var relative = (name ?? "").Replace('\\', '/').Trim('/');
         if (ReferenceEquals(sender, _gitDirWatcher))
         {
@@ -147,7 +169,13 @@ public sealed class RepositoryWatcher : IDisposable
         }
 
         // a nested repository's own git dir (a submodule's, an embedded clone's) is not ours
-        return relative.Contains("/.git/", StringComparison.Ordinal) ? null : RepositoryChangeKind.Status;
+        if (relative.Contains("/.git/", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        workTreePath = relative;
+        return RepositoryChangeKind.Status;
     }
 
     private static bool IsInside(string path, string folder, out string relative)
@@ -272,7 +300,15 @@ public sealed class RepositoryWatcher : IDisposable
             return;
         }
 
-        Note(Classify(sender, change.Name, contentOnly: change.ChangeType == WatcherChangeTypes.Changed));
+        // a folder's own "changed" (its time stamps – NTFS also writes them late when the folder is read, e.g. by git check-ignore) says
+        // nothing: what happens inside it comes as events of its own
+        if (change.ChangeType == WatcherChangeTypes.Changed && Directory.Exists(change.FullPath))
+        {
+            return;
+        }
+
+        var kind = Classify(sender, change.Name, change.ChangeType == WatcherChangeTypes.Changed, out var path);
+        Note(kind, path);
     }
 
     private void OnRenamed(object sender, RenamedEventArgs change)
@@ -284,8 +320,15 @@ public sealed class RepositoryWatcher : IDisposable
         }
 
         // git writes "index.lock" and renames it to "index": the new name counts (the old one too, for a ref renamed away)
-        var kind = Classify(sender, change.Name);
-        var old = Classify(sender, change.OldName);
+        var kind = Classify(sender, change.Name, false, out var path);
+        var old = Classify(sender, change.OldName, false, out var oldPath);
+        if (path is not null && oldPath is not null)
+        {
+            Note(kind, path);
+            Note(old, oldPath);
+            return;
+        }
+
         Note(kind is null ? old : old is null ? kind : Combine(kind, old.Value));
     }
 
@@ -352,7 +395,8 @@ public sealed class RepositoryWatcher : IDisposable
         }
     }
 
-    private void Note(RepositoryChangeKind? kind)
+    /// <summary>Notes a change of the burst; a work-tree change (<paramref name="workTreePath"/>) waits for the ignore check of the flush.</summary>
+    private void Note(RepositoryChangeKind? kind, string? workTreePath = null)
     {
         if (kind is null)
         {
@@ -366,32 +410,117 @@ public sealed class RepositoryWatcher : IDisposable
                 return;
             }
 
-            _pending = Combine(_pending, kind.Value);
+            if (workTreePath is null || kind != RepositoryChangeKind.Status)
+            {
+                _pending = Combine(_pending, kind.Value);
+            }
+            else if (!_tooManyPaths && _workTreePaths.Add(workTreePath) && _workTreePaths.Count > MaxCheckedPaths)
+            {
+                _tooManyPaths = true; // the burst counts as Status without checking
+                _workTreePaths.Clear();
+            }
+
+            _lastEvent = Stopwatch.GetTimestamp();
             _debounce.Change(_options.Debounce, Timeout.InfiniteTimeSpan);
         }
     }
 
-    private void Flush()
+    private void Flush() => _ = FlushAsync();
+
+    /// <summary>
+    /// Reports the burst: the git dir's kinds as they are, the work-tree paths only when git does not ignore all of them. One flush at a time
+    /// (the ignore check takes a moment; a burst meanwhile waits for the next flush).
+    /// </summary>
+    private async Task FlushAsync()
     {
-        RepositoryChangeKind kind;
-        lock (_gate)
+        await _flushing.WaitAsync();
+        try
         {
-            if (_isDisposed || _pending is not { } pending)
+            RepositoryChangeKind? kind;
+            List<string> paths;
+            bool tooMany;
+            long lastEvent;
+            lock (_gate)
+            {
+                if (_isDisposed)
+                {
+                    return;
+                }
+
+                kind = _pending;
+                paths = [.. _workTreePaths];
+                tooMany = _tooManyPaths;
+                lastEvent = _lastEvent;
+                _pending = null;
+                _workTreePaths.Clear();
+                _tooManyPaths = false;
+            }
+
+            if (tooMany || (paths.Count > 0 && !await AllIgnoredAsync(paths)))
+            {
+                kind = Combine(kind, RepositoryChangeKind.Status);
+            }
+
+            if (kind is not { } reported)
             {
                 return;
             }
 
-            kind = pending;
-            _pending = null;
-        }
+            lock (_gate)
+            {
+                if (_isDisposed)
+                {
+                    return;
+                }
+            }
 
-        try
-        {
-            Changed?.Invoke(this, kind);
+            LastEventTimestamp = lastEvent;
+            Changed?.Invoke(this, reported);
         }
         catch (Exception exception)
         {
             Log.Error($"A handler of the watcher of {Root} failed", exception);
+        }
+        finally
+        {
+            _flushing.Release();
+        }
+    }
+
+    /// <summary>
+    /// Whether git ignores every one of these work-tree paths (`git check-ignore --stdin -z`: tracked files never count as ignored). Any doubt –
+    /// git missing, not a repository, a path in a submodule – is "no".
+    /// </summary>
+    private async Task<bool> AllIgnoredAsync(IReadOnlyCollection<string> paths)
+    {
+        try
+        {
+            // a path that is gone (obj/ cleaned) may have been a folder: git matches "obj/" patterns on it only with the trailing slash
+            var input = new StringBuilder();
+            var gone = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var path in paths)
+            {
+                input.Append(path).Append('\0');
+                var full = Path.Combine(Root, path);
+                if (!File.Exists(full) && !Directory.Exists(full))
+                {
+                    gone.Add(path);
+                    input.Append(path).Append("/\0");
+                }
+            }
+
+            var result = await GitCli.RunAsync(Root, ["check-ignore", "--stdin", "-z"], CheckIgnoreOptions with { Input = input.ToString() });
+            if (result.ExitCode != 0)
+            {
+                return false; // 1: none ignored, 128: an error
+            }
+
+            var ignored = result.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+            return paths.All(path => ignored.Contains(path) || (gone.Contains(path) && ignored.Contains(path + "/")));
+        }
+        catch (Exception exception) when (exception is GitException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false;
         }
     }
 }

@@ -129,6 +129,44 @@ internal sealed class TrayIcon : IDisposable
         Refresh();
     }
 
+    /// <summary>The notification after "Alle abrufen": what the round did, or why it did nothing.</summary>
+    internal static string FetchAllText(AutoFetchRound round)
+    {
+        if (round.NetworkDisabled)
+        {
+            return "Das Netzwerk ist per Richtlinie ausgeschaltet – es wurde nichts abgerufen.";
+        }
+
+        if (round.AlreadyRunning)
+        {
+            return "Es wird gerade schon abgerufen – gleich sind die offenen Repositories auf dem neuesten Stand.";
+        }
+
+        if (round.Repositories == 0)
+        {
+            return "Kein offenes Repository zum Abrufen – öffne eins in ThixGit.";
+        }
+
+        static string Repositories(int count) => count == 1 ? "1 Repository" : $"{count} Repositories";
+        var parts = new List<string>();
+        if (round.Fetched > 0 || (round.Failed == 0 && round.Skipped == 0))
+        {
+            parts.Add($"{Repositories(round.Fetched)} abgerufen");
+        }
+
+        if (round.Failed > 0)
+        {
+            parts.Add($"{Repositories(round.Failed)} fehlgeschlagen (Details im Protokoll)");
+        }
+
+        if (round.Skipped > 0)
+        {
+            parts.Add($"{Repositories(round.Skipped)} übersprungen (kein Remote, oder gerade ein Vorgang)");
+        }
+
+        return string.Join(", ", parts) + ".";
+    }
+
     /// <summary>"Alle abrufen": one round of the auto fetch now (the watched repositories); a notification says how it went.</summary>
     public async Task FetchAllAsync()
     {
@@ -141,21 +179,9 @@ internal sealed class TrayIcon : IDisposable
         Refresh();
         try
         {
-            var paused = AutoFetchService.IsPaused;
-            AutoFetchService.IsPaused = false;
-            int fetched;
-            try
-            {
-                fetched = await AutoFetchService.FetchNowAsync();
-            }
-            finally
-            {
-                AutoFetchService.IsPaused = paused;
-            }
-
-            ShowNotification("Abgerufen", fetched == 0
-                ? "Kein offenes Repository zum Abrufen – öffne eins in ThixGit."
-                : $"{(fetched == 1 ? "1 Repository" : $"{fetched} Repositories")} abgerufen.");
+            // the person asked: runs even while the auto fetch is paused – without touching the pause (it may be toggled meanwhile)
+            var round = await AutoFetchService.FetchAllAsync();
+            ShowNotification("Abgerufen", FetchAllText(round));
         }
         finally
         {

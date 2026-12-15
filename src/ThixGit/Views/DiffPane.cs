@@ -185,6 +185,9 @@ public sealed class DiffPane : UserControl
     /// <summary>Tests answer the question before discarding instead of a dialog.</summary>
     internal Func<string, Task<bool>>? ConfirmDiscardForTests { get; set; }
 
+    /// <summary>The queue of the repository view's writes: partial staging waits for the writes before it (null: runs at once).</summary>
+    internal Func<Func<Task>, Task>? RunWrite { get; set; }
+
     /// <summary>
     /// Shows the diff of <paramref name="request"/> (its ContextLines and IgnoreWhitespace become the pane's) with the buttons of
     /// <paramref name="actions"/>: Stage/Discard for a working-tree diff, Unstage for an index diff, None for commits.
@@ -237,23 +240,61 @@ public sealed class DiffPane : UserControl
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         _path = path;
         Show(DiffPaneMode.History);
-        NewLoad();
+        var token = NewLoad();
         try
         {
             _history.DiffView.Layout = _view.Layout;
-            await _history.LoadAsync(path);
+            // a newer load (another file, a diff, the blame) cancels this one: its late result never overwrites what is shown now
+            if (!await _history.LoadAsync(path, token) || token.IsCancellationRequested)
+            {
+                return;
+            }
+
             _message.Hide();
             var count = _history.Commits.Count;
             _subtitle.Text = count == 1 ? "Dateiverlauf · 1 Commit" : $"Dateiverlauf · {count} Commits";
         }
+        catch (OperationCanceledException)
+        {
+        }
         catch (Exception exception) when (exception is GitException or BusinessException or IOException)
         {
-            _message.Show(exception);
+            if (!token.IsCancellationRequested)
+            {
+                _message.Show(exception);
+            }
         }
     }
 
+    /// <summary>
+    /// The repository changed (the view read it again): a working-tree or index diff is read again – kept as it is (scroll position,
+    /// selection) when nothing changed – and the pane closes when the file has no such change any more (all staged, discarded, committed).
+    /// Commit diffs, blame and history do not change.
+    /// </summary>
+    internal async Task RefreshForRepositoryAsync(WorkingTreeStatus status)
+    {
+        if (Mode != DiffPaneMode.Diff || _busy || _request is not { Source: DiffSource.WorkingTree or DiffSource.Index } request)
+        {
+            return;
+        }
+
+        var listed = request.Source == DiffSource.Index
+            ? status.Staged.Any(file => file.Path == request.Path)
+            : status.Unstaged.Any(file => file.Path == request.Path) || status.Conflicted.Any(file => file.Path == request.Path);
+        if (!listed)
+        {
+            NewLoad();
+            Closed?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        await ReloadAsync(keepWhenSame: true);
+    }
+
     /// <summary>Loads the diff again (after staging, or when the repository changed).</summary>
-    public async Task ReloadAsync()
+    public Task ReloadAsync() => ReloadAsync(keepWhenSame: false);
+
+    private async Task ReloadAsync(bool keepWhenSame)
     {
         if (_request is null)
         {
@@ -269,6 +310,11 @@ public sealed class DiffPane : UserControl
             if (token.IsCancellationRequested)
             {
                 return;
+            }
+
+            if (keepWhenSame && _view.Diff is { } shown && SameDiff(shown, diff))
+            {
+                return; // nothing changed: the selection and the scroll position stay
             }
 
             // a diff without white space is not what is in the files: partial staging from it would not apply
@@ -311,18 +357,23 @@ public sealed class DiffPane : UserControl
         _busy = true;
         try
         {
-            switch (action)
+            async Task Write()
             {
-                case DiffActions.Stage:
-                    await GitService.StagePatchAsync(Root, diff, selection);
-                    break;
-                case DiffActions.Unstage:
-                    await GitService.UnstagePatchAsync(Root, diff, selection);
-                    break;
-                default:
-                    await GitService.DiscardPatchAsync(Root, diff, selection);
-                    break;
+                switch (action)
+                {
+                    case DiffActions.Stage:
+                        await GitService.StagePatchAsync(Root, diff, selection);
+                        break;
+                    case DiffActions.Unstage:
+                        await GitService.UnstagePatchAsync(Root, diff, selection);
+                        break;
+                    default:
+                        await GitService.DiscardPatchAsync(Root, diff, selection);
+                        break;
+                }
             }
+
+            await (RunWrite is { } queue ? queue(Write) : Write());
 
             _message.Hide();
             _busy = false;
@@ -360,6 +411,14 @@ public sealed class DiffPane : UserControl
 
         return await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Änderungen verwerfen?", message, "Verwerfen", isDestructive: true);
     }
+
+    /// <summary>The same diff text (paths, kind, modes, hunks and their lines) – a reload that changed nothing.</summary>
+    internal static bool SameDiff(FileDiff left, FileDiff right) =>
+        left.Path == right.Path && left.OldPath == right.OldPath && left.Kind == right.Kind && left.IsBinary == right.IsBinary
+        && left.IsTooLarge == right.IsTooLarge && left.OldMode == right.OldMode && left.NewMode == right.NewMode
+        && left.RawPatchHeader == right.RawPatchHeader && left.TextEncoding == right.TextEncoding && left.Hunks.Count == right.Hunks.Count
+        && left.Hunks.Zip(right.Hunks).All(pair => pair.First.Header == pair.Second.Header && pair.First.OldStart == pair.Second.OldStart
+            && pair.First.NewStart == pair.Second.NewStart && pair.First.Lines.SequenceEqual(pair.Second.Lines));
 
     private DiffRequest EffectiveRequest(DiffRequest request) =>
         request with { ContextLines = _contextLines, IgnoreWhitespace = _ignoreWhitespace.IsChecked == true };

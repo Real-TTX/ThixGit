@@ -395,6 +395,63 @@ public sealed class PagesUiTests
     }
 
     [AvaloniaFact]
+    public void A_token_removed_through_Verbindung_testen_leaves_the_token_box_open_for_a_new_one()
+    {
+        using var data = new TestData();
+        var account = AccountService.Create(new AccountInput { Name = "Gitea", Kind = HostingKind.Gitea, BaseUrl = "https://git.example.com", UserName = "anna", Token = "altes-token" });
+        var window = Open();
+        window.ShowAccounts();
+        var page = window.AccountsPage;
+        page.ShowEdit(account);
+        Settle(window);
+        var form = page.Form;
+
+        form.ForgetTokenBox.IsChecked = true;
+        Assert.False(form.TokenBox.IsEnabled);
+        Wait(window, form.TestAsync()); // saves (the token goes), then the test fails for want of a token
+        Assert.False(AccountService.HasToken(account));
+        Assert.False(form.ForgetTokenBox.IsVisible);
+        Assert.False(form.ForgetTokenBox.IsChecked);
+        Assert.True(form.TokenBox.IsEnabled);
+
+        form.TokenBox.Text = "neues-token";
+        Assert.NotNull(form.Save());
+        Assert.Equal("neues-token", AccountService.Token(account));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void A_renamed_repository_renames_its_open_tab()
+    {
+        using var repo = Repo(r => r.Commit("Erster", ("a.txt", "a\n")));
+        var record = Wait(RepositoryService.AddExistingAsync(repo.Root));
+        var window = Open();
+        var view = window.OpenRepository(record)!;
+        Settle(window);
+        Assert.Equal("repo", window.NavItemOf(repo.Root)!.Label);
+
+        var input = RepositoryService.ToInput(record) with { Name = "Atlas", DefaultBranch = "develop" };
+        Wait(window, RepositoryService.UpdateAsync(record.Id, input));
+        WaitUntil(window, () => window.NavItemOf(repo.Root)!.Label == "Atlas");
+        Assert.Equal("Atlas", view.Title);
+        Assert.Equal("Atlas", view.Toolbar.RepositoryName.Text);
+        Assert.Equal("develop", view.Record!.DefaultBranch);
+        window.Close();
+    }
+
+    [Fact]
+    public void Alle_abrufen_says_what_the_round_did()
+    {
+        Assert.Equal("Kein offenes Repository zum Abrufen – öffne eins in ThixGit.", Tray.TrayIcon.FetchAllText(new AutoFetchRound(0, 0, 0, 0)));
+        Assert.StartsWith("Es wird gerade schon abgerufen", Tray.TrayIcon.FetchAllText(new AutoFetchRound(3, 0, 0, 0) { AlreadyRunning = true }));
+        Assert.StartsWith("Das Netzwerk ist per Richtlinie", Tray.TrayIcon.FetchAllText(new AutoFetchRound(3, 0, 0, 0) { NetworkDisabled = true }));
+        Assert.Equal("2 Repositories abgerufen.", Tray.TrayIcon.FetchAllText(new AutoFetchRound(2, 2, 0, 0)));
+        Assert.Equal("1 Repository abgerufen, 1 Repository fehlgeschlagen (Details im Protokoll), 1 Repository übersprungen (kein Remote, oder gerade ein Vorgang).",
+            Tray.TrayIcon.FetchAllText(new AutoFetchRound(3, 1, 1, 1)));
+        Assert.Equal("2 Repositories fehlgeschlagen (Details im Protokoll).", Tray.TrayIcon.FetchAllText(new AutoFetchRound(2, 0, 2, 0)));
+    }
+
+    [AvaloniaFact]
     public void The_settings_tabs_Git_and_Darstellung_apply_at_once_and_refuse_wrong_values_at_their_field()
     {
         using var data = new TestData();

@@ -12,12 +12,18 @@ namespace ThixGit.Views;
 /// Every action of one repository view, for the toolbar, the menus, the sidebar and the panels: it asks first where something is lost
 /// (ConfirmDialog, German), opens the dialogs, runs the business layer (GitService, UndoService, HostingService) – network actions with the
 /// progress line and Abbrechen –, shows errors in the view's message (GitException with git's words under "Details") and refreshes the view.
-/// Never throws. The hooks (<see cref="Confirm"/>, <see cref="ShowDialog"/>, …) are per instance: tests answer them instead of a person.
+/// Every git write of the view goes through ONE queue (<see cref="SerializeAsync"/>: the actions, the dialogs, the DiffPane's partial
+/// staging) and keeps the background fetch out of the repository meanwhile (<see cref="AutoFetchService.EnterBusyAsync"/>). Never throws. The hooks (<see cref="Confirm"/>, <see cref="ShowDialog"/>, …) are per instance: tests answer them instead of a person.
 /// </summary>
 internal sealed class RepositoryActions
 {
     private readonly RepositoryView _view;
+
+    /// <summary>The queue of the view's writes: one git write at a time.</summary>
+    private readonly SemaphoreSlim _writes = new(1, 1);
     private CancellationTokenSource? _running;
+    private int _pendingWrites;
+    private bool _committing;
 
     public RepositoryActions(RepositoryView view)
     {
@@ -57,11 +63,85 @@ internal sealed class RepositoryActions
     /// <summary>A network action runs (the progress line shows it).</summary>
     public bool IsBusy => _running is not null;
 
+    /// <summary>A write runs or waits for its turn (commit, the banner, Rückgängig / Wiederholen are disabled meanwhile).</summary>
+    public bool IsWriting => _pendingWrites > 0;
+
     // ---- running ----------------------------------------------------------------------------------------------------
 
     /// <summary>
+    /// Runs one git write in the view's queue: waits for the writes before it, then for a background fetch of the repository that already
+    /// runs, and keeps the next background fetch away until it ends. Exceptions go to the caller.
+    /// </summary>
+    public async Task SerializeAsync(Func<Task> work, CancellationToken cancellationToken = default)
+    {
+        BeginWrite();
+        var entered = false;
+        IDisposable? busy = null;
+        try
+        {
+            await _writes.WaitAsync(cancellationToken);
+            entered = true;
+            busy = await AutoFetchService.EnterBusyAsync(Root, cancellationToken);
+            await work();
+        }
+        finally
+        {
+            busy?.Dispose();
+            if (entered)
+            {
+                _writes.Release();
+                _view.NoteWriteEnded();
+            }
+
+            EndWrite();
+        }
+    }
+
+    private void BeginWrite()
+    {
+        if (++_pendingWrites == 1)
+        {
+            _view.SetWriting(true);
+        }
+    }
+
+    private void EndWrite()
+    {
+        if (--_pendingWrites == 0)
+        {
+            _view.SetWriting(false);
+        }
+    }
+
+    /// <summary>
+    /// A dialog that writes itself (branch, tag, rename, stash, the conflict editor, the interactive rebase): it holds the queue while it is
+    /// open. While another write runs it does not open – the message says why.
+    /// </summary>
+    private async Task<bool> ExclusiveAsync(Func<Task<bool>> dialog)
+    {
+        if (IsWriting)
+        {
+            _view.Message.Show("Es läuft schon ein Vorgang – warte, bis er fertig ist.", InfoSeverity.Info);
+            return false;
+        }
+
+        var done = false;
+        try
+        {
+            await SerializeAsync(async () => done = await dialog());
+        }
+        catch (Exception exception)
+        {
+            _view.Message.ShowError(exception);
+        }
+
+        return done;
+    }
+
+    /// <summary>
     /// Runs an action: errors into the message, never a crash; afterwards the view reads the repository again. A network action shows
-    /// the progress line with Abbrechen and disables what would clash. False when it failed or was cancelled.
+    /// the progress line with Abbrechen and disables what would clash. Every action waits for the writes before it (one queue). False when
+    /// it failed or was cancelled.
     /// </summary>
     public async Task<bool> RunAsync(string label, Func<CancellationToken, IProgress<GitProgress>?, Task> work, bool network = false)
     {
@@ -91,7 +171,8 @@ internal sealed class RepositoryActions
 
         try
         {
-            await work(cancel?.Token ?? CancellationToken.None, progress);
+            var token = cancel?.Token ?? CancellationToken.None;
+            await SerializeAsync(() => work(token, progress), token);
             return true;
         }
         catch (OperationCanceledException)
@@ -239,7 +320,7 @@ internal sealed class RepositoryActions
     public async Task CreateBranchAsync(string startPoint, string startLabel)
     {
         var dialog = new BranchDialog(Root, startPoint, startLabel, _view.Refs.Where(item => item.Kind == RefKind.LocalBranch).Select(item => item.Name));
-        if (await ShowDialog(dialog))
+        if (await ExclusiveAsync(() => ShowDialog(dialog)))
         {
             await _view.RefreshAsync();
         }
@@ -248,7 +329,7 @@ internal sealed class RepositoryActions
     public async Task CreateTagAsync(string sha, string label)
     {
         var dialog = new TagDialog(Root, sha, label, _view.Remotes.Select(remote => remote.Name).ToList());
-        if (!await ShowDialog(dialog))
+        if (!await ExclusiveAsync(() => ShowDialog(dialog)))
         {
             return;
         }
@@ -264,7 +345,7 @@ internal sealed class RepositoryActions
 
     public async Task RenameBranchAsync(string branch)
     {
-        if (await ShowDialog(new RenameBranchDialog(Root, branch)))
+        if (await ExclusiveAsync(() => ShowDialog(new RenameBranchDialog(Root, branch))))
         {
             await _view.RefreshAsync();
         }
@@ -338,15 +419,7 @@ internal sealed class RepositoryActions
 
     public async Task InteractiveRebaseAsync(string baseSha)
     {
-        try
-        {
-            await PlanInteractiveRebase(baseSha);
-        }
-        catch (Exception exception)
-        {
-            _view.Message.ShowError(exception);
-        }
-
+        await ExclusiveAsync(() => PlanInteractiveRebase(baseSha));
         await _view.RefreshAsync();
     }
 
@@ -444,7 +517,7 @@ internal sealed class RepositoryActions
             return;
         }
 
-        if (await ShowDialog(new StashDialog(Root, status.Staged.Count + status.Unstaged.Count)))
+        if (await ExclusiveAsync(() => ShowDialog(new StashDialog(Root, status.Staged.Count + status.Unstaged.Count))))
         {
             await _view.RefreshAsync();
         }
@@ -489,15 +562,63 @@ internal sealed class RepositoryActions
         }
     }
 
-    public async Task<bool> CommitAsync(CommitRequest request)
+    /// <summary>
+    /// Commits (one at a time: a second Ctrl/Cmd+Enter while one runs is ignored). The message boxes empty as soon as git committed – not
+    /// after the refresh – and only when they still hold the committed message: what the person typed meanwhile stays.
+    /// </summary>
+    /// <summary>
+    /// The WIP row's "Alle Änderungen verwerfen (auch gestagte) …": every changed file of the working tree AND the index goes back to HEAD,
+    /// new files (untracked or staged as new) are deleted. The question says that the staged changes go too.
+    /// </summary>
+    public async Task DiscardAllAsync()
     {
-        var committed = await RunAsync(request.Amend ? "Amend" : "Commit", token => GitService.CreateCommitAsync(Root, request, token));
-        if (committed)
+        if (_view.Status is not { } status)
         {
-            _view.StagingPanel.ClearMessage();
+            return;
         }
 
-        return committed;
+        var files = status.Unstaged.Concat(status.Staged).DistinctBy(file => file.Path).ToList();
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        var added = files.Count(file => file.Kind is FileChangeKind.Untracked or FileChangeKind.Added);
+        var what = files.Count == 1 ? $"„{files[0].Path}“" : $"{files.Count} Dateien";
+        var staged = status.Staged.Count > 0 ? " – gestagte und nicht gestagte" : "";
+        var message = $"Alle Änderungen an {what}{staged} gehen verloren{(added > 0 ? ", neue Dateien werden gelöscht" : "")}. Das kann nicht rückgängig gemacht werden.";
+        if (await Confirm("Alle Änderungen verwerfen?", message, "Alle verwerfen", true))
+        {
+            await RunAsync("Verwerfen", token => GitService.DiscardAsync(Root, files.Select(file => file.Path).ToList(), token));
+        }
+    }
+
+    public async Task<bool> CommitAsync(CommitRequest request)
+    {
+        if (_committing)
+        {
+            return false;
+        }
+
+        _committing = true;
+        var panel = _view.StagingPanel;
+        var summary = panel.SummaryBox.Text;
+        var description = panel.DescriptionBox.Text;
+        try
+        {
+            return await RunAsync(request.Amend ? "Amend" : "Commit", async token =>
+            {
+                await GitService.CreateCommitAsync(Root, request, token);
+                if (panel.SummaryBox.Text == summary && panel.DescriptionBox.Text == description)
+                {
+                    panel.ClearMessage();
+                }
+            });
+        }
+        finally
+        {
+            _committing = false;
+        }
     }
 
     // ---- operations in progress, conflicts ----------------------------------------------------------------------------
@@ -521,15 +642,7 @@ internal sealed class RepositoryActions
 
     public async Task ResolveInEditorAsync(string path)
     {
-        try
-        {
-            await ResolveConflict(path);
-        }
-        catch (Exception exception)
-        {
-            _view.Message.ShowError(exception);
-        }
-
+        await ExclusiveAsync(() => ResolveConflict(path));
         await _view.RefreshAsync();
     }
 
