@@ -98,6 +98,236 @@ public sealed class GitEngineEdgeCaseTests : IDisposable
         Assert.Equal("a\nb\nc\n", _repo.Read("x.txt"));
     }
 
+    // ---- unstage / discard -----------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Unstaging_a_staged_rename_takes_the_old_path_out_too()
+    {
+        _repo.Commit("Alt", ("a.txt", "Inhalt\n"));
+        _repo.Git("mv", "a.txt", "b.txt");
+        var renamed = Assert.Single(_repo.Status().Staged);
+        Assert.Equal((FileChangeKind.Renamed, "a.txt"), (renamed.Kind, renamed.OldPath));
+
+        await GitService.UnstageAsync(_repo.Root, ["b.txt"]);
+
+        var status = _repo.Status();
+        Assert.Empty(status.Staged);
+        Assert.Contains(status.Unstaged, change => change is { Path: "a.txt", Kind: FileChangeKind.Deleted });
+        Assert.Contains(status.Unstaged, change => change is { Path: "b.txt", Kind: FileChangeKind.Untracked });
+    }
+
+    [Fact]
+    public async Task Discarding_all_changes_includes_staged_changes_new_files_and_renames()
+    {
+        _repo.Commit("Basis", ("a.txt", "a\n"), ("d.txt", "d\n"));
+        _repo.Write("a.txt", "A\n");
+        _repo.Write("b.txt", "neu\n");
+        await GitService.StageAllAsync(_repo.Root);
+        _repo.Git("mv", "d.txt", "e.txt");
+        _repo.Write("a.txt", "AA\n"); // staged and unstaged
+        _repo.Write("c.txt", "untracked\n");
+        var status = _repo.Status();
+        var files = status.Unstaged.Concat(status.Staged).Select(change => change.Path).Distinct().ToList();
+        Assert.Equal(["a.txt", "b.txt", "c.txt", "e.txt"], files.Order());
+
+        await GitService.DiscardAsync(_repo.Root, files);
+
+        Assert.True(_repo.Status().IsClean);
+        Assert.Equal("a\n", _repo.Read("a.txt"));
+        Assert.Equal("d\n", _repo.Read("d.txt"));
+        Assert.False(_repo.Exists("b.txt") || _repo.Exists("c.txt") || _repo.Exists("e.txt"));
+    }
+
+    [Fact]
+    public async Task Discarding_the_working_tree_alone_keeps_what_is_staged()
+    {
+        _repo.Commit("Basis", ("a.txt", "a\n"));
+        _repo.Write("a.txt", "A\n");
+        await GitService.StageAllAsync(_repo.Root);
+        _repo.Write("a.txt", "AA\n");
+
+        await GitService.DiscardWorkingTreeAsync(_repo.Root, ["a.txt"]);
+
+        Assert.Equal(("A\n", "A\n"), (_repo.Read("a.txt"), Staged("a.txt")));
+    }
+
+    [Fact]
+    public async Task Discarding_a_staged_file_before_the_first_commit_removes_it()
+    {
+        _repo.Write("a.txt", "a\n");
+        await GitService.StageAllAsync(_repo.Root);
+
+        await GitService.DiscardAsync(_repo.Root, ["a.txt"]);
+
+        Assert.True(_repo.Status().IsClean);
+        Assert.False(_repo.Exists("a.txt"));
+    }
+
+    // ---- commits, stashes, undo ------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task The_commit_that_finishes_a_merge_is_undone_as_a_merge()
+    {
+        var start = _repo.Commit("Basis", ("a.txt", "0\n"));
+        _repo.Git("branch", "seite");
+        var mine = _repo.Commit("Hier", ("a.txt", "hier\n"));
+        await GitService.CheckoutAsync(_repo.Root, "seite");
+        _repo.Commit("Dort", ("a.txt", "dort\n"));
+        await GitService.CheckoutAsync(_repo.Root, "main");
+        Assert.True((await GitService.MergeAsync(_repo.Root, new MergeRequest("seite"))).HasConflicts);
+        _repo.Write("a.txt", "beides\n");
+        await GitService.MarkResolvedAsync(_repo.Root, "a.txt");
+        _repo.Tick();
+        var merge = await GitService.CreateCommitAsync(_repo.Root, new CommitRequest("Merge seite"));
+        Assert.Equal(UndoKind.Merge, UndoService.NextUndo(_repo.Root)?.Kind);
+
+        await UndoService.UndoAsync(_repo.Root);
+
+        Assert.Equal(mine, _repo.Head());
+        Assert.True(_repo.Status().IsClean);
+        Assert.Equal(RepositoryOperation.None, _repo.Status().Operation);
+        await UndoService.RedoAsync(_repo.Root);
+        Assert.Equal(merge, _repo.Head());
+        Assert.Equal(2, _repo.Git("rev-list", "--parents", "-n", "1", "HEAD").Trim().Split(' ').Length - 1);
+        Assert.NotEqual(start, mine);
+    }
+
+    [Fact]
+    public async Task A_stash_picked_from_a_stale_list_is_refused()
+    {
+        _repo.Commit("Basis", ("a.txt", "0\n"));
+        _repo.Write("a.txt", "eins\n");
+        await GitService.StashAsync(_repo.Root, "Eins", false);
+        _repo.Write("a.txt", "zwei\n");
+        await GitService.StashAsync(_repo.Root, "Zwei", false);
+        var shown = await GitService.StashesAsync(_repo.Root); // Zwei = 0, Eins = 1
+        _repo.Write("a.txt", "drei\n");
+        await GitService.StashAsync(_repo.Root, "Drei", false); // now Eins is stash@{2}, Zwei stash@{1}
+
+        var stale = shown.Single(stash => stash.Message.EndsWith("Eins", StringComparison.Ordinal));
+        Assert.Equal("index", (await Assert.ThrowsAsync<BusinessException>(() => GitService.StashDropAsync(_repo.Root, stale))).Field);
+        Assert.Equal("index", (await Assert.ThrowsAsync<BusinessException>(() => GitService.StashApplyAsync(_repo.Root, stale, pop: true))).Field);
+        Assert.Equal(3, (await GitService.StashesAsync(_repo.Root)).Count);
+
+        var fresh = (await GitService.StashesAsync(_repo.Root)).Single(stash => stash.Message.EndsWith("Eins", StringComparison.Ordinal));
+        await GitService.StashDropAsync(_repo.Root, fresh);
+        Assert.Equal(["Drei", "Zwei"], (await GitService.StashesAsync(_repo.Root)).Select(stash => stash.Message[^4..]));
+    }
+
+    [Fact]
+    public async Task A_stash_that_saved_nothing_is_no_undo_entry()
+    {
+        var bare = _repo.Bare("sub.git");
+        var other = _repo.Init("sub-arbeit");
+        _repo.Commit(other, "Sub", ("s.txt", "s\n"));
+        _repo.GitIn(other, "push", TestRepo.FileUrl(bare), "main");
+        _repo.Commit("Basis", ("a.txt", "0\n"));
+        _repo.Git("submodule", "add", TestRepo.FileUrl(bare), "sub");
+        _repo.Commit("Submodul");
+        _repo.Write("a.txt", "alt\n");
+        await GitService.StashAsync(_repo.Root, "Letzte Woche", false);
+        var older = _repo.Git("rev-parse", "refs/stash").Trim();
+        TestRepo.Write(Path.Combine(_repo.Root, "sub"), "s.txt", "schmutzig\n"); // only the submodule is dirty
+        Assert.NotEmpty(_repo.Status().Unstaged);
+
+        var refused = await Assert.ThrowsAsync<BusinessException>(() => GitService.StashAsync(_repo.Root, null, false));
+
+        Assert.Contains("keine Änderungen", refused.Message);
+        Assert.Equal(older, _repo.Git("rev-parse", "refs/stash").Trim());
+        Assert.Equal("Stash „Letzte Woche“", UndoService.NextUndo(_repo.Root)?.Description);
+    }
+
+    [Fact]
+    public async Task Undo_of_a_mixed_reset_does_not_drop_staging_that_exists_nowhere_else()
+    {
+        var first = _repo.Commit("Eins", ("a.txt", "1\n"));
+        var second = _repo.Commit("Zwei", ("a.txt", "2\n"));
+        await GitService.ResetAsync(_repo.Root, first, ResetMode.Mixed);
+        _repo.Write("a.txt", "vorgemerkt\n");
+        await GitService.StageAllAsync(_repo.Root);
+        _repo.Write("a.txt", "weiter geändert\n");
+
+        Assert.Contains("Vorgemerkte Änderungen in „a.txt“", await UndoService.WhyNotUndoAsync(_repo.Root));
+        await Assert.ThrowsAsync<BusinessException>(() => UndoService.UndoAsync(_repo.Root));
+        Assert.Equal(("vorgemerkt\n", first), (Staged("a.txt"), _repo.Head()));
+
+        _repo.Write("a.txt", "vorgemerkt\n"); // the staged content is in the file again: nothing is lost
+        await UndoService.UndoAsync(_repo.Root);
+        Assert.Equal((second, "vorgemerkt\n"), (_repo.Head(), _repo.Read("a.txt")));
+    }
+
+    [Fact]
+    public async Task An_action_recorded_while_an_undo_runs_keeps_redo_empty()
+    {
+        _repo.Commit("Basis", ("a.txt", "0\n"));
+        await GitService.CreateTagAsync(_repo.Root, "v1", "HEAD", null);
+        var original = GitCli.EnvironmentForTests!;
+        var armed = 1;
+        GitCli.EnvironmentForTests = () =>
+        {
+            if (Interlocked.Exchange(ref armed, 0) == 1)
+            {
+                // another flow (a write from the sidebar) records while the undo runs
+                using (ExecutionContext.SuppressFlow())
+                {
+                    Task.Run(() => UndoService.Record(_repo.Root, new UndoAction(UndoKind.CreateBranch, "Branch „x“ anlegen", null, null))).Wait();
+                }
+            }
+
+            return original();
+        };
+
+        await UndoService.UndoAsync(_repo.Root);
+
+        Assert.Equal(0, armed);
+        Assert.Null(UndoService.NextRedo(_repo.Root));
+        Assert.Equal("Branch „x“ anlegen", UndoService.NextUndo(_repo.Root)?.Description);
+        Assert.Equal("", _repo.Git("tag", "--list").Trim());
+    }
+
+    // ---- conflicts, diffs ------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_larger_conflict_marker_size_is_read_from_the_attributes()
+    {
+        _repo.Commit("Basis", (".gitattributes", "*.md conflict-marker-size=32\n"), ("README.md", "Titel\n"));
+        _repo.Git("branch", "seite");
+        _repo.Commit("Hier", ("README.md", "Hier\n"));
+        await GitService.CheckoutAsync(_repo.Root, "seite");
+        _repo.Commit("Dort", ("README.md", "Dort\n"));
+        await GitService.CheckoutAsync(_repo.Root, "main");
+        Assert.True((await GitService.MergeAsync(_repo.Root, new MergeRequest("seite"))).HasConflicts);
+        var text = _repo.Read("README.md");
+        Assert.StartsWith(new string('<', 32) + " ", text);
+
+        Assert.Equal(32, await ConflictService.MarkerSizeAsync(_repo.Root, "README.md"));
+        var file = await ConflictService.LoadAsync(_repo.Root, "README.md");
+        var region = Assert.Single(file.Regions);
+        Assert.Equal("Hier|Titel|Dort", string.Join("|", region.Ours.Concat(region.Base ?? []).Concat(region.Theirs)));
+        Assert.True(ConflictService.HasConflictMarkers(text));
+        Assert.Equal(text.Replace("\r\n", "\n"), ConflictService.Compose(file, [ConflictChoice.Unresolved]).Replace("\r\n", "\n"));
+        Assert.Equal("Dort\n", ConflictService.Compose(file, [ConflictChoice.Theirs]));
+        Assert.Empty(ConflictService.Parse(text).Regions); // seven-character markers only: the default does not see them
+        Assert.Equal(7, await ConflictService.MarkerSizeAsync(_repo.Root, "a.txt"));
+    }
+
+    [Fact]
+    public async Task A_latin1_file_with_a_utf8_name_keeps_its_name_in_the_diff_and_its_bytes_in_a_patch()
+    {
+        var file = Path.Combine(_repo.Root, "Übersicht.txt");
+        File.WriteAllBytes(file, Encoding.Latin1.GetBytes("Grüße\nzwei\n"));
+        _repo.Commit("Latin-1");
+        File.WriteAllBytes(file, Encoding.Latin1.GetBytes("Grüße\nzwei\ndrei ä\n"));
+
+        var diff = await WorkingDiff("Übersicht.txt");
+
+        Assert.Equal(("latin1", "Übersicht.txt"), (diff.TextEncoding, diff.Path));
+        Assert.Equal("drei ä", diff.Hunks[0].Lines[^1].Text);
+        await GitService.StagePatchAsync(_repo.Root, diff, new PatchSelection([0], []));
+        Assert.Empty(_repo.Status().Unstaged);
+        Assert.Equal(File.ReadAllBytes(file), (await GitCli.RunAsync(_repo.Root, ["show", ":Übersicht.txt"])).OutputBytes);
+    }
+
     [Fact]
     public async Task Unstaging_one_hunk_of_a_staged_rename_keeps_the_rename()
     {

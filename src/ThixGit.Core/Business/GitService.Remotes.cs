@@ -96,7 +96,10 @@ public static partial class GitService
 
         if (request.ForceWithLease)
         {
+            // the lease alone compares with the remote-tracking branch, which the auto fetch moves in the background; --force-if-includes
+            // also wants that tip in the local branch's reflog – commits fetched but never integrated here are not overwritten
             arguments.Add($"--force-with-lease=refs/heads/{target}");
+            arguments.Add("--force-if-includes");
         }
 
         if (request.Tags)
@@ -335,18 +338,45 @@ public static partial class GitService
             arguments.AddRange(["-m", message.Trim()]);
         }
 
+        var before = await StashTopAsync(root, cancellationToken);
         await WriteAsync(root, arguments, cancellationToken);
-        var stash = await GitCli.RunAsync(root, ["rev-parse", "--verify", "-q", "refs/stash"], ReadOptions with { Check = false }, cancellationToken);
+        var after = await StashTopAsync(root, cancellationToken);
+        if (after is null || after == before)
+        {
+            // git saved nothing ("No local changes to save", e.g. only a dirty submodule): no undo entry that would pop an older stash
+            RaiseChanged(root, RepositoryChangeKind.All);
+            throw new BusinessException("Es gibt keine Änderungen zum Stashen.");
+        }
+
         UndoService.Record(root, new UndoAction(UndoKind.Stash, string.IsNullOrWhiteSpace(message) ? "Stash" : $"Stash „{message.Trim()}“", status.HeadSha, status.HeadSha,
-            status.Branch, "stash@{0}", stash.Succeeded ? stash.Output.Trim() : null));
+            status.Branch, "stash@{0}", after));
         RaiseChanged(root, RepositoryChangeKind.All);
     }
 
+    private static async Task<string?> StashTopAsync(string root, CancellationToken cancellationToken)
+    {
+        var stash = await GitCli.RunAsync(root, ["rev-parse", "--verify", "-q", "refs/stash"], ReadOptions with { Check = false }, cancellationToken);
+        return stash.Succeeded ? stash.Output.Trim() : null;
+    }
+
     /// <summary>Applies (or pops) a stash; conflicts are a result (a popped stash with conflicts stays in the list, as git keeps it).</summary>
-    public static async Task<GitOperationResult> StashApplyAsync(string root, int index, bool pop, CancellationToken cancellationToken = default)
+    public static Task<GitOperationResult> StashApplyAsync(string root, int index, bool pop, CancellationToken cancellationToken = default) =>
+        StashApplyAsync(root, index, null, pop, cancellationToken);
+
+    /// <summary>
+    /// Applies (or pops) the stash the list showed: refused when stash@{n} is no longer that stash (a stash was pushed or dropped meanwhile –
+    /// with the index alone a stale list would pop another one).
+    /// </summary>
+    public static Task<GitOperationResult> StashApplyAsync(string root, StashInfo stash, bool pop, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stash);
+        return StashApplyAsync(root, stash.Index, stash.Sha, pop, cancellationToken);
+    }
+
+    private static async Task<GitOperationResult> StashApplyAsync(string root, int index, string? expectedSha, bool pop, CancellationToken cancellationToken)
     {
         EnsureRoot(root);
-        await EnsureStashAsync(root, index, cancellationToken);
+        await EnsureStashAsync(root, index, expectedSha, cancellationToken);
         try
         {
             return await RunOperationAsync(root, ["stash", pop ? "pop" : "apply", $"stash@{{{index}}}"], new GitRunOptions { Config = Diff3 }, cancellationToken);
@@ -357,19 +387,35 @@ public static partial class GitService
         }
     }
 
-    public static async Task StashDropAsync(string root, int index, CancellationToken cancellationToken = default)
+    public static Task StashDropAsync(string root, int index, CancellationToken cancellationToken = default) =>
+        StashDropAsync(root, index, null, cancellationToken);
+
+    /// <summary>Drops the stash the list showed: refused when stash@{n} is no longer that stash (a dropped stash comes back only with git fsck).</summary>
+    public static Task StashDropAsync(string root, StashInfo stash, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stash);
+        return StashDropAsync(root, stash.Index, stash.Sha, cancellationToken);
+    }
+
+    private static async Task StashDropAsync(string root, int index, string? expectedSha, CancellationToken cancellationToken)
     {
         EnsureRoot(root);
-        await EnsureStashAsync(root, index, cancellationToken);
+        await EnsureStashAsync(root, index, expectedSha, cancellationToken);
         await WriteAsync(root, ["stash", "drop", "-q", $"stash@{{{index}}}"], cancellationToken);
         RaiseChanged(root, RepositoryChangeKind.Stashes);
     }
 
-    private static async Task EnsureStashAsync(string root, int index, CancellationToken cancellationToken)
+    private static async Task EnsureStashAsync(string root, int index, string? expectedSha, CancellationToken cancellationToken)
     {
-        if (index < 0 || (await StashesAsync(root, cancellationToken)).All(stash => stash.Index != index))
+        var stash = index < 0 ? null : (await StashesAsync(root, cancellationToken)).FirstOrDefault(entry => entry.Index == index);
+        if (stash is null)
         {
             throw new BusinessException("Diesen Stash gibt es nicht (mehr).", "index");
+        }
+
+        if (expectedSha is not null && !string.Equals(stash.Sha, expectedSha.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new BusinessException($"Die Liste der Stashes hat sich inzwischen geändert: stash@{{{index}}} ist ein anderer Stash. Lade die Ansicht neu.", "index");
         }
     }
 

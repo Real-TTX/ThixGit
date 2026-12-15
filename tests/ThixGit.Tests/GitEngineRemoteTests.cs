@@ -93,8 +93,17 @@ public sealed class GitEngineRemoteTests : IDisposable
         Assert.Contains("geschützt", (await Assert.ThrowsAsync<BusinessException>(() => GitService.PushAsync(_repo.Root, new PushRequest("origin", "main", ForceWithLease: true), null))).Message);
 
         AccessPolicy.UsePolicyReaderForTests(_ => false);
-        await GitService.FetchAsync(_repo.Root, "origin", false, null);
-        await GitService.PushAsync(_repo.Root, new PushRequest("origin", "main", ForceWithLease: true), null);
+        await GitService.FetchAsync(_repo.Root, "origin", false, null); // like the auto fetch: "Fremd" is fetched, but never integrated here
+        var overwrite = await Assert.ThrowsAsync<GitException>(() => GitService.PushAsync(_repo.Root, new PushRequest("origin", "main", ForceWithLease: true), null));
+        Assert.True(overwrite.IsRejected);
+        Assert.Contains("noch nicht übernommen", overwrite.Message);
+        Assert.Equal(_repo.GitIn(clone, "rev-parse", "HEAD").Trim(), _repo.GitIn(bare, "rev-parse", "main").Trim());
+
+        Assert.True((await GitService.RebaseAsync(_repo.Root, "origin/main")).Success);
+        await GitService.PushAsync(_repo.Root, new PushRequest("origin", "main"), null);
+        _repo.Tick();
+        await GitService.CreateCommitAsync(_repo.Root, new CommitRequest("Eigener (geändert)", Amend: true));
+        await GitService.PushAsync(_repo.Root, new PushRequest("origin", "main", ForceWithLease: true), null); // integrated: the force push goes through
         Assert.Equal(_repo.Head(), _repo.GitIn(bare, "rev-parse", "main").Trim());
     }
 

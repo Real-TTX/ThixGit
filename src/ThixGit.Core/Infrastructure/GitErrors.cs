@@ -22,6 +22,8 @@ public static class GitErrors
              "could not connect", "connection reset", "unable to access", "no route to host", "ssl certificate problem", "the remote end hung up unexpectedly"]),
         (GitFailure.Rejected, "Der Push mit Force wurde abgelehnt: Der Branch hat sich auf dem Server inzwischen geändert. Hole zuerst die neuen Commits.",
             ["stale info"]),
+        (GitFailure.Rejected, "Der Push mit Force wurde abgelehnt: Auf dem Server gibt es Commits, die hier abgerufen, aber noch nicht übernommen wurden (z. B. vom Abruf im Hintergrund). Führe sie zuerst zusammen oder rebase auf sie.",
+            ["remote ref updated since checkout"]),
         (GitFailure.Rejected, "Der Push wurde abgelehnt: Auf dem Server gibt es Commits, die hier fehlen. Hole sie zuerst (Pull).",
             ["non-fast-forward", "[rejected]", "updates were rejected", "fetch first"]),
         (GitFailure.Rejected, "Der Server hat den Push abgelehnt.", ["[remote rejected]", "hook declined", "protected branch"]),

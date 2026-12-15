@@ -178,6 +178,9 @@ public sealed record ConflictFile(IReadOnlyList<ConflictBlock> Blocks, string Li
     /// <summary>The last line ended with <see cref="LineEnding"/> (false: "no newline at end of file" – Compose keeps it so).</summary>
     public bool EndsWithLineEnding { get; init; } = true;
 
+    /// <summary>How long the markers are (7, or the file's conflict-marker-size attribute); Compose writes unresolved regions with it.</summary>
+    public int MarkerSize { get; init; } = 7;
+
     /// <summary>The conflict regions in order (one choice each for Compose).</summary>
     public IReadOnlyList<ConflictRegion> Regions => Blocks.OfType<ConflictRegion>().ToList();
 }

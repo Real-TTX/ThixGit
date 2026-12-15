@@ -75,6 +75,7 @@ public static class UndoService
             }
 
             history.Redo.Clear();
+            history.Version++;
         }
 
         Changed?.Invoke(null, key);
@@ -137,7 +138,7 @@ public static class UndoService
         await Running.WaitAsync(cancellationToken);
         try
         {
-            var item = Peek(root, redo) ?? throw new BusinessException(redo ? "Es gibt nichts wiederherzustellen." : "Es gibt nichts rückgängig zu machen.");
+            var item = Peek(root, redo, out var version) ?? throw new BusinessException(redo ? "Es gibt nichts wiederherzustellen." : "Es gibt nichts rückgängig zu machen.");
             var plan = await PlanAsync(root, item, redo, cancellationToken);
             if (plan.Reason is not null || plan.Run is null)
             {
@@ -163,7 +164,7 @@ public static class UndoService
             }
 
             Log.Info($"{(redo ? "Redo" : "Undo")} {item.Action.Kind} in {root}");
-            Move(root, item, done, redo);
+            Move(root, item, done, redo, version);
         }
         finally
         {
@@ -171,7 +172,11 @@ public static class UndoService
         }
     }
 
-    private static void Move(string root, Item item, Item done, bool redo)
+    /// <summary>
+    /// The action that ran leaves its stack and goes onto the other – unless a new action was recorded while it ran (a write of another flow):
+    /// that one cleared redo and is newer, so the action that ran is dropped instead of landing on top of it.
+    /// </summary>
+    private static void Move(string root, Item item, Item done, bool redo, long version)
     {
         var key = Key(root);
         lock (Gate)
@@ -184,7 +189,14 @@ public static class UndoService
             var from = redo ? history.Redo : history.Undo;
             var to = redo ? history.Undo : history.Redo;
             from.Remove(item);
-            to.Add(done);
+            if (history.Version != version)
+            {
+                Log.Info($"{(redo ? "Redo" : "Undo")} of {item.Action.Kind} in {root}: a new action came meanwhile, the entry is dropped");
+            }
+            else
+            {
+                to.Add(done);
+            }
             if (to.Count > Capacity)
             {
                 to.RemoveAt(0);
@@ -194,8 +206,12 @@ public static class UndoService
         Changed?.Invoke(null, key);
     }
 
-    private static Item? Peek(string root, bool redo)
+    private static Item? Peek(string root, bool redo) => Peek(root, redo, out _);
+
+    /// <summary>The top of the undo or redo stack and the version of the history (it changes with every <see cref="Record"/>).</summary>
+    private static Item? Peek(string root, bool redo, out long version)
     {
+        version = 0;
         if (string.IsNullOrWhiteSpace(root))
         {
             return null;
@@ -208,6 +224,7 @@ public static class UndoService
                 return null;
             }
 
+            version = history.Version;
             var stack = redo ? history.Redo : history.Undo;
             return stack.Count == 0 ? null : stack[^1];
         }
@@ -698,6 +715,11 @@ public static class UndoService
             return Plan.Refuse(lost);
         }
 
+        if (mode == "mixed" && await LostStagingAsync(root, cancellationToken) is { } unstaged)
+        {
+            return Plan.Refuse(unstaged);
+        }
+
         await EnsureMoveAllowedAsync(root, state.Branch, target, cancellationToken);
         return Plan.Of(async token =>
         {
@@ -833,6 +855,27 @@ public static class UndoService
         return $"Lokale Änderungen in {names} gingen verloren. Committe oder stashe sie zuerst.";
     }
 
+    /// <summary>
+    /// A mixed reset replaces the whole index. Right after the recorded reset the index was HEAD's tree, so what is staged now was staged since;
+    /// it is lost only where the staged content is in neither HEAD nor the working tree (a file staged and changed again, staged hunks or
+    /// lines): the German reason, else null.
+    /// </summary>
+    private static async Task<string?> LostStagingAsync(string root, CancellationToken cancellationToken)
+    {
+        var staged = ReadAsync(root, ["diff", "--cached", "--name-only", "-z", "--no-renames", "HEAD", "--"], cancellationToken);
+        var unstaged = ReadAsync(root, ["diff", "--name-only", "-z", "--no-renames", "--"], cancellationToken);
+        await Task.WhenAll(staged, unstaged);
+        var changedAgain = new HashSet<string>(Split(unstaged.Result.Output), StringComparer.Ordinal);
+        var lost = Split(staged.Result.Output).Where(changedAgain.Contains).ToList();
+        if (lost.Count == 0)
+        {
+            return null;
+        }
+
+        var names = string.Join(", ", lost.Take(3).Select(path => $"„{path}“")) + (lost.Count > 3 ? $" und {lost.Count - 3} weitere" : "");
+        return $"Vorgemerkte Änderungen in {names} gingen verloren (sie stehen so weder im Commit noch in der Datei). Committe sie oder nimm sie zuerst zurück.";
+    }
+
     private static IEnumerable<string> Split(string output) => output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>A protected branch must keep the commits of its upstream (like GitService.ResetAsync).</summary>
@@ -897,6 +940,9 @@ public static class UndoService
         public List<Item> Undo { get; } = [];
 
         public List<Item> Redo { get; } = [];
+
+        /// <summary>Counts the recorded actions (Move sees whether one came while an undo/redo ran).</summary>
+        public long Version { get; set; }
     }
 
     /// <summary>One remembered action, with what undo learned for its redo.</summary>
