@@ -1,0 +1,421 @@
+using ThixGit.Core.Infrastructure;
+using ThixGit.Core.Infrastructure.Hosting;
+using ThixGit.Core.Models;
+
+namespace ThixGit.Core.Business;
+
+/// <summary>
+/// The repositories ThixGit knows (synced with MatCloud: the same list on every computer of the account). Each computer keeps its own folder in
+/// <see cref="RepositoryRecord.Paths"/> under its <see cref="SettingsService.ComputerId"/>; a record without one is "nicht auf diesem
+/// Computer" (offered to clone). Deleting a record never touches files. Writes check <see cref="AccessPolicy.EnsureConfigurationEditable"/>.
+/// </summary>
+public static class RepositoryService
+{
+    public const int MaxNameLength = 100;
+    public const int MaxDescriptionLength = 2000;
+    public const int MaxGroupLength = 100;
+
+    private static readonly StringComparison PathComparison =
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    // ---- reading ---------------------------------------------------------------------------------------------------
+
+    /// <summary>All repositories, by name.</summary>
+    public static IReadOnlyList<RepositoryRecord> List() => ThixGitStore.Load<RepositoryRecord>();
+
+    public static RepositoryRecord? Get(Guid id) => ThixGitStore.Find<RepositoryRecord>(id);
+
+    /// <summary>The record whose folder on this computer is <paramref name="root"/> (null: none).</summary>
+    public static RepositoryRecord? FindByPath(string root)
+    {
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return null;
+        }
+
+        var normalized = NormalizePath(root);
+        var computer = SettingsService.ComputerId;
+        return List().FirstOrDefault(record => record.PathOn(computer) is { } path && string.Equals(NormalizePath(path), normalized, PathComparison));
+    }
+
+    /// <summary>This computer's folder of the repository (null: not on this computer).</summary>
+    public static string? LocalPath(RepositoryRecord record) => record.PathOn(SettingsService.ComputerId);
+
+    /// <summary>Whether the repository lies on this computer: its folder exists and is a git repository (working tree or bare).</summary>
+    public static bool ExistsHere(RepositoryRecord record) => LocalPath(record) is { } path && LooksLikeRepository(path);
+
+    /// <summary>The groups in use (distinct, sorted) – the filter of the list and the choices of the form.</summary>
+    public static IReadOnlyList<string> Groups() => List()
+        .Select(record => record.Group.Trim())
+        .Where(group => group.Length > 0)
+        .Distinct(StringComparer.CurrentCultureIgnoreCase)
+        .Order(StringComparer.CurrentCultureIgnoreCase)
+        .ToList();
+
+    /// <summary>The form of a record (with this computer's folder).</summary>
+    public static RepositoryInput ToInput(RepositoryRecord record) => new()
+    {
+        Name = record.Name,
+        Description = record.Description,
+        Group = record.Group,
+        Color = record.Color,
+        IsFavorite = record.IsFavorite,
+        RemoteUrl = record.RemoteUrl,
+        DefaultBranch = record.DefaultBranch,
+        ProfileId = record.ProfileId,
+        LocalPath = LocalPath(record) ?? "",
+    };
+
+    /// <summary>Where "Klonen" puts new repositories: the folder of the settings, or "Git" in the home folder.</summary>
+    public static string CloneFolder()
+    {
+        var configured = SettingsService.Get().CloneFolder;
+        return configured.Length > 0 ? configured : DefaultCloneFolder;
+    }
+
+    /// <summary>The default of <see cref="AppSettings.CloneFolder"/>: &lt;home&gt;/Git.</summary>
+    public static string DefaultCloneFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Git");
+
+    // ---- writing ---------------------------------------------------------------------------------------------------
+
+    /// <summary>Creates a record (blocking: prefer <see cref="CreateAsync"/>, the folder is checked with git).</summary>
+    public static RepositoryRecord Create(RepositoryInput input) => Task.Run(() => CreateAsync(input)).GetAwaiter().GetResult();
+
+    /// <summary>Changes a record (blocking: prefer <see cref="UpdateAsync"/>, the folder is checked with git).</summary>
+    public static RepositoryRecord Update(Guid id, RepositoryInput input) => Task.Run(() => UpdateAsync(id, input)).GetAwaiter().GetResult();
+
+    public static async Task<RepositoryRecord> CreateAsync(RepositoryInput input, CancellationToken cancellationToken = default)
+    {
+        AccessPolicy.EnsureConfigurationEditable();
+        var valid = await ValidateAsync(input, null, cancellationToken);
+        var record = Apply(new RepositoryRecord(), valid);
+        Log.Info($"Repository {record.Id} created");
+        return DataWrites.Save(record);
+    }
+
+    public static async Task<RepositoryRecord> UpdateAsync(Guid id, RepositoryInput input, CancellationToken cancellationToken = default)
+    {
+        AccessPolicy.EnsureConfigurationEditable();
+        var current = Get(id) ?? throw NotFound();
+        var valid = await ValidateAsync(input, id, cancellationToken);
+        return DataWrites.Save(Apply(current, valid));
+    }
+
+    /// <summary>Removes the record (on every computer of the account) – never a file or folder.</summary>
+    public static void Delete(Guid id)
+    {
+        AccessPolicy.EnsureConfigurationEditable();
+        if (Get(id) is not { } record)
+        {
+            return;
+        }
+
+        DataWrites.Delete(record);
+        Log.Info($"Repository {id} removed from the list");
+    }
+
+    /// <summary>
+    /// Adds a folder of this computer: the root git names (a subfolder is enough), name = the folder's name, RemoteUrl = origin's fetch address
+    /// (without credentials), DefaultBranch = origin/HEAD or the current branch. Already in the list here: that record. A record of another
+    /// computer with the same origin and no folder here gets this folder instead of a second record.
+    /// </summary>
+    public static async Task<RepositoryRecord> AddExistingAsync(string folder, CancellationToken cancellationToken = default)
+    {
+        AccessPolicy.EnsureConfigurationEditable();
+        var info = await OpenRepositoryAsync(folder, "path", cancellationToken);
+        if (FindByPath(info.Root) is { } known)
+        {
+            return known;
+        }
+
+        var remoteUrl = await OriginUrlAsync(info.Root, cancellationToken);
+        var computer = SettingsService.ComputerId;
+        if (RemoteAddress.Parse(remoteUrl) is { } address &&
+            List().FirstOrDefault(record => record.PathOn(computer) is null && RemoteAddress.Parse(record.RemoteUrl)?.Key == address.Key) is { } elsewhere)
+        {
+            Log.Info($"Repository {elsewhere.Id} is now also on this computer");
+            return DataWrites.Save(elsewhere with { Paths = WithPath(elsewhere.Paths, computer, info.Root) });
+        }
+
+        var name = FolderName(info.Root);
+        var record = new RepositoryRecord
+        {
+            Name = name.Length > MaxNameLength ? name[..MaxNameLength] : name,
+            RemoteUrl = remoteUrl,
+            DefaultBranch = await DefaultBranchAsync(info, cancellationToken),
+            Paths = WithPath(new Dictionary<Guid, string>(), computer, info.Root),
+        };
+        Log.Info($"Repository {record.Id} added from a folder of this computer");
+        return DataWrites.Save(record);
+    }
+
+    /// <summary>Remembers that the repository was opened (sorting "zuletzt geöffnet"). Remembered by the app itself: no configuration lock.</summary>
+    public static void MarkOpened(Guid id)
+    {
+        if (Get(id) is not { } record)
+        {
+            return;
+        }
+
+        DataWrites.Save(record with { LastOpened = AppClock.Stamp() });
+    }
+
+    /// <summary>
+    /// Writes the identity of the repository's profile (or the default profile) into its local git config: user.name, user.email and the signing
+    /// key with its format (none: the keys are removed).
+    /// </summary>
+    public static async Task ApplyProfileAsync(Guid repositoryId, CancellationToken cancellationToken = default)
+    {
+        var record = Get(repositoryId) ?? throw NotFound();
+        if (LocalPath(record) is not { } root || !Directory.Exists(root))
+        {
+            throw new BusinessException("Das Repository liegt nicht auf diesem Computer.", nameof(RepositoryInput.LocalPath));
+        }
+
+        var profile = (record.ProfileId is { } profileId ? ProfileService.Get(profileId) : null) ?? ProfileService.Default()
+                      ?? throw new BusinessException("Es gibt noch kein Profil. Bitte zuerst ein Profil anlegen.", nameof(RepositoryInput.ProfileId));
+        var hasKey = profile.SigningFormat != SigningFormat.None && profile.SigningKey.Length > 0;
+        await GitService.SetIdentityAsync(root, profile.UserName, profile.Email, hasKey ? profile.SigningKey : null,
+            hasKey ? ProfileService.GitSigningFormat(profile.SigningFormat) : null, cancellationToken);
+        Log.Info($"Profile {profile.Id} applied to repository {record.Id}");
+    }
+
+    /// <summary>Remembers the open tabs of this computer (roots in tab order) and the one shown last. No configuration lock.</summary>
+    public static void RememberOpenRepositories(IReadOnlyList<string> roots, string? selectedRoot)
+    {
+        var distinct = new List<string>();
+        foreach (var root in roots.Where(root => !string.IsNullOrWhiteSpace(root)).Select(NormalizePath))
+        {
+            if (!distinct.Any(known => string.Equals(known, root, PathComparison)))
+            {
+                distinct.Add(root);
+            }
+        }
+
+        SettingsService.Remember(settings => settings with
+        {
+            OpenRepositories = distinct,
+            LastSelectedRepository = string.IsNullOrWhiteSpace(selectedRoot) ? "" : NormalizePath(selectedRoot),
+        });
+    }
+
+    // ---- validation ------------------------------------------------------------------------------------------------
+
+    private sealed record ValidInput(RepositoryInput Input, string? Root);
+
+    private static async Task<ValidInput> ValidateAsync(RepositoryInput input, Guid? id, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var name = input.Name.Trim();
+        if (name.Length == 0)
+        {
+            throw new BusinessException("Bitte gib einen Namen ein.", nameof(RepositoryInput.Name));
+        }
+
+        if (name.Length > MaxNameLength)
+        {
+            throw new BusinessException($"Der Name ist zu lang (höchstens {MaxNameLength} Zeichen).", nameof(RepositoryInput.Name));
+        }
+
+        if (input.Description.Length > MaxDescriptionLength)
+        {
+            throw new BusinessException($"Die Beschreibung ist zu lang (höchstens {MaxDescriptionLength} Zeichen).", nameof(RepositoryInput.Description));
+        }
+
+        if (input.Group.Trim().Length > MaxGroupLength)
+        {
+            throw new BusinessException($"Die Gruppe ist zu lang (höchstens {MaxGroupLength} Zeichen).", nameof(RepositoryInput.Group));
+        }
+
+        var color = input.Color.Trim();
+        if (color.Length > 0 && (!int.TryParse(color, out var index) || index < 0 || index >= DataPalette.Colors.Count))
+        {
+            throw new BusinessException("Diese Farbe gibt es nicht.", nameof(RepositoryInput.Color));
+        }
+
+        var remoteUrl = ValidateRemoteUrl(input.RemoteUrl);
+        var defaultBranch = input.DefaultBranch.Trim();
+        if (defaultBranch.Length > 0 && !await IsValidBranchNameAsync(defaultBranch, cancellationToken))
+        {
+            throw new BusinessException($"„{defaultBranch}“ ist kein gültiger Branch-Name.", nameof(RepositoryInput.DefaultBranch));
+        }
+
+        if (input.ProfileId is { } profileId && ProfileService.Get(profileId) is null)
+        {
+            throw new BusinessException("Das Profil gibt es nicht mehr.", nameof(RepositoryInput.ProfileId));
+        }
+
+        string? root = null;
+        if (!string.IsNullOrWhiteSpace(input.LocalPath))
+        {
+            root = (await OpenRepositoryAsync(input.LocalPath, nameof(RepositoryInput.LocalPath), cancellationToken)).Root;
+            if (FindByPath(root) is { } other && other.Id != id)
+            {
+                throw new BusinessException($"Dieser Ordner ist schon in der Liste („{other.Name}“).", nameof(RepositoryInput.LocalPath));
+            }
+        }
+
+        return new ValidInput(input with
+        {
+            Name = name,
+            Group = input.Group.Trim(),
+            Color = color,
+            RemoteUrl = remoteUrl,
+            DefaultBranch = defaultBranch,
+        }, root);
+    }
+
+    /// <summary>
+    /// The address of origin as it is synced: empty, or https/http, ssh, git, file, scp-like (git@host:path) or a folder path – never with a
+    /// password or token in it (it would go to the cloud).
+    /// </summary>
+    private static string ValidateRemoteUrl(string url)
+    {
+        var address = (url ?? "").Trim();
+        if (address.Length == 0)
+        {
+            return "";
+        }
+
+        if (RemoteAddress.HasCredentials(address))
+        {
+            throw new BusinessException("Die Adresse darf kein Passwort und keinen Token enthalten (der Token gehört in ein Konto).", nameof(RepositoryInput.RemoteUrl));
+        }
+
+        if (!address.Contains("://", StringComparison.Ordinal) && Path.IsPathFullyQualified(address))
+        {
+            return address; // a remote in a folder (also one that is not on this computer)
+        }
+
+        return GitService.ValidateRemoteUrl(address, nameof(RepositoryInput.RemoteUrl));
+    }
+
+    /// <summary>git's rule (check-ref-format --branch); without git the simple part of it.</summary>
+    private static async Task<bool> IsValidBranchNameAsync(string branch, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await GitService.IsValidBranchNameAsync("", branch, cancellationToken);
+        }
+        catch (Git.GitException)
+        {
+            return !branch.Any(character => char.IsWhiteSpace(character) || char.IsControl(character) || "~^:?*[\\".Contains(character)) &&
+                   !branch.Contains("..", StringComparison.Ordinal) && !branch.StartsWith('-') && !branch.StartsWith('/') && !branch.EndsWith('/') &&
+                   !branch.EndsWith(".lock", StringComparison.Ordinal) && !branch.EndsWith('.');
+        }
+    }
+
+    private static RepositoryRecord Apply(RepositoryRecord record, ValidInput valid)
+    {
+        var input = valid.Input;
+        var computer = SettingsService.ComputerId;
+        return record with
+        {
+            Name = input.Name,
+            Description = input.Description,
+            Group = input.Group,
+            Color = input.Color,
+            IsFavorite = input.IsFavorite,
+            RemoteUrl = input.RemoteUrl,
+            DefaultBranch = input.DefaultBranch,
+            ProfileId = input.ProfileId,
+            Paths = WithPath(record.Paths, computer, valid.Root),
+        };
+    }
+
+    // ---- helpers ---------------------------------------------------------------------------------------------------
+
+    /// <summary>The folders of the other computers as they are, this computer's set (or removed when null).</summary>
+    private static Dictionary<Guid, string> WithPath(IReadOnlyDictionary<Guid, string> paths, Guid computer, string? root)
+    {
+        var copy = new Dictionary<Guid, string>(paths);
+        if (root is null)
+        {
+            copy.Remove(computer);
+        }
+        else
+        {
+            copy[computer] = NormalizePath(root);
+        }
+
+        return copy;
+    }
+
+    private static async Task<Git.RepositoryInfo> OpenRepositoryAsync(string folder, string field, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await GitService.OpenAsync(folder, cancellationToken);
+        }
+        catch (BusinessException exception)
+        {
+            throw new BusinessException(exception.Message, field);
+        }
+    }
+
+    private static async Task<string> OriginUrlAsync(string root, CancellationToken cancellationToken)
+    {
+        var remotes = await GitService.RemotesAsync(root, cancellationToken);
+        var origin = remotes.FirstOrDefault(remote => remote.Name == "origin");
+        return origin is null ? "" : RemoteAddress.WithoutCredentials(origin.FetchUrl);
+    }
+
+    private static async Task<string> DefaultBranchAsync(Git.RepositoryInfo info, CancellationToken cancellationToken)
+    {
+        var result = await GitCli.RunAsync(info.Root, ["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"],
+            new GitRunOptions { IsRead = true, Check = false }, cancellationToken);
+        var originHead = result.Succeeded ? result.Output.Trim() : "";
+        if (originHead.StartsWith("origin/", StringComparison.Ordinal) && originHead.Length > "origin/".Length)
+        {
+            return originHead["origin/".Length..];
+        }
+
+        return info.HeadBranch ?? "";
+    }
+
+    private static string FolderName(string root)
+    {
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
+        if (name.Equals(".git", StringComparison.OrdinalIgnoreCase))
+        {
+            name = Path.GetFileName(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(root)) ?? "");
+        }
+        else if (name.EndsWith(".git", StringComparison.OrdinalIgnoreCase) && name.Length > 4)
+        {
+            name = name[..^4]; // a bare repository "project.git"
+        }
+
+        return name.Length > 0 ? name : root;
+    }
+
+    private static bool LooksLikeRepository(string path)
+    {
+        if (!Directory.Exists(path))
+        {
+            return false;
+        }
+
+        var dotGit = Path.Combine(path, ".git");
+        if (Directory.Exists(dotGit) || File.Exists(dotGit))
+        {
+            return true;
+        }
+
+        return File.Exists(Path.Combine(path, "HEAD")) && Directory.Exists(Path.Combine(path, "objects")) && Directory.Exists(Path.Combine(path, "refs"));
+    }
+
+    /// <summary>A folder as it is kept: the full path without a trailing separator.</summary>
+    internal static string NormalizePath(string path)
+    {
+        try
+        {
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path.Trim()));
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return path.Trim();
+        }
+    }
+
+    private static BusinessException NotFound() => new("Das Repository gibt es nicht mehr.");
+}

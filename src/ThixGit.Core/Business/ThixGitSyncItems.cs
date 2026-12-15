@@ -65,7 +65,47 @@ internal static class ThixGitSyncItems
             return;
         }
 
+        if (entity is RepositoryRecord repository && KeepOwnFolder(repository, id) is { } merged)
+        {
+            // the other computer did not know this computer's folder (changed while both were apart): keep it and send it up again
+            var stamp = AppClock.Stamp();
+            ThixGitStore.Save(merged with { UpdateDate = stamp > item.UpdatedAt ? stamp : item.UpdatedAt.AddMilliseconds(1) }, SyncState.Pending);
+            DataEvents.Raise(kind, id, isRemote: true);
+            return;
+        }
+
         ThixGitStore.Save(entity with { UpdateDate = item.UpdatedAt }, SyncState.Synced);
         DataEvents.Raise(kind, id, isRemote: true);
+    }
+
+    /// <summary>
+    /// Only this computer changes its own entry in <see cref="RepositoryRecord.Paths"/>: when an incoming record has another one (none, or an
+    /// older folder), the record with this computer's entry as it is here; null when they agree.
+    /// </summary>
+    private static RepositoryRecord? KeepOwnFolder(RepositoryRecord incoming, Guid id)
+    {
+        if (ThixGitStore.Find<RepositoryRecord>(id) is not { } local)
+        {
+            return null;
+        }
+
+        var computer = SettingsService.ComputerId;
+        var here = local.PathOn(computer);
+        if (here == incoming.PathOn(computer))
+        {
+            return null;
+        }
+
+        var paths = new Dictionary<Guid, string>(incoming.Paths);
+        if (here is null)
+        {
+            paths.Remove(computer);
+        }
+        else
+        {
+            paths[computer] = here;
+        }
+
+        return incoming with { Paths = paths };
     }
 }

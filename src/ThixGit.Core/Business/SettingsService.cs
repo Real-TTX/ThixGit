@@ -62,6 +62,8 @@ public static class SettingsService
             WindowWidth = Math.Clamp(next.WindowWidth, 720, 4000),
             WindowHeight = Math.Clamp(next.WindowHeight, 480, 3000),
             IsSidebarCollapsed = next.IsSidebarCollapsed,
+            OpenRepositories = next.OpenRepositories,
+            LastSelectedRepository = next.LastSelectedRepository,
         });
     }
 
@@ -85,6 +87,11 @@ public static class SettingsService
         if (!Enum.IsDefined(settings.Theme))
         {
             throw new BusinessException("Diese Auswahl gibt es nicht.");
+        }
+
+        if (settings.CloneFolder.Length > 0 && !Path.IsPathFullyQualified(settings.CloneFolder))
+        {
+            throw new BusinessException("Bitte einen vollständigen Ordnerpfad angeben.", nameof(AppSettings.CloneFolder));
         }
     }
 }

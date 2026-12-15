@@ -28,8 +28,135 @@ public sealed class SyncTests : IDisposable
 
     public void Dispose()
     {
+        GitCli.EnvironmentForTests = null;
         AppInfo.Pin(null);
         _data.Dispose();
+    }
+
+    private const string Token = "ghp_bleibt-auf-anna-pc-42";
+
+    [Fact]
+    public async Task What_the_services_add_on_one_computer_arrives_on_the_other_with_its_deletes_but_never_the_token()
+    {
+        await _anna.ConnectAsync();
+        var annaComputer = SettingsService.ComputerId;
+        var profile = ProfileService.Create(new ProfileInput { DisplayName = "Privat", UserName = "Anna Berger", Email = "anna@example.com" });
+        var account = AccountService.Create(new AccountInput { Name = "GitHub", Kind = HostingKind.GitHub, UserName = "anna", Token = Token });
+        var annaRoot = InitRepository("anna-thixgit");
+        var added = await RepositoryService.AddExistingAsync(annaRoot);
+        var repository = await RepositoryService.UpdateAsync(added.Id, RepositoryService.ToInput(added) with
+        {
+            ProfileId = profile.Id,
+            RemoteUrl = "https://github.com/Real-TTX/ThixGit.git",
+            Group = "Thix",
+        });
+        await _anna.SyncAsync();
+
+        // the laptop: the repository "nicht auf diesem Computer", ANNA-PC's folder kept; the profile; the account without its token
+        await _laptop.ConnectAsync();
+        await _laptop.SyncAsync();
+        var laptopComputer = SettingsService.ComputerId;
+        var seen = Assert.Single(RepositoryService.List());
+        Assert.Equal(("anna-thixgit", "Thix", profile.Id), (seen.Name, seen.Group, seen.ProfileId));
+        Assert.Null(RepositoryService.LocalPath(seen));
+        Assert.False(RepositoryService.ExistsHere(seen));
+        Assert.Equal(annaRoot, seen.PathOn(annaComputer));
+        Assert.Equal((profile.Id, "anna@example.com"), (ProfileService.Default()!.Id, ProfileService.Default()!.Email));
+        var accountHere = Assert.Single(AccountService.List());
+        Assert.Equal((account.Id, "anna", "https://github.com"), (accountHere.Id, accountHere.UserName, accountHere.BaseUrl));
+        Assert.False(AccountService.HasToken(accountHere)); // "Token fehlt auf diesem Computer"
+        Assert.Null(AccountService.Token(accountHere));
+        Assert.Equal(account.Id, HostingService.Match(seen.RemoteUrl)!.Account.Id);
+
+        // cloned on the laptop: its folder joins, ANNA-PC keeps its own
+        var laptopRoot = InitRepository("laptop-thixgit");
+        await RepositoryService.UpdateAsync(seen.Id, RepositoryService.ToInput(seen) with { LocalPath = laptopRoot });
+        await _laptop.SyncAsync();
+        await _anna.SyncAsync();
+        var back = RepositoryService.Get(repository.Id)!;
+        Assert.Equal((annaRoot, laptopRoot), (RepositoryService.LocalPath(back), back.PathOn(laptopComputer)));
+        Assert.Equal(Token, AccountService.Token(AccountService.Get(account.Id)!));
+
+        // deleted on ANNA-PC: gone on the laptop, the repository uses the default profile
+        AccountService.Delete(account.Id);
+        ProfileService.Delete(profile.Id);
+        await _anna.SyncAsync();
+        await _laptop.SyncAsync();
+        Assert.Empty(AccountService.List());
+        Assert.Empty(ProfileService.List());
+        Assert.Null(RepositoryService.Get(repository.Id)!.ProfileId);
+
+        // removed from the list on the laptop: gone on ANNA-PC, the folders stay
+        RepositoryService.Delete(repository.Id);
+        await _laptop.SyncAsync();
+        await _anna.SyncAsync();
+        Assert.Empty(RepositoryService.List());
+        Assert.True(Directory.Exists(Path.Combine(annaRoot, ".git")) && Directory.Exists(Path.Combine(laptopRoot, ".git")));
+
+        // the token: in no item of the cloud, in no log of either computer
+        Assert.NotEmpty(_cloud.Items);
+        Assert.DoesNotContain(_cloud.Items.Values, item => item.Data?.Contains("ghp_", StringComparison.Ordinal) == true);
+        var logs = Directory.GetFiles(_data.Folder, "*.log", SearchOption.AllDirectories);
+        Assert.NotEmpty(logs);
+        Assert.All(logs, log => Assert.DoesNotContain(Token, File.ReadAllText(log)));
+    }
+
+    [Fact]
+    public async Task A_newer_change_made_without_this_computers_folder_keeps_the_folder()
+    {
+        await _anna.ConnectAsync();
+        var annaComputer = SettingsService.ComputerId;
+        var annaRoot = InitRepository("anna");
+        var repository = await RepositoryService.AddExistingAsync(annaRoot);
+        await _anna.SyncAsync();
+        await _laptop.ConnectAsync();
+        await _laptop.SyncAsync();
+        var laptopComputer = SettingsService.ComputerId;
+        var start = AppClock.Stamp();
+
+        // the laptop adds its folder; ANNA-PC renames it later without having seen that
+        var laptopRoot = InitRepository("laptop");
+        AppClock.Pin(start.AddHours(1));
+        await RepositoryService.UpdateAsync(repository.Id, RepositoryService.ToInput(RepositoryService.Get(repository.Id)!) with { LocalPath = laptopRoot });
+        await _laptop.SyncAsync();
+        _anna.Use();
+        AppClock.Pin(start.AddHours(2));
+        RepositoryService.Update(repository.Id, RepositoryService.ToInput(RepositoryService.Get(repository.Id)!) with { Name = "Umbenannt" });
+        await _anna.SyncAsync(); // the rename is newer: it wins in the cloud – without the laptop's folder
+
+        await _laptop.SyncAsync(); // the laptop keeps its folder and sends it up again
+        var onLaptop = RepositoryService.Get(repository.Id)!;
+        Assert.Equal(("Umbenannt", laptopRoot, annaRoot), (onLaptop.Name, RepositoryService.LocalPath(onLaptop), onLaptop.PathOn(annaComputer)));
+        await _anna.SyncAsync();
+        var onAnna = RepositoryService.Get(repository.Id)!;
+        Assert.Equal(("Umbenannt", annaRoot, laptopRoot), (onAnna.Name, RepositoryService.LocalPath(onAnna), onAnna.PathOn(laptopComputer)));
+        Assert.Equal(SyncState.Synced, onAnna.SyncState);
+    }
+
+    /// <summary>A git repository in the test's folder, git isolated from the person's configuration.</summary>
+    private string InitRepository(string name)
+    {
+        var home = Path.Combine(_data.Folder, "git-home");
+        Directory.CreateDirectory(home);
+        var config = Path.Combine(home, ".gitconfig");
+        if (!File.Exists(config))
+        {
+            File.WriteAllText(config, "[init]\n\tdefaultBranch = main\n[safe]\n\tdirectory = *\n[core]\n\tautocrlf = false\n");
+        }
+
+        GitCli.EnvironmentForTests = () => new Dictionary<string, string>
+        {
+            ["GIT_CONFIG_GLOBAL"] = config,
+            ["GIT_CONFIG_NOSYSTEM"] = "1",
+            ["HOME"] = home,
+            ["XDG_CONFIG_HOME"] = Path.Combine(home, ".config"),
+            ["GIT_AUTHOR_NAME"] = "Anna Berger",
+            ["GIT_AUTHOR_EMAIL"] = "anna@example.com",
+            ["GIT_COMMITTER_NAME"] = "Anna Berger",
+            ["GIT_COMMITTER_EMAIL"] = "anna@example.com",
+        };
+        var root = GitService.InitAsync(Path.Combine(_data.Folder, "repositories", name)).GetAwaiter().GetResult();
+        return GitService.OpenAsync(root).GetAwaiter().GetResult().Root;
     }
 
     [Fact]
