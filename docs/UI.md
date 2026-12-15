@@ -40,7 +40,11 @@ UI rules (docs/CONCEPT.md section 6), "Apple-like" calm layout (MatDesktop look 
   Ignored list back (`UnignoreRepository`), "Jetzt durchsuchen" is a secondary button, the tiles show only what has something (Aufgenommen
   and Bekannt always), under LockConfiguration Aufnehmen / Wieder aufnehmen and the picker's writing entries are off with the lock as reason;
   `FolderScanNotifier` tells what a folder found once (not again every 15 minutes, nothing under the lock); the picker's Hinzufügen / Klonen /
-  Neu / Verwalten show the tab Repositories; "Nachfragen" is a quiet outlined badge; times say their day ("heute, 12:32").
+  Neu / Verwalten show the tab Repositories; "Nachfragen" is a quiet outlined badge; times say their day ("heute, 12:32"). After the final
+  review (15.12.2026): Speichern (also before "Jetzt durchsuchen", "Aufnehmen", "Wieder aufnehmen") writes only the fields the person changed
+  since the page loaded or last saved (`RepositoryFolderService.UpdateChanges`; nothing changed: no write), Speichern is off while the
+  page's scan runs, a page shown again takes a newer `LastScan`, a notification about the folder already shown keeps what was typed (only
+  its tab Repositories and the latest scan), and the lock's reason shows on the disabled buttons (`ToolTip.ShowOnDisabled`).
 - RepositoryForm (tabs Allgemein | Remote | Profil): name, description, group (editable combo of RepositoryService.Groups()), colour,
   favourite; folder (picker) on this computer; remote URL, default branch; profile (combo, "Standardprofil"), "Profil jetzt anwenden".
   Actions: Speichern, Zurück, ‹gap› Entfernen.

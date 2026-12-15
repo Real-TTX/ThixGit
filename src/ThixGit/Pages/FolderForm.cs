@@ -57,6 +57,9 @@ public sealed class FolderForm : UserControl
     private readonly TabItem _repositoriesTab;
     private readonly List<string> _excludes = [];
     private RepositoryFolder? _record;
+
+    /// <summary>What the fields showed when the folder was loaded or last saved: Speichern writes only what the person changed since.</summary>
+    private RepositoryFolderInput? _loaded;
     private IReadOnlyList<GitProfile> _profiles = [];
     private bool _groupTouched;
     private bool _listening;
@@ -215,10 +218,22 @@ public sealed class FolderForm : UserControl
         if (_record is { } folder && RepositoryFolderService.Get(folder.Id) is { } current)
         {
             _record = current;
+
+            // a scan that ended while the page was not shown (it listens only while attached) – never over the page's own running scan
+            if (!_scanLine.IsRunning && RepositoryFolderService.LastScan(current.Id) is { } last && (Result is null || last.ScannedAt > Result.ScannedAt))
+            {
+                Result = last;
+            }
         }
 
         ShowState();
     }
+
+    /// <summary>
+    /// The folder shown is asked for again (a notification about it): the latest scan and the stored state – the fields keep what the person
+    /// typed and the tab stays (<see cref="ShowRepositoriesTab"/> moves it).
+    /// </summary>
+    public void ShowLatest() => Refresh();
 
     /// <summary>The form closed: a message for the list and the folder to select (null: "Zurück").</summary>
     public event EventHandler<FormResult?>? Closed;
@@ -327,6 +342,7 @@ public sealed class FolderForm : UserControl
         _autoAdd.IsChecked = input.AutoAdd;
         _removeMissing.IsChecked = input.RemoveMissing;
         Result = folder is null ? null : RepositoryFolderService.LastScan(folder.Id);
+        _loaded = Read();
         _tabs.SelectedIndex = 0;
         ShowState();
         if (folder is not null && input.LocalPath.Length == 0)
@@ -367,6 +383,11 @@ public sealed class FolderForm : UserControl
     /// </summary>
     public async Task SaveAndCloseAsync()
     {
+        if (_scanLine.IsRunning)
+        {
+            return; // the page's scan ends here first (Speichern is off meanwhile – this also holds Enter and code)
+        }
+
         var isNew = _record is null;
         if (Save(scanFollows: isNew) is not { } saved)
         {
@@ -394,10 +415,12 @@ public sealed class FolderForm : UserControl
         _message.Hide();
         try
         {
+            // a saved folder: only the fields the person changed – the others may be older than the stored folder (the sync, another page)
             var input = Read();
             _record = _record is null
                 ? RepositoryFolderService.Create(input, scanFollows)
-                : RepositoryFolderService.Update(_record.Id, input, scanFollows);
+                : RepositoryFolderService.UpdateChanges(_record.Id, _loaded ?? input, input, scanFollows);
+            _loaded = Read();
             ShowState();
             return _record;
         }
@@ -628,8 +651,8 @@ public sealed class FolderForm : UserControl
     }
 
     /// <summary>
-    /// Speichern / Entfernen under the lock, and while a scan of this page runs: no scan button, no Zurück (the scan would end on a page that
-    /// shows something else) and no Entfernen (the folder would go while its scan adds repositories to it).
+    /// Speichern / Entfernen under the lock, and while a scan of this page runs: no scan button, no Speichern and no Zurück (the scan would end
+    /// on a page that shows something else) and no Entfernen (the folder would go while its scan adds repositories to it).
     /// </summary>
     private void UpdateActions()
     {
@@ -637,7 +660,7 @@ public sealed class FolderForm : UserControl
         var scanning = _scanLine.IsRunning;
         var path = _record is null ? null : RepositoryFolderService.LocalPath(_record);
         _deleteButton.IsVisible = _record is not null;
-        _saveButton.IsEnabled = !locked;
+        _saveButton.IsEnabled = !locked && !scanning;
         _deleteButton.IsEnabled = !locked && !scanning;
         _backButton.IsEnabled = !scanning;
         _scanButton.IsEnabled = !locked && path is not null && !scanning;
@@ -707,6 +730,7 @@ public sealed class FolderForm : UserControl
             {
                 var takeIn = PageLayout.Button("plus", waiting.Count == 1 ? "Aufnehmen" : "Alle aufnehmen");
                 ToolTip.SetTip(takeIn, locked ? Texts.LockedNote : "Den Ordner jetzt durchsuchen – was er findet, kommt in die Liste");
+                ToolTip.SetShowOnDisabled(takeIn, true); // the lock's reason shows on the button it turns off
                 takeIn.Click += async (_, _) => await ScanAsync();
                 var foundRows = waiting.Select(path =>
                 {
@@ -727,6 +751,7 @@ public sealed class FolderForm : UserControl
             rows.Add(("Nicht mehr aufnehmen", relative, "ausgelassen"));
             var back = PageLayout.Button("restore", "Wieder aufnehmen");
             ToolTip.SetTip(back, locked ? Texts.LockedNote : null);
+            ToolTip.SetShowOnDisabled(back, true);
             back.Click += async (_, _) => await TakeBackAsync(relative);
             return Row("eye-off", relative.Split('/').Last(), relative, back);
         }).ToList<Control>();

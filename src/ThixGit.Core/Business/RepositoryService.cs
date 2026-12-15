@@ -147,10 +147,12 @@ public static class RepositoryService
 
     /// <summary>
     /// <see cref="AddExistingAsync"/> without the policy check (the caller made it), telling what happened; <paramref name="prepareNew"/> fills
-    /// in a NEW record before it is saved (the project folder's group, profile and id) – a known or adopted record stays as it is.
+    /// in a NEW record right before it is saved (the project folder's group, profile and id; it may throw to save nothing) – a known or
+    /// adopted record stays as it is. <paramref name="movable"/>: records whose folder on this computer is gone and that may take this folder
+    /// when the origin matches (a project folder's repository renamed or moved inside it – it keeps its record).
     /// </summary>
     internal static async Task<(RepositoryRecord Record, RepositoryAddOutcome Outcome)> AddFolderAsync(
-        string folder, Func<RepositoryRecord, RepositoryRecord>? prepareNew, CancellationToken cancellationToken)
+        string folder, Func<RepositoryRecord, RepositoryRecord>? prepareNew, CancellationToken cancellationToken, IReadOnlySet<Guid>? movable = null)
     {
         var info = await OpenRepositoryAsync(folder, "path", cancellationToken);
         if (FindByPath(info.Root) is { } known)
@@ -160,11 +162,23 @@ public static class RepositoryService
 
         var remoteUrl = await OriginUrlAsync(info.Root, cancellationToken);
         var computer = SettingsService.ComputerId;
+        bool MayTake(RepositoryRecord record) =>
+            record.PathOn(computer) is null || (movable?.Contains(record.Id) == true && IsMissingOn(record, computer));
         if (RemoteAddress.Parse(remoteUrl) is { } address &&
-            ThixGitStore.Load<RepositoryRecord>().FirstOrDefault(record => record.PathOn(computer) is null && RemoteAddress.Parse(record.RemoteUrl)?.Key == address.Key) is { } elsewhere)
+            ThixGitStore.Load<RepositoryRecord>()
+                .Where(record => MayTake(record) && RemoteAddress.Parse(record.RemoteUrl)?.Key == address.Key)
+                .OrderBy(record => movable?.Contains(record.Id) == true ? 0 : 1) // the one that moved here first
+                .FirstOrDefault() is { } elsewhere)
         {
-            Log.Info($"Repository {elsewhere.Id} is now also on this computer");
-            return (DataWrites.Save(elsewhere with { Paths = WithPath(elsewhere.Paths, computer, info.Root) }), RepositoryAddOutcome.Adopted);
+            var before = elsewhere.PathOn(computer);
+            Log.Info(before is null ? $"Repository {elsewhere.Id} is now also on this computer" : $"Repository {elsewhere.Id} moved on this computer");
+            var adopted = DataWrites.Save(elsewhere with { Paths = WithPath(elsewhere.Paths, computer, info.Root) });
+            if (before is not null)
+            {
+                ForgetCollapsedNavGroups(before);
+            }
+
+            return (adopted, RepositoryAddOutcome.Adopted);
         }
 
         var name = FolderName(info.Root);

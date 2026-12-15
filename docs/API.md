@@ -643,6 +643,9 @@ public static class RepositoryFolderService
     public static RepositoryFolder Create(RepositoryFolderInput input, bool scanFollows = false);   // scanFollows: the caller scans right
                                                                     // after – no background scan of this write (the form)
     public static RepositoryFolder Update(Guid id, RepositoryFolderInput input, bool scanFollows = false);
+    public static RepositoryFolder UpdateChanges(Guid id, RepositoryFolderInput before, RepositoryFolderInput after, bool scanFollows = false);
+                                                                    // the form: only the fields that differ between before (loaded) and
+                                                                    // after (shown), on the folder as stored now; none: no write
     public static void Delete(Guid id, bool removeRepositories);    // false: they stay, FolderId cleared; true: they leave the list. Never files.
     public static void IgnoreRepository(Guid repositoryId);         // remove + remember in its folder's Ignored ("Nicht mehr aufnehmen")
     public static RepositoryFolder UnignoreRepository(Guid folderId, string relative); // "Wieder aufnehmen": only this entry leaves Ignored
@@ -664,7 +667,8 @@ public sealed class RepositoryFolderWatcher : IDisposable           // Infrastru
 
 Rules worth knowing:
 - **Validation** (fields = the input's properties): `LocalPath` – required when creating ("Bitte wähle einen Ordner."), a full path (`~` =
-  home), existing, neither the same as, inside nor containing another project folder of this computer; `Name` (≤ 100; empty = the folder's
+  home), existing, not itself a repository ("Der Ordner ist selbst ein Repository – wähle den Ordner, in dem deine Repositories liegen."),
+  neither the same as, inside nor containing another project folder of this computer; `Name` (≤ 100; empty = the folder's
   name; unique among the project folders, case ignored – the filter, the picker's sections and the notifications show it), `Description`
   (≤ 2000), `Group` (≤ 100), `ScanDepth` 1–8, `Excludes` (≤ 100 patterns of ≤ 100 characters, no `/` `\` control
   characters, not `.`/`..`; trimmed, duplicates dropped), `Ignored` (relative, no `..`/`.`/drive; `\` becomes `/`), `ProfileId` must exist.
@@ -672,13 +676,19 @@ Rules worth knowing:
 - **Scan**: walks this computer's folder up to `ScanDepth`; a folder with `.git` (folder, or a file – worktree, submodule) is a repository and
   is not gone into (submodules and nested repositories are not added on their own); bare repositories are skipped; excluded names and hidden
   folders (`.` names, the Hidden attribute on Windows) are left out; links (symbolic links, junctions) are followed after the direct folders,
-  each real folder once (loops end; a folder seen directly keeps its direct path); unreadable folders → `Errors`. A folder already in the list
-  here is `Known` without running git – one without a project folder (added by hand, or its project folder is gone) **joins** this one in a
-  scan that writes (`FolderId`; the folder's group and profile only where its own are empty; not one on the `Ignored` list); on the `Ignored`
-  list → `Ignored`; else `RepositoryService.AddExistingAsync`'s logic (validation,
-  origin without credentials, known by root, **adopts** a record with the same origin and no folder here) – a NEW record gets `FolderId`,
-  the folder's `Group` and `ProfileId`; an adopted one keeps its fields (only this computer's folder is added). Scans run one at a time. A
-  project folder removed while its scan runs gets nothing more (`Problem`). `Stop` cancels the person's scans too (the app ends before the
+  each real folder once (loops end; a folder seen directly keeps its direct path), and only when their real folder lies inside the project
+  folder – entered under that real path, the one git names, so the record, `RelativePath` and `Ignored` agree; a link leading out is an
+  `Errors` entry ("Die Verknüpfung führt aus dem Projektordner hinaus – ThixGit folgt ihr nicht."); unreadable folders → `Errors`. The root
+  itself is never a candidate (a project folder synced from before the validation that is a repository → `Problem`, nothing touched). A
+  folder already in the list here is `Known` without running git – one without a project folder (added by hand, or its project folder is
+  gone) **joins** this one in a scan that writes (`FolderId`; the folder's group and profile only where its own are empty; not one on the
+  `Ignored` list); the folder and the record are read again for every candidate and the join saves the record as it is then (no await in
+  between – one removed or moved meanwhile is left alone, never brought back); on the `Ignored` list → `Ignored`; else
+  `RepositoryService.AddExistingAsync`'s logic (validation, origin without credentials, known by root, **adopts** a record with the same
+  origin and no folder here – with `RemoveMissing` also one of this folder whose folder here is gone: a repository renamed or moved inside the
+  folder keeps its record) – a NEW record gets `FolderId`, the folder's `Group` and `ProfileId`, checked right before its save; an adopted one
+  keeps its fields (only this computer's folder is set). Scans run one at a time. A project folder removed while its scan runs gets nothing
+  more – no new record, no join (`Problem`). `Stop` cancels the person's scans too (the app ends before the
   store closes). Every record that leaves the list (Delete, IgnoreRepository, Delete with its repositories, RemoveMissing) goes through
   `RepositoryService.DeleteRecord`, which also forgets its `CollapsedNavGroups`.
 - **Missing**: a record with this `FolderId` whose folder here lies inside the project folder and is gone (or holds no repository any more):
@@ -686,7 +696,8 @@ Rules worth knowing:
   no computer is left (`Removed`). A project folder that is gone or not set here is a `Problem`: nothing is marked or removed.
 - **Ignored**: `RepositoryService.Delete` of a record with a `FolderId` puts its relative path on the folder's list; `IgnoreRepository` does it
   for any repository inside a project folder (also one added by hand), else BusinessException; `UnignoreRepository` takes one entry off
-  ("Wieder aufnehmen"). `Update` with `Ignored = null` keeps the stored list, so a page open while another computer adds to it loses nothing.
+  ("Wieder aufnehmen"). `Update` with `Ignored = null` keeps the stored list, so a page open while another computer adds to it loses nothing;
+  the form saves through `UpdateChanges`, so the other fields another computer changed meanwhile stay too.
 - **Background** (`Start`): one `RepositoryFolderWatcher` per folder set here (folders created/deleted/renamed up to the depth and `.git`
   files one deeper; nothing inside a repository, a `.git` folder, an excluded or hidden name), 2 s debounce → a scan of that folder; a scan of
   all at start and every 15 minutes; a new or changed folder (DataEvents) gets its watcher and a scan – not when the write said

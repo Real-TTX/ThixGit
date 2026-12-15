@@ -763,7 +763,12 @@ public sealed class FolderUiTests
             Assert.Contains(texts, text => text.Contains("LockConfiguration", StringComparison.Ordinal));
             Assert.DoesNotContain(texts, text => text.Contains("automatisch aufnehmen“ ist aus", StringComparison.Ordinal));
             Assert.Equal(2, form.ActionButtonsOfSections.Count); // Aufnehmen, Wieder aufnehmen
-            Assert.All(form.ActionButtonsOfSections, button => Assert.False(button.IsEnabled));
+            Assert.All(form.ActionButtonsOfSections, button =>
+            {
+                Assert.False(button.IsEnabled);
+                Assert.Equal(Texts.LockedNote, ToolTip.GetTip(button));
+                Assert.True(ToolTip.GetShowOnDisabled(button)); // Avalonia shows no tip on a disabled control without it
+            });
             Assert.False(form.SaveButton.IsEnabled);
             Assert.False(form.ScanButton.IsEnabled);
             Assert.False(form.DeleteButton.IsEnabled);
@@ -775,6 +780,7 @@ public sealed class FolderUiTests
             {
                 Assert.False(button.IsEnabled);
                 Assert.Equal(Texts.LockedNote, ToolTip.GetTip(button));
+                Assert.True(ToolTip.GetShowOnDisabled(button));
             });
             window.Close();
         }
@@ -782,6 +788,96 @@ public sealed class FolderUiTests
         {
             AccessPolicy.UsePolicyReaderForTests(_ => false);
         }
+    }
+
+    [AvaloniaFact]
+    public void The_folders_page_writes_only_what_the_person_changed_and_Speichern_waits_for_its_scan()
+    {
+        string projects = "";
+        using var repo = Repo(r => projects = Projects(r, "atlas"));
+        var folder = RepositoryFolderService.Create(new RepositoryFolderInput { LocalPath = projects, Name = "Source" });
+        var window = Open();
+        var page = window.RepositoriesPage;
+        page.ShowFolderEdit(folder);
+        Settle(window);
+        var form = page.FolderForm;
+
+        // another computer (through the sync) renames the folder and turns "automatisch aufnehmen" off while the page is open
+        var synced = RepositoryFolderService.Update(folder.Id, RepositoryFolderService.ToInput(folder) with { Name = "Code", AutoAdd = false });
+        Settle(window);
+        Assert.Equal("Source", form.NameBox.Text); // the fields stay as loaded
+        Assert.True(form.AutoAddBox.IsChecked);
+
+        // "Jetzt durchsuchen" without a change of the person: nothing written, the other computer's change stays
+        Click(form.ScanButton);
+        WaitUntil(window, () => form.Result is not null && !form.ScanLine.IsRunning);
+        var stored = RepositoryFolderService.Get(folder.Id)!;
+        Assert.Equal(("Code", false, synced.UpdateDate), (stored.Name, stored.AutoAdd, stored.UpdateDate));
+
+        // the person changes the depth and scans: only the depth is written – while the scan runs Speichern is off and does nothing
+        form.DepthChoice.SelectedIndex = 4;
+        var hold = WaitResult(RepositoryFolderService.HoldScansForTestsAsync())!;
+        FormResult? closed = null;
+        form.Closed += (_, result) => closed = result;
+        try
+        {
+            Click(form.ScanButton);
+            Settle(window);
+            Assert.True(form.ScanLine.IsRunning);
+            Assert.False(form.SaveButton.IsEnabled);
+            Wait(window, form.SaveAndCloseAsync());
+            Assert.True(page.IsFolderFormShown);
+            Assert.Null(closed);
+        }
+        finally
+        {
+            hold.Dispose();
+        }
+
+        WaitUntil(window, () => !form.ScanLine.IsRunning);
+        Assert.True(form.SaveButton.IsEnabled);
+        stored = RepositoryFolderService.Get(folder.Id)!;
+        Assert.Equal(("Code", false, 5), (stored.Name, stored.AutoAdd, stored.ScanDepth));
+        Assert.True(page.IsFolderFormShown);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Shown_again_the_folders_page_takes_the_latest_scan_and_a_notification_for_it_keeps_what_was_typed()
+    {
+        string projects = "";
+        using var repo = Repo(r => projects = Projects(r, "atlas"));
+        var folder = RepositoryFolderService.Create(new RepositoryFolderInput { LocalPath = projects, Name = "Kunden", AutoAdd = false });
+        var window = Open();
+        var page = window.RepositoriesPage;
+        page.ShowFolderEdit(folder);
+        Settle(window);
+        var form = page.FolderForm;
+        Assert.Null(form.Result);
+
+        // the person looks at another page; a scan in the background finds a repository meanwhile (the page does not listen)
+        window.ShowProfiles();
+        Settle(window);
+        Assert.False(form.IsListening);
+        WaitResult(RepositoryFolderService.ScanInBackgroundAsync(folder.Id, CancellationToken.None));
+
+        // back on the page: it shows that scan
+        window.ShowRepositories();
+        Settle(window);
+        Assert.True(page.IsFolderFormShown);
+        Assert.True(form.IsListening);
+        Assert.NotNull(form.Result);
+        Assert.Contains(("Gefunden", "atlas", "nicht aufgenommen"), form.Rows);
+        Assert.Contains("1 gefunden, nicht aufgenommen", form.LastScanText);
+
+        // a notification about this very folder ("… gefunden – hinzufügen?"): no reload – what was typed stays, its tab Repositories shows
+        form.DescriptionBox.Text = "noch nicht gespeichert";
+        form.Tabs.SelectedIndex = 1;
+        window.ShowFolder(folder.Id);
+        Settle(window);
+        Assert.Equal("noch nicht gespeichert", form.DescriptionBox.Text);
+        Assert.Same(form.RepositoriesTab, form.Tabs.SelectedItem);
+        window.Close();
     }
 
     [Fact]
