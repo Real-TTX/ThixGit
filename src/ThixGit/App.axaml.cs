@@ -128,6 +128,7 @@ public partial class App : Application
 
         SyncService.Start();
         _ = ConnectFromLauncherAsync();
+        StartGitServices();
 
         // After an update asked for in the window (or with the window open) the window comes back, even though the restart says "--tray".
         // Without the tray a start in the background would leave nothing to see: then the window shows.
@@ -180,6 +181,21 @@ public partial class App : Application
                 Ui.Post(() => _trayIcon?.ShowNotification("MatCloud", status.Message, isWarning: true));
             }
         };
+    }
+
+    /// <summary>
+    /// The askpass pipe (git asks ThixGit for credentials: GIT_ASKPASS = this executable, CredentialService) and the auto fetch. Only the real
+    /// program (ThixGit.exe / the app bundle's ThixGit) – never a test host, which is no askpass program.
+    /// </summary>
+    private static void StartGitServices()
+    {
+        if (Environment.ProcessPath is { } executable
+            && Path.GetFileNameWithoutExtension(executable).Equals(AppInfo.ProductName, StringComparison.OrdinalIgnoreCase))
+        {
+            CredentialService.Start(executable);
+        }
+
+        AutoFetchService.Start();
     }
 
     /// <summary>"Beenden" from the tray or the menu.</summary>
@@ -239,6 +255,8 @@ public partial class App : Application
         }
 
         Step("sync", SyncService.Stop);
+        Step("auto fetch", AutoFetchService.Stop);
+        Step("askpass", CredentialService.Stop);
         Step("tray icon", () => _trayIcon?.Dispose());
         if (_mainWindow is not null)
         {

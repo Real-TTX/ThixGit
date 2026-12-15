@@ -32,6 +32,14 @@ public sealed record AppSettings
     /// </summary>
     public bool MinimizeToTray { get; init; } = true;
 
+    // ---- Git ------------------------------------------------------------------------------------------------------
+
+    /// <summary>The git program the person chose (Einstellungen › Git); empty = find it (PATH, the usual places, ThixGit's own MinGit).</summary>
+    public string GitPath { get; init; } = "";
+
+    /// <summary>Every how many minutes the open repositories fetch in the background (AutoFetchService); 0 = never.</summary>
+    public int AutoFetchMinutes { get; init; } = 10;
+
     // ---- Remembered -----------------------------------------------------------------------------------------------
 
     /// <summary>Size of the main window (device-independent pixels).</summary>

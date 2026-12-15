@@ -135,6 +135,18 @@ internal static class SelfTest
             });
         }
 
+        // git: a build machine without git still passes (a warning); with git the engine runs once in the trimmed program
+        if (GitService.Installation is not { } git)
+        {
+            report.AppendLine($"WARN  git: {GitService.MissingGitReason} – the engine check is skipped");
+        }
+        else
+        {
+            await Check($"git {git.Version} ({git.Source}): init, commit, status, log, diff, partial staging, interactive rebase", CheckGitAsync);
+        }
+
+        await Check("askpass (pipe, this program as git's askpass)", CheckAskpassAsync);
+
         await Check("windows and bindings", async () =>
         {
             var window = new MainWindow();
@@ -178,6 +190,98 @@ internal static class SelfTest
         }
 
         return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// The askpass round trip as git runs it: this executable started with only the prompt as argument and the pipe in its environment must
+    /// print the answer of the pipe (and nothing else) and end with 0 – without starting any UI.
+    /// </summary>
+    private static async Task<string> CheckAskpassAsync()
+    {
+        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("no process path");
+        if (!Path.GetFileNameWithoutExtension(executable).Equals(AppInfo.ProductName, StringComparison.OrdinalIgnoreCase))
+        {
+            return "skipped (not the ThixGit executable)";
+        }
+
+        const string prompt = "Password for 'https://selbsttest.invalid': ";
+        using var pipe = AskpassPipe.Start((question, _, _) => Task.FromResult<string?>(question == prompt ? "geheim-✓" : null));
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            StandardOutputEncoding = new UTF8Encoding(false),
+            CreateNoWindow = true,
+        };
+        start.ArgumentList.Add(prompt);
+        start.Environment[AskpassPipe.PipeVariable] = pipe.Name;
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("askpass did not start");
+        var output = await process.StandardOutput.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await process.WaitForExitAsync(timeout.Token);
+        Ensure(process.ExitCode == 0, $"askpass ended with {process.ExitCode}");
+        Ensure(output == "geheim-✓\n", "askpass printed something else than the answer");
+        return "";
+    }
+
+    /// <summary>The git engine in a temporary repository with an isolated configuration (never the person's): every parser once.</summary>
+    private static async Task<string> CheckGitAsync()
+    {
+        var folder = Path.Combine(AppPaths.DataDirectory, "git-self-test");
+        Directory.CreateDirectory(folder);
+        var config = Path.Combine(folder, "gitconfig");
+        await File.WriteAllTextAsync(config, "[user]\n\tname = Selbst Test\n\temail = selbsttest@example.com\n[core]\n\tautocrlf = false\n[commit]\n\tgpgsign = false\n");
+        var clock = new DateTimeOffset(2026, 12, 15, 9, 0, 0, TimeSpan.Zero);
+        GitCli.EnvironmentForTests = () => new Dictionary<string, string>
+        {
+            ["GIT_CONFIG_GLOBAL"] = config,
+            ["GIT_CONFIG_NOSYSTEM"] = "1",
+            ["GIT_AUTHOR_DATE"] = clock.ToString("yyyy-MM-ddTHH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture),
+            ["GIT_COMMITTER_DATE"] = clock.ToString("yyyy-MM-ddTHH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture),
+        };
+        try
+        {
+            var root = await GitService.InitAsync(Path.Combine(folder, "repo"));
+            await File.WriteAllTextAsync(Path.Combine(root, "a.txt"), "eins\nzwei\ndrei\n");
+            await GitService.StageAllAsync(root);
+            var first = await GitService.CreateCommitAsync(root, new Core.Git.CommitRequest("Erster Commit"));
+
+            await File.WriteAllTextAsync(Path.Combine(root, "a.txt"), "eins\nZWEI\ndrei\nvier\n");
+            var status = await GitService.StatusAsync(root);
+            Ensure(status is { Branch: "main", Unstaged.Count: 1 } && status.Unstaged[0].Additions == 2, "status not read");
+            var diff = await GitService.DiffAsync(root, new Core.Git.DiffRequest(Core.Git.DiffSource.WorkingTree, "a.txt"));
+            var vier = diff.Hunks.Single().Lines.ToList().FindIndex(line => line.Text == "vier");
+            Ensure(vier > 0, "diff not read");
+            await GitService.StagePatchAsync(root, diff, new Core.Git.PatchSelection([], [(0, vier)]));
+            var staged = Encoding.UTF8.GetString(await GitService.ShowFileAsync(root, ":", "a.txt"));
+            Ensure(staged == "eins\nzwei\ndrei\nvier\n", "partial staging");
+            clock = clock.AddMinutes(1);
+            await GitService.CreateCommitAsync(root, new Core.Git.CommitRequest("Zweiter Commit"));
+            await GitService.StageAllAsync(root);
+            clock = clock.AddMinutes(1);
+            await GitService.CreateCommitAsync(root, new Core.Git.CommitRequest("Dritter Commit"));
+
+            var plan = await GitService.RebasePlanAsync(root, first);
+            var rebase = await GitService.InteractiveRebaseAsync(root, first, [plan[0] with { Action = Core.Git.RebaseAction.Reword, NewMessage = "Zweiter, umbenannt" }, plan[1]]);
+            Ensure(rebase.Success, "interactive rebase: " + rebase.Output);
+            var log = await GitService.LogAsync(root, new Core.Git.LogQuery());
+            Ensure(log.Count == 3 && log[1].Subject == "Zweiter, umbenannt" && log[2].Sha == first, "log after the rebase");
+            var refs = await GitService.RefsAsync(root);
+            Ensure(refs.Any(entry => entry is { Name: "main", IsCurrent: true }), "refs");
+            var details = await GitService.CommitDetailsAsync(root, "HEAD");
+            Ensure(details.Files.Single() is { Path: "a.txt", Additions: 1, Deletions: 1 }, "commit details");
+            return $"{log.Count} commits, sequence editor {InteractiveRebase.SequenceEditorCommand("plan").Split(' ')[0]}";
+        }
+        finally
+        {
+            GitCli.EnvironmentForTests = null;
+            foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+            }
+
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     private static void Ensure(bool condition, string message)

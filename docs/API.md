@@ -285,6 +285,33 @@ public sealed record RepositoryWatcherOptions(TimeSpan Debounce);
 // Infrastructure: RepositoryWatcher (IDisposable) raises Changed(RepositoryChangeKind) for one root.
 ```
 
+Added by the engine extras (15.12.2026; the shapes above are unchanged):
+
+```csharp
+// GitTypes
+ConflictFile.EndsWithLineEnding { get; init; } = true;  ConflictFile.Regions;  ConflictRegion.BaseLabel { get; init; } = "";
+UndoEntry.Kind { get; init; }                                       // UndoKind of the action
+// UndoService
+const int Capacity = 20; string? WhyNotRedo(root); Task<string?> WhyNotUndoAsync(root); Task<string?> WhyNotRedoAsync(root);
+void Record(string root, UndoAction action); void Clear(string root);   // Record: GitService only
+// ConflictService
+bool HasConflictMarkers(string text);
+// CredentialService
+void Start(string executablePath); void Stop(); bool IsStarted; IDisposable BeginBackground();   // background: accounts only, no dialog
+Task<string?> AnswerAsync(string prompt, bool allowDialog); ParsedCredentialPrompt Parse(string prompt); string UserNameFor(HostingAccount a);
+enum CredentialPromptKind { Username, Password, Passphrase, HostKey, Other }
+record ParsedCredentialPrompt(CredentialPromptKind Kind, string? Scheme, string? Host, int? Port, string? UserName) { IsSecret; IsHttp; }
+// AutoFetchService
+Task<int> FetchNowAsync(); bool IsStarted; IReadOnlyList<string> WatchedRoots; TimeSpan FetchTimeout { get; set; }   // 5 min
+// AppSettings
+int AutoFetchMinutes = 10;                                          // 0 = off
+// Infrastructure
+sealed class AskpassPipe : IDisposable { Start(answer); Name; IsInvocation(args); RunClient(args, stdout); AskAsync(pipe, prompt, mode); }
+sealed record RepositoryWatcherOptions(TimeSpan Debounce) { Default = 300 ms }
+sealed class RepositoryWatcher(string root, RepositoryWatcherOptions? options = null) : IDisposable
+    { event EventHandler<RepositoryChangeKind> Changed; string Root; bool IsWatching; static ClassifyGitPath(path); static Combine(a, b); }
+```
+
 ## 3. Graph (`src/ThixGit.Core/Graph/` – GRAPH agent)
 
 ```csharp
