@@ -111,17 +111,21 @@ public static partial class GitService
 
     /// <summary>Stages the selected hunks/lines of a working-tree diff (git apply --cached).</summary>
     public static Task StagePatchAsync(string root, FileDiff diff, PatchSelection selection, CancellationToken cancellationToken = default) =>
-        ApplyPatchAsync(root, diff, selection, reverse: false, ["--cached"], cancellationToken);
+        ApplyPatchAsync(root, diff, selection, reverse: false, ["--cached"], IndexSide.Old, cancellationToken);
 
     /// <summary>Takes the selected hunks/lines of an index diff out of the index (git apply --cached -R).</summary>
     public static Task UnstagePatchAsync(string root, FileDiff diff, PatchSelection selection, CancellationToken cancellationToken = default) =>
-        ApplyPatchAsync(root, diff, selection, reverse: true, ["--cached", "-R"], cancellationToken);
+        ApplyPatchAsync(root, diff, selection, reverse: true, ["--cached", "-R"], IndexSide.New, cancellationToken);
 
     /// <summary>Throws the selected hunks/lines of a working-tree diff away (git apply -R on the files).</summary>
     public static Task DiscardPatchAsync(string root, FileDiff diff, PatchSelection selection, CancellationToken cancellationToken = default) =>
-        ApplyPatchAsync(root, diff, selection, reverse: true, ["-R"], cancellationToken);
+        ApplyPatchAsync(root, diff, selection, reverse: true, ["-R"], IndexSide.Old, cancellationToken);
 
-    private static async Task ApplyPatchAsync(string root, FileDiff diff, PatchSelection selection, bool reverse, string[] mode, CancellationToken cancellationToken)
+    /// <summary>Which side of the diff the index must still hold: Old for a working-tree diff (index → file), New for an index diff (HEAD → index).</summary>
+    private enum IndexSide { Old, New }
+
+    private static async Task ApplyPatchAsync(string root, FileDiff diff, PatchSelection selection, bool reverse, string[] mode, IndexSide indexSide,
+        CancellationToken cancellationToken)
     {
         EnsureRoot(root);
         ArgumentNullException.ThrowIfNull(diff);
@@ -137,6 +141,7 @@ public static partial class GitService
             return; // nothing selected that changes anything
         }
 
+        await EnsureDiffIsCurrentAsync(root, diff, indexSide, cancellationToken);
         List<string> arguments = ["apply", .. mode, "--recount", "--whitespace=nowarn"];
         if (diff.Hunks.All(hunk => hunk.Lines.All(line => line.Kind != DiffLineKind.Context)))
         {
@@ -155,6 +160,46 @@ public static partial class GitService
         }
 
         RaiseChanged(root, RepositoryChangeKind.Status);
+    }
+
+    /// <summary>
+    /// A diff shown a while ago may be stale: staging beside it ("Alle stagen") leaves the file as it was, so a reverse patch built from the
+    /// old diff would still apply to the file and take back what was just staged. The blob id git wrote into the diff's "index" line must
+    /// still be the one in the index (git apply itself checks only the context lines).
+    /// </summary>
+    private static async Task EnsureDiffIsCurrentAsync(string root, FileDiff diff, IndexSide indexSide, CancellationToken cancellationToken)
+    {
+        var expected = DiffBlobId(diff.RawPatchHeader, indexSide);
+        if (expected is null || expected.All(character => character == '0'))
+        {
+            return; // no index line, or that side is no file (a new file): nothing to compare
+        }
+
+        var result = await GitCli.RunAsync(root, ["ls-files", "-s", "-z", "--", diff.Path], ReadOptions with { LiteralPathspecs = true }, cancellationToken);
+        var entry = result.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Split('\t', 2)[0].Split(' '))
+            .FirstOrDefault(fields => fields.Length == 3 && fields[2] == "0");
+        if (entry is null || !entry[1].StartsWith(expected, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new BusinessException("Die Auswahl passt nicht mehr zur Datei (sie hat sich inzwischen geändert). Lade die Ansicht neu und versuche es noch einmal.", "selection");
+        }
+    }
+
+    /// <summary>"index 1a2b3c4..5d6e7f8 100644" → the old or the new blob id; null without such a line.</summary>
+    private static string? DiffBlobId(string header, IndexSide side)
+    {
+        foreach (var line in header.Split('\n'))
+        {
+            if (!line.StartsWith("index ", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var ids = line["index ".Length..].Split(' ')[0].TrimEnd('\r').Split("..");
+            return ids.Length == 2 ? ids[side == IndexSide.Old ? 0 : 1] : null;
+        }
+
+        return null;
     }
 
     /// <summary>Commits the index (message through standard input) and returns the new HEAD.</summary>

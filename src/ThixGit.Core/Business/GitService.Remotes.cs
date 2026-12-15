@@ -9,7 +9,12 @@ public static partial class GitService
 {
     // ---- network --------------------------------------------------------------------------------------------------
 
-    /// <summary>Fetches one remote, or all of them (remote null).</summary>
+    /// <summary>
+    /// Fetches one remote, or all of them (remote null). RepositoryChanged only when a ref moved (the auto fetch runs every few minutes in
+    /// every open repository – a fetch that brought nothing, or failed, makes no view read again). In the background (the auto fetch,
+    /// <see cref="CredentialService.BeginBackground"/>) git's own maintenance after the fetch is off (gc.auto=0, maintenance.auto=false):
+    /// its gc --auto would take ref locks while the person commits or rebases.
+    /// </summary>
     public static async Task FetchAsync(string root, string? remote, bool prune, IProgress<GitProgress>? progress, CancellationToken cancellationToken = default)
     {
         AccessPolicy.EnsureNetworkAllowed();
@@ -29,14 +34,30 @@ public static partial class GitService
             arguments.Add(await ValidateRemoteNameAsync(root, remote, "remote", mustExist: true, cancellationToken));
         }
 
+        var refsBefore = await RefsFingerprintAsync(root, cancellationToken);
         try
         {
-            await WriteAsync(root, arguments, cancellationToken, new GitRunOptions { Progress = progress });
+            await WriteAsync(root, arguments, cancellationToken, new GitRunOptions
+            {
+                Progress = progress,
+                Config = CredentialService.IsBackground ? ["gc.auto=0", "maintenance.auto=false"] : [],
+            });
         }
         finally
         {
-            RaiseChanged(root, RepositoryChangeKind.Refs);
+            // also after a failure or a cancel: fetch --all may have updated some remotes before
+            if (await RefsFingerprintAsync(root, CancellationToken.None) != refsBefore)
+            {
+                RaiseChanged(root, RepositoryChangeKind.Refs);
+            }
         }
+    }
+
+    /// <summary>Every ref with its object, as one text (when git could not list them, a text that matches nothing: it counts as changed).</summary>
+    private static async Task<string?> RefsFingerprintAsync(string root, CancellationToken cancellationToken)
+    {
+        var result = await GitCli.RunAsync(root, ["for-each-ref", "--format=%(objectname) %(refname)"], ReadOptions with { Check = false }, cancellationToken);
+        return result.Succeeded ? result.Output : Guid.NewGuid().ToString();
     }
 
     /// <summary>

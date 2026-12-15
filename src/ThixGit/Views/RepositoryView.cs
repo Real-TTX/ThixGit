@@ -193,7 +193,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         Toolbar.SearchBox.SelectAll();
     }
 
-    /// <summary>Stops watching (the tab was closed): the static events, the file watcher, the background fetch, a running action.</summary>
+    /// <summary>Stops watching (the tab was closed): the static events, the file watcher, the background fetch.</summary>
     public void Detach()
     {
         if (_detached)
@@ -205,7 +205,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         GitService.RepositoryChanged -= OnRepositoryChanged;
         UndoService.Changed -= OnUndoChanged;
         AutoFetchService.Unwatch(Root);
-        Actions.Cancel();
+        // a running action (a push, a pull) is not cancelled: it ends in the background – killing git midway would leave locks behind
         if (_watcher is { } watcher)
         {
             watcher.Changed -= OnWatcherChanged;
@@ -261,7 +261,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         Toolbar.PushRequested += (_, _) => _ = Actions.PushCurrentAsync();
         Toolbar.BranchRequested += (_, _) => _ = CreateBranchFromSelectionAsync();
         Toolbar.StashRequested += (_, _) => _ = Actions.StashAsync();
-        Toolbar.PopRequested += (_, _) => _ = Actions.ApplyStashAsync(0, pop: true);
+        Toolbar.PopRequested += (_, _) => _ = Actions.PopLatestStashAsync();
         Toolbar.PanelToggled += (_, _) => TogglePanel();
         Toolbar.CancelRequested += (_, _) => Actions.Cancel();
         Toolbar.CheckoutRequested += (_, branch) => _ = Actions.CheckoutAsync(branch);
@@ -438,7 +438,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
                 _ = Actions.CheckoutAsync(remote.Name);
                 break;
             case SidebarItemKind.Stash when item.Stash is { } stash:
-                _ = Actions.ApplyStashAsync(stash.Index, pop: false);
+                _ = Actions.ApplyStashAsync(stash, pop: false);
                 break;
             case SidebarItemKind.Worktree when item.Worktree is { IsCurrent: false } worktree:
                 OpenRepository(worktree.Path);

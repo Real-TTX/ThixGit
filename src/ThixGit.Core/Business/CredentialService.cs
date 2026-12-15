@@ -106,6 +106,9 @@ public static partial class CredentialService
         return new Scope(() => Background.Value = before);
     }
 
+    /// <summary>This async flow runs in the background (the auto fetch): no dialog, and no git maintenance after a fetch.</summary>
+    internal static bool IsBackground => Background.Value;
+
     /// <summary>
     /// The variables of one git call: askpass, the pipe, and ThixGit as the last credential helper (GIT_CONFIG_COUNT/KEY/VALUE, appended to
     /// configuration entries ThixGit's own environment may already pass on).

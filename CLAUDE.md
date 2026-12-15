@@ -140,9 +140,13 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   with `restore --source=HEAD --staged --worktree`: a staged new file leaves index and folder, a staged rename brings the old path back;
   no commit yet → `rm -f`), `DiscardWorkingTreeAsync` only the unstaged part; `UnstageAsync` takes a staged rename's old path out too.
   Force push = `--force-with-lease=refs/heads/<target> --force-if-includes` (commits the auto fetch brought but nobody integrated are not
-  overwritten). `StashApplyAsync`/`StashDropAsync` with a `StashInfo` refuse when stash@{n} is no longer that sha (the UI should pass the
-  StashInfo); `StashAsync` refuses (no undo entry) when git saved nothing (only a dirty submodule). `PullAsync` = `fetch <remote>`
+  overwritten). `StashApplyAsync`/`StashDropAsync` with a `StashInfo` refuse when stash@{n} is no longer that sha (the menus and the
+  sidebar pass it; only the toolbar's Pop takes stash@{0} as it is); `StashAsync` refuses (no undo entry) when git saved nothing (only a dirty submodule). `PullAsync` = `fetch <remote>`
   (cancellable) + `merge`/`merge --ff-only`/`rebase` of the upstream WITHOUT the token, its progress `GitProgress.CanCancel = false`.
+  Partial patches (stage / unstage / discard of a selection) check first that the index still holds the blob of the diff's `index` line –
+  a diff shown before "Alle stagen" would otherwise take back what was just staged ("Die Auswahl passt nicht mehr …"). `FetchAsync` raises
+  `RepositoryChanged` only when a ref moved (`for-each-ref` before and after, also after a failure); in the background (the auto fetch)
+  with `-c gc.auto=0 -c maintenance.auto=false` – no gc taking ref locks while the person commits.
   Clone/Init/AddWorktree: `~` = home, else a full path (`FullFolderPath`, "Bitte einen vollständigen Ordnerpfad angeben."). The git-dir
   cache compares paths case-sensitively.
 - **GitCli** (Infrastructure): arguments one by one (ArgumentList), UTF-8, `LC_ALL=C` (English messages so `GitErrors` can recognise them →
@@ -332,7 +336,10 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   (`RepositoryActions.SerializeAsync`): every action, the dialogs that write (branch, tag, rename, stash, conflict editor, interactive rebase –
   they do not open while a write runs) and the DiffPane's partial staging run one after the other and hold `AutoFetchService.EnterBusyAsync`;
   while one runs or waits (`IsWriting`) the commit button, the banner and Rückgängig/Wiederholen are disabled; a second commit request is
-  ignored and the message boxes empty as soon as git committed (only when they still hold that message). **Refresh**: a change counter –
+  ignored and the message boxes empty as soon as git committed (only when they still hold that message). The progress line hides Abbrechen
+  once the action reports `GitProgress.CanCancel = false` (Pull's merge/rebase) and a late click is ignored; closing the tab (`Detach`)
+  cancels nothing – a running push or pull ends in the background. "Änderungen verwerfen" of an unstaged row is
+  `DiscardWorkingTreeAsync` (the staged part of the file stays); the WIP row's "Alle Änderungen verwerfen (auch gestagte) …" is `DiscardAsync`. **Refresh**: a change counter –
   GitService's change, an explicit `RefreshAsync`, a watcher burst – and a load that reads everything up to the count it started at: one
   read per action (a burst whose last event came before a load started, or late events of an own write, need none); the log is read again
   only when the refs or HEAD moved (`HistoryKey`), else only status/refs/…; the log and `GraphLayout.Build` run off the UI thread; one

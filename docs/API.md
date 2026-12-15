@@ -195,6 +195,7 @@ public static class GitService
     public static Task StagePatchAsync(string root, FileDiff diff, PatchSelection selection);      // diff from WorkingTree
     public static Task UnstagePatchAsync(string root, FileDiff diff, PatchSelection selection);    // diff from Index
     public static Task DiscardPatchAsync(string root, FileDiff diff, PatchSelection selection);    // diff from WorkingTree
+    // the three *PatchAsync refuse (BusinessException "selection") when the index no longer holds the blob of the diff's "index" line
     public static Task<string> CreateCommitAsync(string root, CommitRequest request);             // → new sha
     public static Task<string> LastCommitMessageAsync(string root);                               // for amend
 
@@ -223,7 +224,8 @@ public static class GitService
     public static Task MarkResolvedAsync(string root, string path);       // git add (or rm when deleted)
 
     // remotes (network – AccessPolicy.EnsureNetworkAllowed)
-    public static Task FetchAsync(string root, string? remote, bool prune, IProgress<GitProgress>? progress);   // remote null = --all
+    public static Task FetchAsync(string root, string? remote, bool prune, IProgress<GitProgress>? progress);   // remote null = --all;
+                                                    // RepositoryChanged only when a ref moved; background: gc.auto=0, maintenance.auto=false
     public static Task<GitOperationResult> PullAsync(string root, PullMode mode, IProgress<GitProgress>? progress);   // fetch (cancellable),
                                                                                  // then merge/rebase of the upstream (not cancellable, CanCancel = false)
     public static Task PushAsync(string root, PushRequest request, IProgress<GitProgress>? progress);   // force = --force-with-lease --force-if-includes

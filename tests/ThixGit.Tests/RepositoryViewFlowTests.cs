@@ -19,7 +19,8 @@ namespace ThixGit.Tests;
 /// How the repository view runs its work against real git (TestRepo): one queue for every write (two stages at once, a double commit, the
 /// background fetch kept out), one read per action, a refresh that keeps the history when no ref moved, the next page and a refresh at the
 /// same time, an open diff that follows the repository, details that fail to load, the comparison given back by a click, the menu key,
-/// a renamed record, and "Alle Änderungen verwerfen" saying that the staged changes go too.
+/// a renamed record, "Alle Änderungen verwerfen" saying that the staged changes go too, the row's discard keeping the staged part, a stash
+/// picked from a stale list, and Abbrechen once a pull merges.
 /// </summary>
 public sealed class RepositoryViewFlowTests
 {
@@ -321,6 +322,73 @@ public sealed class RepositoryViewFlowTests
         Assert.Contains("2 Dateien – gestagte und nicht gestagte", questions[0].Message);
         Assert.Contains("neue Dateien werden gelöscht", questions[0].Message);
         Assert.Equal(2, view.StagingPanel.Staged.Files.Count); // answered no: nothing happened
+        Close(view, window);
+    }
+
+    [AvaloniaFact]
+    public void Abbrechen_goes_away_once_the_action_says_it_cannot_be_cancelled_and_closing_the_tab_lets_it_finish()
+    {
+        using var repo = Sync(() => new TestRepo());
+        Sync(() => repo.Commit("Basis", ("a.txt", "eins\n")));
+        var (view, window) = Open(repo.Root);
+        var merging = new TaskCompletionSource();
+        var cancelled = false;
+        var run = view.Actions.RunAsync("Pull", async (token, progress) =>
+        {
+            progress!.Report(new GitProgress("Receiving objects", 40, ""));
+            await Task.Delay(200, CancellationToken.None);
+            progress.Report(new GitProgress("Führe origin/main zusammen …", null, "") { CanCancel = false });
+            await merging.Task;
+            cancelled = token.IsCancellationRequested;
+        }, network: true);
+
+        Pump(window, () => view.Toolbar.ProgressText.Text?.Contains("zusammen") == true);
+        Assert.False(view.Toolbar.CancelButton.IsVisible);
+        view.Actions.Cancel(); // a click that came late: ignored
+        view.Detach(); // the tab is closed: the action is not cancelled either
+        merging.SetResult();
+        Run(run);
+        Assert.False(cancelled);
+        window.Close();
+        Settle(window);
+    }
+
+    [AvaloniaFact]
+    public void Discarding_an_unstaged_row_keeps_what_is_staged_of_the_same_file()
+    {
+        using var repo = Sync(() => new TestRepo());
+        Sync(() => repo.Commit("Basis", ("a.txt", "eins\n")));
+        repo.Write("a.txt", "zwei\n");
+        Sync(() => repo.Git("add", "a.txt"));
+        repo.Write("a.txt", "drei\n");
+        var (view, window) = Open(repo.Root);
+        view.Actions.Confirm = (_, _, _, _) => Task.FromResult(true);
+
+        view.StagingPanel.Unstaged.RaiseDiscard(view.StagingPanel.Unstaged.Files[0]);
+        Pump(window, () => view.Status is { Unstaged.Count: 0 });
+        Assert.Equal("zwei\n", repo.Read("a.txt"));
+        Assert.Single(view.StagingPanel.Staged.Files);
+        Close(view, window);
+    }
+
+    [AvaloniaFact]
+    public void A_stash_picked_from_a_list_that_moved_meanwhile_is_not_applied()
+    {
+        using var repo = Sync(() => new TestRepo());
+        Sync(() => repo.Commit("Basis", ("a.txt", "eins\n")));
+        repo.Write("a.txt", "alt\n");
+        Sync(() => repo.Git("stash", "push", "-m", "alt"));
+        var (view, window) = Open(repo.Root);
+        var stale = view.Stashes.Single();
+        view.Actions.Confirm = (_, _, _, _) => Task.FromResult(true);
+
+        // another git (a terminal) pushes a stash meanwhile: stash@{0} is now another one
+        repo.Write("a.txt", "neu\n");
+        Sync(() => repo.Git("stash", "push", "-m", "neu"));
+        Run(view.Actions.DropStashAsync(stale));
+        Pump(window, () => view.Stashes.Count == 2);
+        Assert.Contains("neu", Sync(() => repo.Git("stash", "list")));
+        Assert.Contains("alt", Sync(() => repo.Git("stash", "list")));
         Close(view, window);
     }
 

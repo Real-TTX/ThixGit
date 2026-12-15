@@ -98,6 +98,31 @@ public sealed class GitEngineEdgeCaseTests : IDisposable
         Assert.Equal("a\nb\nc\n", _repo.Read("x.txt"));
     }
 
+    [Fact]
+    public async Task A_selection_of_a_diff_the_index_has_moved_past_is_refused()
+    {
+        _repo.Commit("Basis", ("x.txt", "a\nb\nc\n"));
+        _repo.Write("x.txt", "a\nB\nc\n");
+        var stale = await WorkingDiff("x.txt");
+        _repo.Git("add", "x.txt"); // "Alle stagen" beside the open diff: the working tree is unchanged, the index is not
+
+        // the stale reverse patch would still apply to the file and silently take back what was just staged
+        var discard = await Assert.ThrowsAsync<BusinessException>(() =>
+            GitService.DiscardPatchAsync(_repo.Root, stale, new PatchSelection([0], [])));
+        Assert.Equal("selection", discard.Field);
+        Assert.Equal("a\nB\nc\n", _repo.Read("x.txt"));
+        await Assert.ThrowsAsync<BusinessException>(() => GitService.StagePatchAsync(_repo.Root, stale, new PatchSelection([0], [])));
+
+        var staleIndex = await GitService.DiffAsync(_repo.Root, new DiffRequest(DiffSource.Index, "x.txt"));
+        _repo.Git("reset", "-q", "--", "x.txt");
+        await Assert.ThrowsAsync<BusinessException>(() => GitService.UnstagePatchAsync(_repo.Root, staleIndex, new PatchSelection([0], [])));
+
+        // a fresh diff still works
+        var fresh = await WorkingDiff("x.txt");
+        await GitService.DiscardPatchAsync(_repo.Root, fresh, new PatchSelection([0], []));
+        Assert.Equal("a\nb\nc\n", _repo.Read("x.txt"));
+    }
+
     // ---- unstage / discard -----------------------------------------------------------------------------------------
 
     [Fact]
@@ -356,6 +381,49 @@ public sealed class GitEngineEdgeCaseTests : IDisposable
             GitCli.MacChildPath("/opt/homebrew/bin/git", "/usr/bin:/bin:/usr/sbin:/sbin"));
         Assert.Equal("/Applications/Xcode.app/Contents/Developer/usr/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
             GitCli.MacChildPath("/Applications/Xcode.app/Contents/Developer/usr/bin/git", null));
+    }
+
+    [Fact]
+    public async Task A_fetch_reports_a_change_only_when_a_ref_moved()
+    {
+        _repo.Commit("Basis", ("a.txt", "eins\n"));
+        var bare = _repo.AddOrigin();
+        _repo.Git("push", "-q", "origin", "main");
+        await GitService.FetchAsync(_repo.Root, null, prune: true, progress: null); // the first fetch sets origin/HEAD
+        var events = new List<RepositoryChangeKind>();
+        void OnChanged(object? sender, (string Root, RepositoryChangeKind Kind) change)
+        {
+            if (GitParsers.SamePath(change.Root, _repo.Root))
+            {
+                lock (events)
+                {
+                    events.Add(change.Kind);
+                }
+            }
+        }
+
+        GitService.RepositoryChanged += OnChanged;
+        try
+        {
+            await GitService.FetchAsync(_repo.Root, null, prune: true, progress: null);
+            Assert.Empty(events); // nothing new: the open views read nothing again (the auto fetch does this every few minutes)
+
+            var other = Path.Combine(_repo.Base, "other");
+            _repo.GitIn(_repo.Base, "clone", "-q", TestRepo.FileUrl(bare), other);
+            _repo.Commit(other, "Von woanders", ("b.txt", "zwei\n"));
+            _repo.GitIn(other, "push", "-q", "origin", "main");
+            await GitService.FetchAsync(_repo.Root, null, prune: true, progress: null);
+            Assert.Equal([RepositoryChangeKind.Refs], events);
+
+            events.Clear();
+            _repo.Git("remote", "set-url", "origin", TestRepo.FileUrl(Path.Combine(_repo.Base, "weg.git")));
+            await Assert.ThrowsAsync<GitException>(() => GitService.FetchAsync(_repo.Root, null, prune: true, progress: null));
+            Assert.Empty(events); // a failed fetch moved nothing
+        }
+        finally
+        {
+            GitService.RepositoryChanged -= OnChanged;
+        }
     }
 
     // ---- cancelling ------------------------------------------------------------------------------------------------

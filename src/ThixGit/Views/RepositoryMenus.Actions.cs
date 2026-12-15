@@ -22,6 +22,7 @@ internal sealed class RepositoryActions
     /// <summary>The queue of the view's writes: one git write at a time.</summary>
     private readonly SemaphoreSlim _writes = new(1, 1);
     private CancellationTokenSource? _running;
+    private bool _canCancel = true;
     private int _pendingWrites;
     private bool _committing;
 
@@ -158,13 +159,16 @@ internal sealed class RepositoryActions
         {
             cancel = new CancellationTokenSource();
             _running = cancel;
+            _canCancel = true;
             _view.SetBusy(true);
             _view.Toolbar.ShowProgress($"{label} …", null, cancellable: true);
             progress = new Progress<GitProgress>(report =>
             {
                 if (_running == cancel)
                 {
-                    _view.Toolbar.ShowProgress($"{label} – {Phase(report.Phase)}{(report.Percent is { } percent ? $" {percent} %" : "")}", report.Percent, cancellable: true);
+                    // once a pull merges or rebases (GitProgress.CanCancel false), Abbrechen goes away: killing git there would leave locks
+                    _canCancel = report.CanCancel;
+                    _view.Toolbar.ShowProgress($"{label} – {Phase(report.Phase)}{(report.Percent is { } percent ? $" {percent} %" : "")}", report.Percent, cancellable: report.CanCancel);
                 }
             });
         }
@@ -205,8 +209,14 @@ internal sealed class RepositoryActions
     public Task<bool> RunResultAsync(string label, Func<CancellationToken, IProgress<GitProgress>?, Task<GitOperationResult>> work, bool network = false) =>
         RunAsync(label, async (token, progress) => Report(label, await work(token, progress)), network);
 
-    /// <summary>Cancels the running network action (the progress line's Abbrechen).</summary>
-    public void Cancel() => _running?.Cancel();
+    /// <summary>Cancels the running network action (the progress line's Abbrechen) – not once it reported that it cannot be cancelled.</summary>
+    public void Cancel()
+    {
+        if (_canCancel)
+        {
+            _running?.Cancel();
+        }
+    }
 
     private void Report(string label, GitOperationResult result)
     {
@@ -523,14 +533,19 @@ internal sealed class RepositoryActions
         }
     }
 
-    public Task ApplyStashAsync(int index, bool pop) =>
-        RunResultAsync(pop ? $"Pop von stash@{{{index}}}" : $"stash@{{{index}}} anwenden", (token, _) => GitService.StashApplyAsync(Root, index, pop, token));
+    /// <summary>The toolbar's Pop: the newest stash, whichever it is now.</summary>
+    public Task PopLatestStashAsync() =>
+        RunResultAsync("Pop von stash@{0}", (token, _) => GitService.StashApplyAsync(Root, 0, pop: true, token));
 
-    public async Task DropStashAsync(int index, string message)
+    /// <summary>Applies / pops the stash the list showed – refused by the engine when stash@{n} is another one by now.</summary>
+    public Task ApplyStashAsync(StashInfo stash, bool pop) =>
+        RunResultAsync(pop ? $"Pop von stash@{{{stash.Index}}}" : $"stash@{{{stash.Index}}} anwenden", (token, _) => GitService.StashApplyAsync(Root, stash, pop, token));
+
+    public async Task DropStashAsync(StashInfo stash)
     {
-        if (await Confirm("Stash löschen?", $"„{RefsSidebar.StashText(message)}“ (stash@{{{index}}}) wird gelöscht. Seine Änderungen sind danach weg.", "Löschen", true))
+        if (await Confirm("Stash löschen?", $"„{RefsSidebar.StashText(stash.Message)}“ (stash@{{{stash.Index}}}) wird gelöscht. Seine Änderungen sind danach weg.", "Löschen", true))
         {
-            await RunAsync($"stash@{{{index}}} löschen", token => GitService.StashDropAsync(Root, index, token));
+            await RunAsync($"stash@{{{stash.Index}}} löschen", token => GitService.StashDropAsync(Root, stash, token));
         }
     }
 
@@ -544,6 +559,10 @@ internal sealed class RepositoryActions
 
     public Task UnstageAllAsync() => RunAsync("Alle zurücknehmen", token => GitService.UnstageAllAsync(Root, token));
 
+    /// <summary>
+    /// "Änderungen verwerfen" of unstaged rows: only the working tree's change goes back to the index – what is staged of the same file stays
+    /// (GitService.DiscardWorkingTreeAsync); untracked files are deleted.
+    /// </summary>
     public async Task DiscardAsync(IReadOnlyList<FileChange> files)
     {
         if (files.Count == 0)
@@ -558,14 +577,10 @@ internal sealed class RepositoryActions
             : $"Die Änderungen an {what} gehen verloren{(untracked > 0 ? ", neue Dateien werden gelöscht" : "")}. Das kann nicht rückgängig gemacht werden.";
         if (await Confirm("Änderungen verwerfen?", message, "Verwerfen", true))
         {
-            await RunAsync("Verwerfen", token => GitService.DiscardAsync(Root, files.Select(file => file.Path).ToList(), token));
+            await RunAsync("Verwerfen", token => GitService.DiscardWorkingTreeAsync(Root, files.Select(file => file.Path).ToList(), token));
         }
     }
 
-    /// <summary>
-    /// Commits (one at a time: a second Ctrl/Cmd+Enter while one runs is ignored). The message boxes empty as soon as git committed – not
-    /// after the refresh – and only when they still hold the committed message: what the person typed meanwhile stays.
-    /// </summary>
     /// <summary>
     /// The WIP row's "Alle Änderungen verwerfen (auch gestagte) …": every changed file of the working tree AND the index goes back to HEAD,
     /// new files (untracked or staged as new) are deleted. The question says that the staged changes go too.
@@ -593,6 +608,10 @@ internal sealed class RepositoryActions
         }
     }
 
+    /// <summary>
+    /// Commits (one at a time: a second Ctrl/Cmd+Enter while one runs is ignored). The message boxes empty as soon as git committed – not
+    /// after the refresh – and only when they still hold the committed message: what the person typed meanwhile stays.
+    /// </summary>
     public async Task<bool> CommitAsync(CommitRequest request)
     {
         if (_committing)

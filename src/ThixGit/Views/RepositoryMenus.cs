@@ -181,11 +181,11 @@ internal static class RepositoryMenus
         var actions = view.Actions;
         return Menu(
         [
-            RepoUi.Item("Anwenden", "check", () => _ = actions.ApplyStashAsync(stash.Index, pop: false)),
-            RepoUi.Item("Pop (anwenden und löschen)", "folder-open", () => _ = actions.ApplyStashAsync(stash.Index, pop: true)),
+            RepoUi.Item("Anwenden", "check", () => _ = actions.ApplyStashAsync(stash, pop: false)),
+            RepoUi.Item("Pop (anwenden und löschen)", "folder-open", () => _ = actions.ApplyStashAsync(stash, pop: true)),
             RepoUi.Item("Diff anzeigen", "file-text", () => _ = view.ShowStashAsync(stash)),
             RepoUi.Separator(),
-            RepoUi.Item("Löschen …", "trash", () => _ = actions.DropStashAsync(stash.Index, stash.Message)),
+            RepoUi.Item("Löschen …", "trash", () => _ = actions.DropStashAsync(stash)),
         ]);
     }
 
