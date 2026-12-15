@@ -40,7 +40,7 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
 | Update manifest | `thixgit-update.json`; rolling releases `release-channel` (main) / `nightly-channel` (dev), versioned `v<version>` |
 | Data folder | `%LOCALAPPDATA%\ThixGit` / `~/Library/Application Support/ThixGit`: `thixgit.db`, `settings.json`, `logs/`, `updates/`; `THIXGIT_DATA_DIR` |
 | Policies | `HKLM\SOFTWARE\Policies\ThixGit` / macOS profile `info.schmoldt.thixgit` |
-| MatCloud | app id `git` – `AppInfo.CloudAppId` (the one place; contract 1.34.0 brings `CloudApps.Git`) |
+| MatCloud | app id `git` – `AppInfo.CloudAppId` (the one place; contract 1.35.0 brings `CloudApps.Git`) |
 | MatLauncher | id `thixgit`, short name `git` |
 | Accent | `App.Accent` = `#10B094` (the sea green of the icon; the one colour ThixGit names) |
 
@@ -56,7 +56,7 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   business layer uses it. `EntityKinds`: table, collection (`repositories`, `profiles`, `accounts`), type, sync order (profiles, accounts,
   repositories).
 - **Sync** (`Business/SyncService`, `ThixGitSyncItems`): MatCloud's general sync, app `git`; sign-in in the browser (code) or with a password,
-  the hand-over of MatLauncher (`ConnectFromLauncherAsync`; returns null until the contract copy knows `git`), one loop pull → push → long
+  the hand-over of MatLauncher (`ConnectFromLauncherAsync`), one loop pull → push → long
   poll; the last writer wins by UpdatedAt, deletes as tombstones. `DataEvents.Changed` tells the pages. `DisableCloud` is read live: every
   loop round (and before pull and push) – set while ThixGit runs, the loop stops ("Durch Richtlinie deaktiviert") and nothing more goes up.
   An account from the cloud needs a defined kind and a valid http(s) address (kept normalized), else it is not taken; an account deleted
@@ -292,10 +292,9 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   `AutoFetchRound` (repositories, fetched, failed, skipped; AlreadyRunning / NetworkDisabled / WasPaused). The busy gate: `EnterBusyAsync(root)`
   (the view's write queue takes it) waits for a background fetch of that root that runs and keeps the next one away until disposed
   (`IsBusy`); a root with a merge / rebase / cherry-pick / revert in progress is skipped too.
-- **The MatCloud contract** (`src/ThixGit.Core/MatCloud/`) is a COPY (currently 1.34.0, which registered the app id `git`): never edit it here. Copy it again with
-  `node ../MatCloud/tools/contract-copy.js src/ThixGit.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it. After the copy
-  of 1.34.0: `AppInfo.CloudAppId` → `CloudApps.Git`, drop the guard in `SyncService.ConnectFromLauncherAsync` and the branch in
-  `SyncTests.The_sign_in_MatLauncher_left_connects_once_and_is_removed`.
+- **The MatCloud contract** (`src/ThixGit.Core/MatCloud/`) is a COPY (currently 1.35.0; 1.35.0 registered the app id `git`): never edit it here. Copy it again with
+  `node ../MatCloud/tools/contract-copy.js src/ThixGit.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it. `AppInfo.CloudAppId`
+  is `CloudApps.Git`.
 - **MatDesktop** (`src/ThixGit/MatDesktop/`) is a COPY from MatDesign (0.5.1): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
   The macOS menu of the program is MatDesktop's (`DisableDefaultApplicationMenuItems = true` in `Program.BuildAvaloniaApp`, `MatAppMenu.Install`
   in `App.Initialize`): "Über ThixGit" opens About, "Einstellungen …" (⌘,) the settings, "ThixGit beenden" (⌘Q) the tray's "Beenden".
@@ -363,7 +362,7 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
 
 ```
 src/ThixGit.Core         (no UI) models, business layer (static classes), infrastructure
-  MatCloud/              COPY of MatCloud's contract 1.34.0 (CloudApps.Git, the general sync SyncContract, MatCloudClient, sign-in DTOs, CloudHandoff)
+  MatCloud/              COPY of MatCloud's contract 1.35.0 (CloudApps.Git, the general sync SyncContract, MatCloudClient, sign-in DTOs, CloudHandoff)
   Models/                ThixGitEntity (+ RepositoryRecord, GitProfile, SigningFormat, HostingAccount, HostingKind, SyncState), AppSettings
                          (+ CloudSettings), Inputs (RepositoryInput, ProfileInput, AccountInput), Hosting (RemoteRepository, PullRequestInfo,
                          PullRequestInput, HostedRepository, HostingUser), DataPalette (the data colours: lanes of the graph),

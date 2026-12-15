@@ -27,7 +27,7 @@ Konflikt-Editor (Ours/Theirs/Beide je Konfliktstelle), interaktives Rebase, Blam
 | Update-Manifest | `thixgit-update.json`, rollende Releases `release-channel` (main) / `nightly-channel` (dev), versioniert `v<version>` |
 | Datenordner | `%LOCALAPPDATA%\ThixGit` bzw. `~/Library/Application Support/ThixGit`, Store `thixgit.db`, `settings.json`; `THIXGIT_DATA_DIR` |
 | Richtlinien | `HKLM\SOFTWARE\Policies\ThixGit` bzw. macOS-Profil `info.schmoldt.thixgit` |
-| MatCloud | App-ID **`git`** (Vertrag 1.34.0, `CloudApps.Git`), allgemeiner Sync |
+| MatCloud | App-ID **`git`** (Vertrag 1.35.0, `CloudApps.Git`), allgemeiner Sync |
 | MatLauncher | Id `thixgit`, ShortName `git`, Seite thixapps.de/apps/git |
 | Versionen | Major/Minor 0.1 in `Directory.Build.props`; release `0.1.<run>-<datum>`, nightly `nightly-<run>-<datum>`, local `local-<datum>` |
 
