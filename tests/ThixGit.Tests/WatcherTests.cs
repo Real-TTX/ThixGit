@@ -155,8 +155,11 @@ public sealed class WatcherTests : IDisposable
         File.Delete(Path.Combine(_repo.Root, ".git", "index.lock"));
         Assert.Empty(Drain());
 
-        _repo.Commit("Zweiter", ("a.txt", "2\n")); // index + ref + work tree
-        Assert.Equal([RepositoryChangeKind.All], Drain());
+        // index + ref + work tree: one burst says All; macOS' FSEvents may deliver the work-tree file a debounce earlier (Status, then All)
+        _repo.Commit("Zweiter", ("a.txt", "2\n"));
+        var kinds = Drain();
+        Assert.Equal(RepositoryChangeKind.All, kinds.LastOrDefault());
+        Assert.All(kinds.SkipLast(1), kind => Assert.Equal(RepositoryChangeKind.Status, kind));
     }
 
     [Fact]
