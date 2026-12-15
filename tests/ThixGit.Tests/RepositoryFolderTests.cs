@@ -458,10 +458,19 @@ public sealed class RepositoryFolderTests : IDisposable
             await WaitForAsync(() => RepositoryService.List().Count == 1); // the scan at start
             Repo(Path.Combine("team", "neu"));
             await WaitForAsync(() => RepositoryService.List().Count == 2); // the watcher
+            // the record is saved before the scan ends: Scanned of that scan follows a moment later
+            bool AddedNeu()
+            {
+                lock (results)
+                {
+                    return results.Any(result => result.FolderId == folder.Id && result.Added.Any(record => record.Name == "neu"));
+                }
+            }
+
+            await WaitForAsync(AddedNeu);
             lock (results)
             {
                 Assert.All(results, result => Assert.True(result.IsBackground));
-                Assert.Contains(results, result => result.FolderId == folder.Id && result.Added.Any(record => record.Name == "neu"));
             }
 
             RepositoryFolderService.Stop();
