@@ -15,5 +15,8 @@ ThixGit wird auf Windows entwickelt; der Mac-Teil läuft in der CI nur durch Bui
    Mit einem Konto (GitHub-Token) ein privates https-Repository abrufen: es darf kein Terminal-Prompt kommen (notieren, ob der
    Schlüsselbund von git – osxkeychain – zuerst antwortet). Mit einem ssh-Schlüssel mit Passphrase: ThixGit fragt nach der Passphrase (sobald der Dialog da ist).
 8. **Änderungen von außen:** eine Datei im geöffneten Repository im Finder/Editor ändern – die Ansicht aktualisiert sich (FSEvents).
+9. **git finden:** ohne Xcode-Kommandozeilenwerkzeuge meldet ThixGit, dass git fehlt (statt des macOS-Dialogs), und bietet die
+   Installation an (`xcode-select --install`, sobald die Seite dafür da ist); mit Homebrew-git nimmt es `/opt/homebrew/bin/git`. Die Zeile „git“ im Selbsttest muss ok sein.
+10. **Commit-Graph:** Schrift der WIP-Zeile (Zeichen ✎ und −), Chips und Linien hell/dunkel, Rollen mit dem Trackpad.
 
 Auffälligkeiten mit den Protokollen (Einstellungen › Erweitert › Protokolle) melden.

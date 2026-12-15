@@ -17,9 +17,11 @@ sync**) keeps the repository list (with a folder per computer), the profiles and
 never the content of a repository, never a token. UI language German; code, comments and identifiers English.
 
 **Status: scaffolding.** Setup, updates (OTA + full auto update), autostart, tray, MatCloud sync of the generic data layer, settings, About,
-self test, snapshots and CI are done. The pages Repositories, Profile, Konten and the settings tabs Git / Darstellung are placeholders
-("Kommt gleich"). The git engine in ThixGit.Core (GitService, undo, conflicts, credentials, watcher, auto fetch – docs/API.md) is done
-(15.12.2026), the UI on top of it not yet. The scaffolding comes from ThixGlide (14.12.2026).
+self test, snapshots and CI are done. Wave A (15.12.2026, docs/API.md) is merged into dev: the git engine in ThixGit.Core (GitService,
+undo, conflicts, credentials, watcher, auto fetch), the commit graph (GraphLayout + the control CommitGraphView), the data services
+(RepositoryService, ProfileService, AccountService) and the hosters (HostingService: GitHub, GitLab, Gitea/MatGit). The UI on top of it
+(wave B) is not there yet: the pages Repositories, Profile, Konten and the settings tabs Git / Darstellung are still placeholders
+("Kommt gleich"). The scaffolding comes from ThixGlide (14.12.2026).
 
 Tray standard (decided 13.12.2026): "Anwendung ins Tray minimieren" on and the autostart on; a settings.json without the value keeps the
 default (no migration).
@@ -55,8 +57,9 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
 - **Sync** (`Business/SyncService`, `ThixGitSyncItems`): MatCloud's general sync, app `git`; sign-in in the browser (code) or with a password,
   the hand-over of MatLauncher (`ConnectFromLauncherAsync`; returns null until the contract copy knows `git`), one loop pull → push → long
   poll; the last writer wins by UpdatedAt, deletes as tombstones. `DataEvents.Changed` tells the pages.
-- **Settings** (`SettingsService`, `AppSettings`): ComputerId (the key of `Paths`), theme, updates, MinimizeToTray, window, protected
-  secrets, cloud. `SecretService` (internal): `Save/Read/Has/Forget(key)` – DPAPI in settings.json on Windows, Keychain on macOS.
+- **Settings** (`SettingsService`, `AppSettings`): ComputerId (the key of `Paths`), theme, updates, MinimizeToTray, `GitPath` (empty =
+  find git), `AutoFetchMinutes` (10, 0 = off, at most 1440), `CloneFolder` (empty = `<home>/Git`, else a full path), window, the open
+  repository tabs (`OpenRepositories`, `LastSelectedRepository` – `Remember`, no configuration lock), protected secrets, cloud. `SecretService` (internal): `Save/Read/Has/Forget(key)` – DPAPI in settings.json on Windows, Keychain on macOS.
 - **Policies** (`AccessPolicy`): `LockConfiguration`, `DisableCloud`, `DisableUpdates`, `DisableNetwork`, `DisableForcePush` (switches) and
   `ProtectedBranches` (Windows REG_MULTI_SZ or a `;`-separated REG_SZ, macOS profile array or string; a trailing `*` matches the rest).
   `Ensure…Allowed` throw `BusinessException`; checked **in the business layer**, the UI hides in addition.
@@ -74,13 +77,95 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   `UpdateChannelTests`. The git engine runs real git in temp folders (`TestRepo`: isolated config, fixed names and dates, file:// origins –
   never the network): `GitEngine*Tests`, `UndoTests` (every undo kind, redo, reasons, 20 entries, protected branches), `ConflictTests`
   (diff3/merge style, CRLF, no newline at the end, BOM, a real merge), `CredentialTests` (prompts, accounts, pipe, askpass client, and
-  `git credential fill` asking the built `ThixGit.exe`), `WatcherTests`, `AutoFetchTests`. `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots.
+  `git credential fill` asking the built `ThixGit.exe`), `WatcherTests`, `AutoFetchTests`. The graph: `GraphLayoutTests` (linear, merges,
+  octopus, roots, criss-cross, lanes reused, stable colours, paging, missing parents, WIP row, 100k commits < 2 s – every case checks that
+  the rows join up), `GraphViewTests` (light/dark, two views side by side, keyboard, NearEnd, chips, pointer, drag, column resize, 100k rows).
+  The data: `RepositoryServiceTests`, `ProfileServiceTests`, `AccountServiceTests`, `HostingTests` (25 remote URLs, GitHub/GitLab/Gitea
+  against `FakeHoster` – a HttpMessageHandler with canned JSON that records every request –, errors, no token in URL, log or record),
+  `SyncTests` also with the services on two computers. `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots. The whole suite takes ~4 minutes
+  on Windows (real git).
 - **Snapshots:** `dotnet run --project src/ThixGit -- --snapshot docs/images` draws every window headless (light, dark, 1x):
   `setup-*`, `main-{repositories,profiles,accounts,settings,git,appearance,cloud,cloud-code,updates,advanced,about,folded}`, `dialog-confirm`,
-  `toast`, `tray-icon-{windows,macos}`. A new page: add it to `Snapshot.cs` – and look at the pictures.
+  `toast`, `graph-demo` (the commit graph alone: demo history, HEAD selected, "Graph" searched), `tray-icon-{windows,macos}`. A new page: add
+  it to `Snapshot.cs` – and look at the pictures.
 - `ThixGit.exe --self-test <report>` checks the published (trimmed) program: JSON (settings, update manifest, contract), the SQLite store with
   its sync items, install options, token store, COM shortcut, git (when installed), the askpass round trip (the exe started as git's askpass),
   every window. CI runs it.
+
+## The git engine (git CLI)
+
+- **No libgit2**: everything runs the git program with machine-readable output (`status --porcelain=v2 -z`, `log -z` with `%x1f` fields,
+  `for-each-ref`, `--raw`/`--numstat -z`, `blame --porcelain`, `worktree list --porcelain` …). `GitService` (static, docs/API.md §2) is split
+  into `GitService.cs` (installation, reading), `.WorkingTree` (staging, partial patches, commits), `.History` (branches, tags, merge, rebase,
+  cherry-pick, revert, reset, conflicts), `.Remotes` (fetch, pull, push, remotes, clone, init, stashes, submodules, worktrees, identity),
+  `.Validation` (branch names via `git check-ref-format --branch`, remote URLs). Every write validates (BusinessException with the field),
+  checks AccessPolicy (DisableNetwork also for add/edit/remove remote and submodule update; DisableForcePush; protected branches: no force
+  push, no delete, no reset of any mode that would drop the upstream's commit), records an `UndoAction` and raises `RepositoryChanged`.
+  Conflicts are results (`GitOperationResult.HasConflicts`), not exceptions; a failure while an operation stays in progress (e.g. an empty
+  cherry-pick) is `Success=false, HasConflicts=false`.
+- **GitCli** (Infrastructure): arguments one by one (ArgumentList), UTF-8, `LC_ALL=C` (English messages so `GitErrors` can recognise them →
+  `GitException` with a German message, git's stderr as Details and `GitFailure`), `GIT_TERMINAL_PROMPT=0`, no pager/colours/quoted paths,
+  reads with `GIT_OPTIONAL_LOCKS=0` and a 2-minute timeout; cancelling kills git with its children. Every call is logged with its duration –
+  never stdin (messages, patches), never `user:pass@` (`GitCli.StripCredentials`).
+- **GitLocator**: `AppSettings.GitPath` → PATH → the usual places (Git for Windows, ThixGit's MinGit in `<data>/git`; macOS `/usr/bin/git`
+  only with the Xcode command line tools, Homebrew, /usr/local); older than `MinimumVersion` counts as missing (`GitService.MissingGitReason`).
+  `GitService.InstallGitAsync`: Windows downloads MinGit from the git-for-windows release (`MinGitInstaller`, hash checked), macOS runs
+  `xcode-select --install`; both refused under DisableNetwork.
+- **Diffs**: `GitDiffParser` (CRLF kept apart in `DiffLine.HasCarriageReturn`, `FileDiff.TextEncoding` utf-8/latin1, > 5 MB or > 20 000
+  lines = `IsTooLarge`); partial staging builds a patch with `GitPatchBuilder` (forward for stage, reverse for unstage/discard) and runs
+  `git apply --recount`.
+- **Interactive rebase** (`InteractiveRebase`): ThixGit writes git's todo into a plan file; `GIT_SEQUENCE_EDITOR` = `'<ThixGit.exe>'
+  --sequence-editor '<plan>'` (the mode `Program.Main` handles first, no UI) – in tests `cp '<plan>'`, replaceable via
+  `SequenceEditorOverride`. Reword / squash with a message of its own = `pick` + `exec '<git>' commit --amend --only --allow-empty -F
+  '<file>'`; the message files stay in `<data>/temp/rebase/<id>` while a conflict holds the rebase (older than 7 days are cleaned up). A stop
+  at an `edit` step is Success without conflicts; `StatusAsync` then shows RebaseInteractive "n/m" (a plain rebase is told apart by
+  `rebase-merge/drop_redundant_commits`).
+- **What UndoService gets** (`UndoAction` fields): Checkout – RefName = the branch now checked out (null detached), RefSha = new HEAD,
+  OtherName = a tracking branch the checkout created; CreateBranch – RefName, RefSha; DeleteBranch – RefName, RefSha, OtherName = upstream;
+  RenameBranch – RefName = new, OtherName = old; CreateTag/DeleteTag – RefSha (the tag object of an annotated tag) + TagMessage; Reset –
+  OtherName = mode; Merge/Rebase – OtherName = the source; CherryPick/Revert – RefSha = the commit; Stash – RefName `stash@{0}`, RefSha.
+  `ContinueAsync` records nothing.
+- The self test runs init, commit, status, log, diff, partial staging and an interactive rebase through the exe's `--sequence-editor` mode.
+
+## The commit graph
+
+- **GraphLayout** (`ThixGit.Core/Graph`, pure, deterministic, O(n · lanes)): commits in `git log --topo-order` order (paging allowed) →
+  one `GraphRow` per commit (node lane, colour, lines Top/Center/Bottom, width). Each row takes the lanes waiting for its sha; the first
+  parent stays straight in the node lane; further parents bend into a lane already waiting for them or a free lane right of the node; free
+  lanes close up at the bottom of every row (lanes to the right move left in one smooth line); colours cycle through 8 slots
+  (`PaletteSize`) and stay with a lane, the first-parent chain of the first commit keeps colour 0; where lanes meet, the lane that started
+  first gets the node. Missing parents run to the bottom (`HasMissingParent`). `Build(commits, workInProgressHead)` adds the WIP row
+  (`WorkInProgressSha` = `"//WIP"`) as row 0 with its own dashed lane down to HEAD (`GraphLine.IsDashed`, `GraphRow.HeadSha`) without
+  changing the commits' colours – prefer it to `WorkInProgressRow(rows, head)`. `GraphCommits.From(commits)` converts `CommitInfo`s.
+- **CommitGraphView** (`src/ThixGit/Controls/CommitGraphView{,.Render,.Input}.cs`, helpers in `Controls/Graph/`: GraphPainter, GraphChips,
+  GraphColumnLayout, GraphText – German relative/absolute dates, initials –, GraphSampleData): one Avalonia `Control`, all state per
+  instance; draws only the visible rows with its own ScrollBar (no huge coordinates at 100k rows); header with resizable columns, right
+  click on the header shows/hides columns (`GraphColumns`, `ColumnsChanged`); chips for refs (local filled, remote outlined with a cloud,
+  tag icon, current bold with a check, a local branch with its upstream on the same commit merged, "+n" when shortened); drag a branch chip
+  onto a row → `RefDropped`; colours only from `Mat.*` and `DataColors`. `ContextRequested` is `new` (Control has a routed event of that
+  name). `CommitGraphView.UseAbsoluteDates` (static) is the settings hook.
+
+## Data, sync and hosting services
+
+- **RepositoryService / ProfileService / AccountService** (static, docs/API.md §4; inputs in `Models/Inputs.cs`): every write goes
+  through the internal `DataWrites` (stamp, save as Pending, `DataEvents.Raise`, `SyncService.Kick`; a tombstone is always newer than the
+  record) and checks `AccessPolicy.EnsureConfigurationEditable` – except `MarkOpened` and `RememberOpenRepositories`. Errors carry the
+  PascalCase input property as field (`AddExistingAsync`: folder errors on "path", like the engine). A repository's folder is per computer
+  (`Paths[ComputerId]`); `Create/Update` check the folder with git, so use `CreateAsync/UpdateAsync` from the UI. Remote URLs with a
+  password or token are refused (they would sync); `AddExistingAsync` strips `user:pass@` from origin, returns the existing record for a
+  known folder and adopts a record with the same origin but no folder here. The first profile becomes the default; changing/deleting the
+  default moves it to the first other profile by name; deleting a profile clears `ProfileId` in repositories. Signing keys: none → key
+  emptied, text with "PRIVATE KEY" refused. Account tokens only in SecretService (`AccountInput.Token`: null = keep, "" = remove).
+- **Sync merge of folders** (`ThixGitSyncItems.Apply`): a repository record from the cloud whose entry for this computer is missing or
+  different keeps this computer's folder and goes up again as Pending – only the own computer changes its own entry, so it converges.
+- **HostingService** (`Infrastructure/Hosting`: `GitHubClient` REST v3 – api.github.com or `<base>/api/v3` –, `GitLabClient` v4,
+  `GiteaClient` v1 also for MatGit; `RemoteAddress` parses https/ssh/scp forms to one `Key`): JSON read with `JsonDocument`, written with
+  `Utf8JsonWriter` – no reflection, safe for the trimmer. `Match(remoteUrl)` → `HostedRepository` via `AccountService.ForHost` (port must
+  match when the account names one; with several, accounts with a token first, then by name; `ssh.github.com` = github.com). Authorization:
+  GitHub/GitLab `Bearer`, Gitea/MatGit `token`; tokens only in that header. Pull requests work anonymously; repositories, creating a PR and
+  `AccountService.TestAsync` need a token (field "Token"). Paging stops after 10 pages. German errors (401 token refused, 403, rate limit
+  "ab HH:mm Uhr", 404, 400/409/422 "Der Hoster hat die Anfrage abgelehnt: …", offline, timeout). Logs: method, host, path, status, duration –
+  never the token or a body. DisableNetwork → no request at all.
 
 ## The git engine extras (undo, conflicts, credentials, watcher, auto fetch)
 
@@ -130,15 +215,19 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
 src/ThixGit.Core         (no UI) models, business layer (static classes), infrastructure
   MatCloud/              COPY of MatCloud's contract 1.34.0 (CloudApps.Git, the general sync SyncContract, MatCloudClient, sign-in DTOs, CloudHandoff)
   Models/                ThixGitEntity (+ RepositoryRecord, GitProfile, SigningFormat, HostingAccount, HostingKind, SyncState), AppSettings
-                         (+ CloudSettings), DataPalette (the data colours: lanes of the graph), InstallerConfig, BusinessException
+                         (+ CloudSettings), Inputs (RepositoryInput, ProfileInput, AccountInput), Hosting (RemoteRepository, PullRequestInfo,
+                         PullRequestInput, HostedRepository, HostingUser), DataPalette (the data colours: lanes of the graph),
+                         InstallerConfig, BusinessException
   Business/              SyncService (+ ThixGitSyncItems), SettingsService, SecretService, AccessPolicy, DataEvents, AutostartService,
                          InstallService, InstallerOptions, UpdateService, MacAppBundle, GitService (+ .WorkingTree/.History/.Remotes/
-                         .Validation), InteractiveRebase, UndoService, ConflictService, CredentialService, AutoFetchService
-                         (next: RepositoryService, ProfileService, AccountService, HostingService – concept §5)
+                         .Validation), InteractiveRebase, UndoService, ConflictService, CredentialService, AutoFetchService,
+                         RepositoryService, ProfileService, AccountService, HostingService, DataWrites (internal)
   Git/                   GitTypes (the engine's records, docs/API.md §1)
+  Graph/                 GraphTypes (GraphCommit, GraphSpan, GraphLine, GraphRow), GraphLayout (+ GraphCommits)
   Infrastructure/        ThixGitStore (SQLite thixgit.db) + EntityKinds, SettingsStore, TokenStore (DPAPI / Keychain), CloudClient, HttpClients,
                          ProcessRunner, AppPaths, AppInfo (+ CloudAppId), AppClock, Log, ProblemReports, GitCli, GitErrors, GitLocator,
                          MinGitInstaller, GitParsers, GitDiffParser, GitPatchBuilder, AskpassPipe, RepositoryWatcher
+    Hosting/             HostingClient (IHostingClient, HostingClients, HostingException), GitHubClient, GitLabClient, GiteaClient, RemoteAddress
   Platform/              FileSystemActions, WindowActivation, Windows/ShellLink
 src/ThixGit              (Avalonia app)
   App / Program          start-up, setup mode, single instance, tray, sync, updates, MatLauncher hand-over, askpass + auto fetch start;
@@ -152,12 +241,15 @@ src/ThixGit              (Avalonia app)
   Pages/                 PlaceholderPage (Repositories, Profile, Konten for now), SettingsPage (Allgemein | Git | Darstellung | Cloud | Updates |
                          Erweitert), AboutPage
   Controls/              ListToolbar, DataTable (+ Pager), PageLayout + FormFields, ActionBar, IconLabel, InfoBar, FormErrors, StatTile,
-                         TilePanel, ChartPaint, DataColors
+                         TilePanel, ChartPaint, DataColors, CommitGraphView (+ .Render/.Input; GraphEntry, GraphRefLabel, GraphColumn(s))
+    Graph/               GraphPainter, GraphChips, GraphColumnLayout, GraphText, GraphSampleData (demo history, long histories)
   Dialogs/               ConfirmDialog, ProblemReportDialog
   Tray/ Setup/           TrayIcon (state, Open, Settings, log folder, update, Beenden), ThixGitSetup (the setup assistant on Windows)
   UiWatchdog, UpdateCoordinator, SelfTest, Snapshot, Texts (German words of model values), Ui
 tests/ThixGit.Tests      CoreTests, SyncTests, UiTests, PlatformTests, UpdateChannelTests, GitEngine*Tests, UndoTests, ConflictTests,
-                         CredentialTests, WatcherTests, AutoFetchTests; TestData, TestRepo, FakeCloud = MatCloud's general sync in memory
+                         CredentialTests, WatcherTests, AutoFetchTests, GraphLayoutTests, GraphViewTests, RepositoryServiceTests,
+                         ProfileServiceTests, AccountServiceTests, HostingTests; TestData, TestRepo, FakeCloud = MatCloud's general sync
+                         in memory, FakeHoster = a hoster API in memory
 ```
 
 ## Conventions

@@ -2,7 +2,12 @@
 
 Every agent of wave A codes against these signatures. Names may get extra members, but the ones below must exist with these
 shapes (the UI agents of wave B rely on them). Namespace roots: `ThixGit.Core.Git`, `ThixGit.Core.Graph`, `ThixGit.Core.Business`,
-`ThixGit.Core.Infrastructure`, `ThixGit.Core.Models`. All async methods take a trailing `CancellationToken cancellationToken = default`
+`ThixGit.Core.Infrastructure`, `ThixGit.Core.Models`.
+
+**Status 15.12.2026:** wave A is implemented and merged into dev. Every shape below exists as written; the blocks "Added by …" at the end
+of §2, §3 and §4 list the members the implementation added (and the few places where it is more precise than the sketch: the inputs and
+hosting records live in `ThixGit.Core.Models`, the graph control's types in `ThixGit.Controls`, `CommitGraphView.ContextRequested` is
+declared `new`). All async methods take a trailing `CancellationToken cancellationToken = default`
 (left out below for brevity). Records are immutable (`sealed record` with `init`).
 
 ## 1. Engine types (`src/ThixGit.Core/Git/GitTypes.cs` – owned by the ENGINE agent; graph/data agents only read)
@@ -285,6 +290,49 @@ public sealed record RepositoryWatcherOptions(TimeSpan Debounce);
 // Infrastructure: RepositoryWatcher (IDisposable) raises Changed(RepositoryChangeKind) for one root.
 ```
 
+Added by the engine (15.12.2026; the shapes above are unchanged):
+
+```csharp
+// GitTypes
+DiffLine.HasCarriageReturn { get; init; }                            // the line ended with CRLF; Text never contains '\r'
+FileDiff.TextEncoding { get; init; } = "utf-8";                      // "utf-8" | "latin1"
+GitException.Failure { get; init; }                                  // GitFailure – branch on this instead of parsing messages
+enum GitFailure { Unknown, GitMissing, NotARepository, UnsafeRepository, Authentication, Network, Rejected,
+    LocalChangesWouldBeOverwritten, UncommittedChanges, NothingToCommit, NotFullyMerged, AlreadyExists, NotFound, Conflict, Locked,
+    MissingIdentity, SigningFailed, NoCommits, Timeout }
+enum UndoKind { Commit, Amend, Checkout, CreateBranch, DeleteBranch, RenameBranch, CreateTag, DeleteTag, Reset, Merge, Rebase, CherryPick, Revert, Stash }
+record UndoAction(UndoKind Kind, string Description, string? HeadBefore, string? HeadAfter, string? BranchBefore = null,
+    string? RefName = null, string? RefSha = null, string? OtherName = null, string? TagMessage = null);   // what GitService records
+// AppSettings
+string GitPath = "";                                                // empty = find git (PATH, the usual places, ThixGit's MinGit)
+// GitService
+string? MissingGitReason;                                           // German, why Installation is null (missing / too old)
+Task<GitInstallation?> InstallGitAsync(IProgress<GitProgress>? progress);   // Windows: MinGit download; macOS: xcode-select --install; DisableNetwork refuses
+(RepositoryOperation Operation, string? Detail) ReadOperation(string gitDir);
+Task<string> ValidateNewBranchNameAsync(string root, string name, string field = "name");   // → the trimmed name or BusinessException
+Task<bool> IsValidBranchNameAsync(string root, string name);
+string ValidateRemoteUrl(string url, string field = "url");
+// InteractiveRebase (static, Business)
+const string SequenceEditorArgument = "--sequence-editor"; Func<string, string>? SequenceEditorOverride; int RunSequenceEditor(string[] args);
+string SequenceEditorCommand(string planFile); string ShellQuote(string value); void Validate(steps, rangeShas); string BuildTodo(steps, writeMessage, gitPath);
+// Infrastructure (public, for the engine and tests – the UI uses GitService)
+static class GitCli { Task<GitResult> RunAsync(workDir, args[, GitRunOptions], ct); TimeSpan ReadTimeout; Func<IReadOnlyDictionary<string,string>>? AskpassEnvironment; string StripCredentials(string text); }
+sealed record GitRunOptions { IsRead; Input; InputBytes; Environment; Config; Progress; Timeout; Check = true; LiteralPathspecs; }
+sealed class GitResult { ExitCode; OutputBytes; Output; Error; Succeeded; Combined; }
+static class GitErrors { GitException ToException(GitResult r); GitException ToException(int exitCode, string error, string output); }
+static class GitLocator { GitInstallation? Current; string? MissingReason; Version MinimumVersion (2.30); string MinGitFolder; GitInstallation? Locate(); Version? ParseVersion(string); }
+static class MinGitInstaller { LatestReleaseUrl; MinGitRelease PickRelease(string json, Architecture a); Task<MinGitRelease> InstallAsync(progress); }
+static class GitParsers { ParseStatus, ParseLog, ParseRefs, ParseTrack, ParseStashes, ParseRemotes, ParseSubmodules, ParseSubmoduleUrls,
+    ParseWorktrees, ParseRawNumstat, ParseNumstat, ParseBlame, ParseProgress, ConflictKindOf, NormalizePath, SamePath; LogFormat, RefFormat, StashFormat, FieldSeparator, RecordSeparator }
+static class GitDiffParser { Parse(byte[] | string); Decode; Unquote; MaxBytes; MaxLines; }
+static class GitPatchBuilder { string? Build(FileDiff diff, PatchSelection selection, bool reverse) /* null = nothing selected */; byte[] Encode(FileDiff diff, string patch); }
+```
+
+Behaviour worth knowing: a stop at an interactive-rebase `edit` step returns `Success=true` without conflicts (StatusAsync then shows
+RebaseInteractive "n/m"); a failure while an operation stays in progress (an empty cherry-pick) returns `Success=false, HasConflicts=false`
+instead of throwing; `ResetAsync` refuses every mode on a protected branch when the upstream's commit would no longer be contained;
+`FileChange.Additions` is -1 for untracked files in the status; `ContinueAsync` records no undo entry.
+
 Added by the engine extras (15.12.2026; the shapes above are unchanged):
 
 ```csharp
@@ -304,7 +352,7 @@ record ParsedCredentialPrompt(CredentialPromptKind Kind, string? Scheme, string?
 // AutoFetchService
 Task<int> FetchNowAsync(); bool IsStarted; IReadOnlyList<string> WatchedRoots; TimeSpan FetchTimeout { get; set; }   // 5 min
 // AppSettings
-int AutoFetchMinutes = 10;                                          // 0 = off
+int AutoFetchMinutes = 10;                                          // 0 = off; SettingsService refuses < 0 and > MaxAutoFetchMinutes (1440)
 // Infrastructure
 sealed class AskpassPipe : IDisposable { Start(answer); Name; IsInvocation(args); RunClient(args, stdout); AskAsync(pipe, prompt, mode); }
 sealed record RepositoryWatcherOptions(TimeSpan Debounce) { Default = 300 ms }
@@ -379,6 +427,27 @@ colours from `DataColors`/`DataPalette` (MatDesktop theme, light + dark), refs a
 with a cloud icon, tag with a tag icon, current branch bold with a check). Columns resizable via a header. Keyboard: up/down, Page,
 Home/End, Enter = activate. Selection colour from the theme.
 
+Added by the graph (15.12.2026; the shapes above are unchanged):
+
+```csharp
+// ThixGit.Core.Graph
+GraphLayout.WorkInProgressSha = "//WIP";  GraphLayout.PaletteSize = 8;
+IReadOnlyList<GraphRow> GraphLayout.Build(IReadOnlyList<GraphCommit> commits, string? workInProgressHead);   // WIP row as row 0 with its own
+                                                                    // dashed lane down to HEAD; colours of the commits unchanged – prefer it to WorkInProgressRow
+GraphLine.IsDashed { get; init; }  GraphRow.HeadSha { get; init; } /* WIP row only */  GraphRow.IsWorkInProgress;
+static class GraphCommits { IReadOnlyList<GraphCommit> From(IReadOnlyList<CommitInfo> commits); }
+// ThixGit.Controls (namespace of CommitGraphView, GraphEntry, GraphRefLabel, GraphColumn, GraphColumns)
+GraphEntry.Sha;                                                     // = Row.Sha
+enum GraphColumn { Refs, Graph, Message, Author, Date, Sha }
+sealed record GraphColumns { static Default; ShowRefs/RefsWidth; ShowGraph/GraphWidth (0 = automatic); ShowMessage (takes the rest);
+    ShowAuthor/AuthorWidth; ShowDate/DateWidth; ShowSha/ShaWidth; static Title(c); static MinWidth(c); IsVisible(c); WidthOf(c);
+    WithVisible(c, bool); WithWidth(c, double); }
+CommitGraphView: event EventHandler<GraphColumns>? ColumnsChanged;  static bool UseAbsoluteDates (settings hook, next paint);
+    GraphEntry? SelectedEntry; int IndexOf(string sha); const RowHeight = 28, HeaderHeight = 28, LaneSpacing = 16, NearEndDistance = 200;
+    DirectProperty ItemsProperty, SelectedShaProperty, ColumnsProperty, HighlightProperty;
+    new event … ContextRequested                                    // `new`: Avalonia's Control has a routed event of that name
+```
+
 ## 4. Data, sync, hosting (`Business/RepositoryService.cs`, `ProfileService.cs`, `AccountService.cs`, `HostingService.cs`,
 `Infrastructure/Hosting/*` – DATA agent)
 
@@ -442,6 +511,44 @@ public static class HostingService
 // Infrastructure/Hosting: IHostingClient + GitHubClient (REST v3, api.github.com or <base>/api/v3), GitLabClient (v4), GiteaClient (v1 –
 // also MatGit, which is Gitea-compatible). Tokens only in the Authorization header; HttpClients from Infrastructure/HttpClients.
 ```
+
+Added by the data agent (15.12.2026; the shapes above are unchanged). `RepositoryInput`, `ProfileInput`, `AccountInput` (Models/Inputs.cs)
+and `RemoteRepository`, `PullRequestInfo`, `PullRequestInput`, `HostedRepository` (Models/Hosting.cs) live in `ThixGit.Core.Models`.
+`AccountInput.Token`: null keeps the stored token, "" removes it.
+
+```csharp
+// RepositoryService
+Task<RepositoryRecord> CreateAsync(RepositoryInput input); Task<RepositoryRecord> UpdateAsync(Guid id, RepositoryInput input);   // use these from the UI
+                                                                    // (Create/Update block on them: the folder check runs git)
+const int MaxNameLength = 100, MaxDescriptionLength = 2000, MaxGroupLength = 100;
+string CloneFolder();                                               // AppSettings.CloneFolder or DefaultCloneFolder
+string DefaultCloneFolder;                                          // <home>/Git
+void RememberOpenRepositories(IReadOnlyList<string> roots, string? selectedRoot);   // the open tabs (AppSettings.OpenRepositories,
+                                                                    // LastSelectedRepository) – no configuration lock, like MarkOpened
+// ProfileService
+string? GitSigningFormat(SigningFormat format);                     // "openpgp" | "ssh" | null
+const int MaxNameLength = 100, MaxEmailLength = 254, MaxSigningKeyLength = 4000;
+// AccountService
+string ApiBaseUrl(HostingAccount a); string NormalizeBaseUrl(string baseUrl, HostingKind kind); const int MaxNameLength = 100, MaxTokenLength = 4000;
+// HostingService
+string? CompareUrl(HostedRepository repo, string branch, string? targetBranch); const int MaxTitleLength = 255;
+// Models
+HostedRepository.FullName;                                          // "owner/name"
+sealed record HostingUser(string Login, string Name);
+// AppSettings (+ SettingsService: CloneFolder must be a full path; OpenRepositories/LastSelectedRepository go through Remember)
+string CloneFolder = ""; IReadOnlyList<string> OpenRepositories = []; string LastSelectedRepository = "";
+// Infrastructure.Hosting
+sealed record RemoteAddress(string Scheme, string Host, int? Port, string Path)
+    { static RemoteAddress? Parse(string? url); string Key /* same for the https and ssh form */; IReadOnlyList<string> Segments;
+      static string WithoutCredentials(string url); static bool HasCredentials(string url); }
+// internal: IHostingClient, HostingClient, HostingClients, HostingException, GitHubClient, GitLabClient, GiteaClient, DataWrites
+```
+
+Rules worth knowing: errors carry the PascalCase input property as field (`AddExistingAsync`: folder errors on "path"); remote URLs with
+a password/token are refused, `AddExistingAsync` strips them from origin, returns the existing record for a known folder and adopts a record
+with the same origin but no folder on this computer; deleting a missing id does nothing; the first profile becomes the default and
+unticking/deleting the default moves it to the first other profile by name; deleting a profile clears `ProfileId` in repositories;
+`PullRequestsAsync` works without a token, `RepositoriesAsync`, `CreatePullRequestAsync` and `TestAsync` need one (field "Token").
 
 ## 5. Rules for all
 

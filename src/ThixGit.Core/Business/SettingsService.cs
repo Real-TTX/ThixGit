@@ -93,5 +93,13 @@ public static class SettingsService
         {
             throw new BusinessException("Bitte einen vollständigen Ordnerpfad angeben.", nameof(AppSettings.CloneFolder));
         }
+
+        if (settings.AutoFetchMinutes is < 0 or > MaxAutoFetchMinutes)
+        {
+            throw new BusinessException("Bitte 0 (aus) bis 1440 Minuten angeben.", nameof(AppSettings.AutoFetchMinutes));
+        }
     }
+
+    /// <summary>The longest interval of the automatic fetch (one day).</summary>
+    public const int MaxAutoFetchMinutes = 24 * 60;
 }

@@ -110,6 +110,8 @@ public sealed class CoreTests : IDisposable
         SettingsService.Update(settings => settings with { Theme = ThemeChoice.Dark, ComputerId = Guid.NewGuid() });
         Assert.Equal((ThemeChoice.Dark, id), (SettingsService.Get().Theme, SettingsService.Get().ComputerId)); // the id is not the form's to change
         Assert.Throws<BusinessException>(() => SettingsService.Update(settings => settings with { Theme = (ThemeChoice)7 }));
+        Assert.Equal("AutoFetchMinutes", Assert.Throws<BusinessException>(() => SettingsService.Update(settings => settings with { AutoFetchMinutes = -1 })).Field);
+        Assert.Throws<BusinessException>(() => SettingsService.Update(settings => settings with { AutoFetchMinutes = SettingsService.MaxAutoFetchMinutes + 1 }));
 
         AccessPolicy.UsePolicyReaderForTests(name => name == "LockConfiguration");
         Assert.Throws<BusinessException>(() => SettingsService.Update(settings => settings with { Theme = ThemeChoice.Light }));
