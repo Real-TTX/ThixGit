@@ -214,7 +214,13 @@ public sealed partial class CommitGraphView : Control
     /// <summary>Double click or Enter on a row.</summary>
     public event EventHandler<GraphEntry>? ItemActivated;
 
-    /// <summary>Right click on a row or on a ref label of it (Label set); Where is relative to this control. Hides Control.ContextRequested (the routed event of Avalonia).</summary>
+    /// <summary>A left click on a row – also on the row already selected (SelectionChanged does not come then).</summary>
+    public event EventHandler<GraphEntry>? ItemClicked;
+
+    /// <summary>
+    /// Right click on a row or on a ref label of it (Label set), or the menu key / Shift+F10 on the selected row; Where is relative to this
+    /// control (the pointer, or the row's left edge). Hides Control.ContextRequested (the routed event of Avalonia).
+    /// </summary>
     public new event EventHandler<(GraphEntry Entry, GraphRefLabel? Label, Point Where)>? ContextRequested;
 
     /// <summary>A branch label was dragged onto another row (TargetLabel: the label it was dropped on, if any).</summary>

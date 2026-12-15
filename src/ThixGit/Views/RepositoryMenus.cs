@@ -87,7 +87,7 @@ internal static class RepositoryMenus
             RepoUi.Item("Alle zurücknehmen", "minus", () => _ = actions.UnstageAllAsync(), status?.Staged.Count > 0),
             RepoUi.Item("Stashen …", "archive", () => _ = actions.StashAsync(), status is { IsClean: false }),
             RepoUi.Separator(),
-            RepoUi.Item("Alle Änderungen verwerfen …", "trash", () => _ = actions.DiscardAsync(unstaged.Concat(status?.Staged ?? []).DistinctBy(file => file.Path).ToList()),
+            RepoUi.Item(status?.Staged.Count > 0 ? "Alle Änderungen verwerfen (auch gestagte) …" : "Alle Änderungen verwerfen …", "trash", () => _ = actions.DiscardAllAsync(),
                 status is { IsClean: false } && status.Conflicted.Count == 0),
         ]);
     }

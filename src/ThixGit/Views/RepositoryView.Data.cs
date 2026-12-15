@@ -16,9 +16,29 @@ public sealed partial class RepositoryView
     private const string GraphLayoutWip = GraphLayout.WorkInProgressSha;
 
     private readonly List<CommitInfo> _commits = [];
+
+    /// <summary>One loader of the history at a time: a refresh and the next page never interleave (the commits and rows stay one piece).</summary>
+    private readonly SemaphoreSlim _historyGate = new(1, 1);
     private IReadOnlyList<GraphRow> _rows = [];
+    private bool _rowsBuilt;
+    private string? _rowsWorkInProgressHead;
+
+    /// <summary>The refs (with HEAD) the loaded commits were read for: the log is read again only when they changed.</summary>
+    private string? _historyKey;
+
+    /// <summary>How many commits the next full read should bring at least (a page that could not be appended asks for it).</summary>
+    private int _wantedCount;
+
     private Task? _refreshTask;
-    private bool _refreshAgain;
+
+    /// <summary>Counts the changes reported (writes, the watcher, refresh requests); a load reads everything up to the count it started at.</summary>
+    private int _changeVersion;
+    private int _loadVersion;
+    private long _loadStartedAt;
+    private long _writeEndedAt;
+
+    /// <summary>How late the FileSystemWatcher may deliver the file events of a write of this view (they belong to the write).</summary>
+    private static readonly long OwnWriteSlack = System.Diagnostics.Stopwatch.Frequency / 4;
     private bool _hasMore;
     private bool _loadingMore;
     private bool _selectWipAfterRefresh;
@@ -51,10 +71,18 @@ public sealed partial class RepositoryView
 
     /// <summary>
     /// Reads the repository again (F5, after every action, when GitService or the watcher report a change): status, refs, stashes, remotes,
-    /// submodules, worktrees and as many commits as are loaded – the selection and the scroll position stay. Calls while one runs make it
-    /// run once more afterwards. Never throws: errors go to the message.
+    /// submodules, worktrees – and the commits (as many as are loaded) only when a ref or HEAD moved; the selection and the scroll position
+    /// stay. A call while a load runs makes it run once more afterwards (only then: changes reported before a load started are in it).
+    /// Never throws: errors go to the message.
     /// </summary>
     public Task RefreshAsync()
+    {
+        Interlocked.Increment(ref _changeVersion);
+        return StartRefresh();
+    }
+
+    /// <summary>Starts the load loop unless it runs (it then sees the newer change count and loads once more).</summary>
+    private Task StartRefresh()
     {
         if (_detached && _refreshTask is not null)
         {
@@ -63,7 +91,6 @@ public sealed partial class RepositoryView
 
         if (_refreshTask is { IsCompleted: false })
         {
-            _refreshAgain = true;
             return _refreshTask;
         }
 
@@ -73,16 +100,73 @@ public sealed partial class RepositoryView
 
     private async Task RefreshLoopAsync()
     {
+        int version;
         do
         {
-            _refreshAgain = false;
+            version = Volatile.Read(ref _changeVersion);
+            _loadVersion = version;
+            _loadStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
             await LoadOnceAsync();
         }
-        while (_refreshAgain && !_detached);
+        while (!_detached && Volatile.Read(ref _changeVersion) != version);
     }
+
+    /// <summary>A change was reported (a write of GitService): one refresh soon covers it and every other change of the moment.</summary>
+    private void NoteChange()
+    {
+        var version = Interlocked.Increment(ref _changeVersion);
+        Ui.Post(() => ScheduleRefresh(version));
+    }
+
+    /// <summary>A git write of this view ended (the refresh after it follows).</summary>
+    internal void NoteWriteEnded() => _writeEndedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+
+    /// <summary>
+    /// The watcher's burst: nothing to do when a load started after its last file event (that load saw it) – nor for the late events of a
+    /// write of this view (git's index, HEAD, refs) when a load started after the write.
+    /// </summary>
+    private void NoteWatcherBurst(long lastEvent)
+    {
+        if (_detached || lastEvent < _loadStartedAt)
+        {
+            return;
+        }
+
+        if (_writeEndedAt > 0 && _loadStartedAt >= _writeEndedAt && lastEvent - _writeEndedAt < OwnWriteSlack)
+        {
+            return;
+        }
+
+        ScheduleRefresh(Interlocked.Increment(ref _changeVersion));
+    }
+
+    /// <summary>Several changes in a row (a write, then the watcher) become one refresh: 120 ms later, unless a load started meanwhile.</summary>
+    private void ScheduleRefresh(int version)
+    {
+        if (_detached)
+        {
+            return;
+        }
+
+        _ = RefreshSoonAsync(version);
+    }
+
+    private async Task RefreshSoonAsync(int version)
+    {
+        await Task.Delay(120);
+        if (!_detached && _loadVersion < version)
+        {
+            await StartRefresh();
+        }
+    }
+
+    /// <summary>How many times the repository was read (tests: one action, one read).</summary>
+    internal int LoadCount { get; private set; }
 
     private async Task LoadOnceAsync()
     {
+        LoadCount++;
+        await _historyGate.WaitAsync();
         try
         {
             var status = GitService.StatusAsync(Root);
@@ -91,12 +175,37 @@ public sealed partial class RepositoryView
             var remotes = GitService.RemotesAsync(Root);
             var submodules = GitService.SubmodulesAsync(Root);
             var worktrees = GitService.WorktreesAsync(Root);
-            var count = Math.Max(PageSize, _commits.Count);
-            var log = GitService.LogAsync(Root, new LogQuery { Count = count });
-            await Task.WhenAll(status, refs, stashes, remotes, submodules, worktrees, log);
+            var count = Math.Max(Math.Max(PageSize, _commits.Count), _wantedCount);
+            // the first load reads the log at once; later ones only when the refs say the history moved
+            var firstLog = _historyKey is null ? ReadLogAsync(count) : null;
+            await Task.WhenAll(status, refs, stashes, remotes, submodules, worktrees);
+            var key = HistoryKey(refs.Result);
+            IReadOnlyList<CommitInfo>? log = null;
+            if (firstLog is not null)
+            {
+                log = await firstLog;
+            }
+            else if (key != _historyKey || _wantedCount > _commits.Count)
+            {
+                log = await ReadLogAsync(count);
+            }
+
             if (_detached)
             {
                 return;
+            }
+
+            // the layout (100k commits take a while) off the UI thread – only when the commits or the WIP row changed
+            var workInProgressHead = WorkInProgressHead(status.Result);
+            IReadOnlyList<GraphRow>? rows = null;
+            if (log is not null || !_rowsBuilt || workInProgressHead != _rowsWorkInProgressHead)
+            {
+                var commits = log ?? _commits.ToArray();
+                rows = await Task.Run(() => GraphLayout.Build(GraphCommits.From(commits), workInProgressHead));
+                if (_detached)
+                {
+                    return;
+                }
             }
 
             HasLoadError = false;
@@ -106,9 +215,22 @@ public sealed partial class RepositoryView
             Remotes = remotes.Result;
             Submodules = submodules.Result;
             Worktrees = worktrees.Result;
-            _commits.Clear();
-            _commits.AddRange(log.Result);
-            _hasMore = log.Result.Count >= count;
+            if (log is not null)
+            {
+                _commits.Clear();
+                _commits.AddRange(log);
+                _hasMore = log.Count >= count;
+                _historyKey = key;
+                _wantedCount = 0;
+            }
+
+            if (rows is not null)
+            {
+                _rows = rows;
+                _rowsWorkInProgressHead = workInProgressHead;
+                _rowsBuilt = true;
+            }
+
             Apply();
         }
         catch (Exception exception)
@@ -120,6 +242,10 @@ public sealed partial class RepositoryView
             }
 
             return;
+        }
+        finally
+        {
+            _historyGate.Release();
         }
 
         if (!_pullRequestsLoaded)
@@ -158,7 +284,7 @@ public sealed partial class RepositoryView
 
         UpdateSidebar();
         Banner.Update(status);
-        BuildRows();
+        ApplyRows();
 
         var selected = Graph.SelectedSha;
         var keep = selected is not null && Graph.IndexOf(selected) >= 0;
@@ -190,6 +316,12 @@ public sealed partial class RepositoryView
         else if (StagingPanel.IsVisible || (entry is null && !DetailsPanel.IsVisible))
         {
             _ = ShowSelectionAsync();
+        }
+
+        // an open working-tree / index diff follows the repository (its Stage / Discard must never work on what is no longer there)
+        if (IsDiffShown && _diffPane is { } pane)
+        {
+            _ = pane.RefreshForRepositoryAsync(status);
         }
     }
 
@@ -246,7 +378,10 @@ public sealed partial class RepositoryView
         }
     }
 
-    /// <summary>The next page of the log when the graph scrolls near its end.</summary>
+    /// <summary>
+    /// The next page of the log when the graph scrolls near its end – never at the same time as a refresh (the history gate). When the refs
+    /// moved since the loaded commits were read, "--skip" would not continue them: then the whole history is read again with one page more.
+    /// </summary>
     private async Task LoadMoreAsync()
     {
         if (!_hasMore || _loadingMore || _detached)
@@ -255,13 +390,37 @@ public sealed partial class RepositoryView
         }
 
         _loadingMore = true;
+        var readAgain = false;
+        await _historyGate.WaitAsync();
         try
         {
-            var more = await GitService.LogAsync(Root, new LogQuery { Skip = _commits.Count, Count = PageSize });
-            var known = _commits.Select(commit => commit.Sha).ToHashSet(StringComparer.Ordinal);
-            _commits.AddRange(more.Where(commit => known.Add(commit.Sha)));
-            _hasMore = more.Count >= PageSize;
-            BuildRows();
+            if (_hasMore && !_detached && _historyKey is not null)
+            {
+                var skip = _commits.Count;
+                var more = ReadLogAsync(PageSize, skip);
+                var refs = GitService.RefsAsync(Root);
+                await Task.WhenAll(more, refs);
+                if (HistoryKey(refs.Result) != _historyKey)
+                {
+                    _wantedCount = _commits.Count + PageSize;
+                    readAgain = true;
+                }
+                else if (!_detached)
+                {
+                    var known = _commits.Select(commit => commit.Sha).ToHashSet(StringComparer.Ordinal);
+                    var commits = _commits.Concat(more.Result.Where(commit => known.Add(commit.Sha))).ToArray();
+                    var head = _rowsWorkInProgressHead;
+                    var rows = await Task.Run(() => GraphLayout.Build(GraphCommits.From(commits), head));
+                    if (!_detached)
+                    {
+                        _commits.Clear();
+                        _commits.AddRange(commits);
+                        _hasMore = more.Result.Count >= PageSize;
+                        _rows = rows;
+                        ApplyRows();
+                    }
+                }
+            }
         }
         catch (Exception exception)
         {
@@ -269,20 +428,38 @@ public sealed partial class RepositoryView
         }
         finally
         {
+            _historyGate.Release();
             _loadingMore = false;
+        }
+
+        if (readAgain)
+        {
+            await RefreshAsync();
         }
     }
 
-    /// <summary>The rows of the graph: the layout (with the WIP row when the working tree has changes), the labels, the search.</summary>
-    private void BuildRows()
+    /// <summary>The log read off the UI thread (parsing 100k commits takes a while).</summary>
+    private Task<IReadOnlyList<CommitInfo>> ReadLogAsync(int count, int skip = 0) =>
+        Task.Run(() => GitService.LogAsync(Root, new LogQuery { Skip = skip, Count = count }));
+
+    /// <summary>What the log depends on: every branch, remote branch and tag with its commit, which one is checked out, a detached HEAD.</summary>
+    internal static string HistoryKey(IReadOnlyList<GitRef> refs)
     {
-        var status = Status;
-        var head = status?.HeadSha;
-        // a merge or rebase in progress keeps the WIP row even when nothing differs from HEAD (taking "ours" everywhere): it is where it ends
-        var dirty = status is not null && (!status.IsClean || status.Operation != RepositoryOperation.None) && head is not null;
-        _rows = GraphLayout.Build(GraphCommits.From(_commits), dirty ? head : null);
-        ApplyRows();
+        var key = new System.Text.StringBuilder(refs.Count * 64);
+        foreach (var item in refs)
+        {
+            key.Append(item.FullName).Append('\u001f').Append(item.TargetSha).Append('\u001f').Append(item.IsCurrent ? '*' : ' ').Append('\n');
+        }
+
+        return key.ToString();
     }
+
+    /// <summary>
+    /// The head the WIP row points to, null without one. A merge or rebase in progress keeps the WIP row even when nothing differs from HEAD
+    /// (taking "ours" everywhere): it is where it ends.
+    /// </summary>
+    private static string? WorkInProgressHead(WorkingTreeStatus status) =>
+        (!status.IsClean || status.Operation != RepositoryOperation.None) && status.HeadSha is { } head ? head : null;
 
     /// <summary>The graph settings changed (remote branches, tags, stashes shown): the chips are built again, the layout stays.</summary>
     public void ApplyGraphSettings() => ApplyRows();
@@ -472,6 +649,12 @@ public sealed partial class RepositoryView
         if (Actions.IsBusy)
         {
             Toolbar.SetBusy(true);
+        }
+
+        if (Actions.IsWriting)
+        {
+            // what the toolbar would undo changes with the write that runs: the refresh after it enables them again
+            Toolbar.UndoButton.IsEnabled = Toolbar.RedoButton.IsEnabled = false;
         }
     }
 

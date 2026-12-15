@@ -120,6 +120,50 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Settings_changes_of_two_threads_never_write_each_other_back_and_a_change_without_effect_says_nothing()
+    {
+        // the sync loop counts its revision up while the window remembers its size: no step of either may get lost
+        const int Rounds = 400;
+        var sync = Task.Run(() =>
+        {
+            for (var round = 0; round < Rounds; round++)
+            {
+                SettingsService.UpdateCloud(cloud => cloud with { LastRevision = cloud.LastRevision + 1 });
+            }
+        });
+        var window = Task.Run(() =>
+        {
+            for (var round = 0; round < Rounds; round++)
+            {
+                SettingsService.Remember(settings => settings with { WindowWidth = 800 + round });
+                SettingsService.Update(settings => settings with { AutoFetchMinutes = 1 + round % 30 });
+            }
+        });
+        await Task.WhenAll(sync, window);
+        Assert.Equal(Rounds, SettingsService.Get().Cloud.LastRevision);
+        Assert.Equal(800 + Rounds - 1, SettingsService.Get().WindowWidth);
+
+        // nothing changed (the long poll saves the same revision, a tab switch the same tabs): no Changed, the file stays
+        var changes = 0;
+        void Count(object? sender, AppSettings settings) => changes++;
+        SettingsService.Changed += Count;
+        try
+        {
+            var written = File.GetLastWriteTimeUtc(AppPaths.SettingsFile);
+            SettingsService.UpdateCloud(cloud => cloud with { LastRevision = Rounds });
+            SettingsService.Remember(settings => settings with { WindowWidth = settings.WindowWidth });
+            Assert.Equal(0, changes);
+            Assert.Equal(written, File.GetLastWriteTimeUtc(AppPaths.SettingsFile));
+            SettingsService.UpdateCloud(cloud => cloud with { LastRevision = Rounds + 1 });
+            Assert.Equal(1, changes);
+        }
+        finally
+        {
+            SettingsService.Changed -= Count;
+        }
+    }
+
+    [Fact]
     public void The_policies_switch_off_cloud_updates_network_and_force_push_and_protect_branches()
     {
         Assert.Empty(AccessPolicy.ProtectedBranches);

@@ -264,6 +264,11 @@ public partial class MainWindow
     private void RefreshTab(RepositoryTab tab)
     {
         var record = tab.RecordId is { } id ? RepositoryService.Get(id) : null;
+        if (record is not null && !Equals(record, tab.View.Record))
+        {
+            tab.View.UpdateRecord(record); // renamed, another default branch …: the tab, the toolbar and the actions follow
+        }
+
         tab.Item.Label = tab.View.Title;
         tab.BranchLine = tab.View.CurrentBranch ?? tab.FallbackBranch;
         var folded = Sidebar.IsFolded;
@@ -289,6 +294,7 @@ public partial class MainWindow
         {
             var show = !folded && (tab.Item.IsCurrent || tab.Item.IsPointerOver);
             close.IsVisible = !folded;
+            AutomationProperties.SetName(close, $"{tab.View.Title} schließen");
             close.Opacity = show ? 1 : 0;
             close.IsHitTestVisible = show;
         }

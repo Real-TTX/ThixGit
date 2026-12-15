@@ -31,7 +31,6 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
     private readonly TextBlock _emptyPanel = RepoUi.Muted("Wähle einen Commit.");
     private readonly GridSplitter _leftSplitter;
     private readonly GridSplitter _rightSplitter;
-    private int _scheduledRefresh;
     private RepositoryWatcher? _watcher;
     private DiffPane? _diffPane;
     private bool _detached;
@@ -119,8 +118,8 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
 
     public string Root { get; }
 
-    /// <summary>The repository's record (null: opened without one).</summary>
-    public RepositoryRecord? Record { get; }
+    /// <summary>The repository's record (null: opened without one); <see cref="UpdateRecord"/> takes a changed one.</summary>
+    public RepositoryRecord? Record { get; private set; }
 
     /// <summary>The repository's name.</summary>
     public string Title { get; private set; }
@@ -168,6 +167,26 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
 
     void IThixGitPage.Refresh() => _ = RefreshAsync();
 
+    /// <summary>
+    /// The record was changed (name, default branch … in Repositories): the tab's name, the toolbar and what the actions read (the target of
+    /// a new pull request) follow. Raises <see cref="TitleChanged"/> when the name changed.
+    /// </summary>
+    public void UpdateRecord(RepositoryRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        Record = record;
+        var title = record.Name is { Length: > 0 } name ? name : Path.GetFileName(Root.TrimEnd('/', '\\'));
+        if (title == Title)
+        {
+            return;
+        }
+
+        Title = title;
+        Toolbar.RepositoryName.Text = title;
+        AutomationProperties.SetName(this, title);
+        TitleChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     public void FocusSearch()
     {
         Toolbar.SearchBox.Focus();
@@ -186,7 +205,6 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         GitService.RepositoryChanged -= OnRepositoryChanged;
         UndoService.Changed -= OnUndoChanged;
         AutoFetchService.Unwatch(Root);
-        _scheduledRefresh++;
         Actions.Cancel();
         if (_watcher is { } watcher)
         {
@@ -251,8 +269,9 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         Toolbar.SearchNext += (_, backwards) => SelectNextMatch(backwards);
 
         Graph.SelectionChanged += (_, _) => _ = ShowSelectionAsync();
+        Graph.ItemClicked += (_, _) => OnGraphClicked();
         Graph.ItemActivated += (_, entry) => OnGraphActivated(entry);
-        Graph.ContextRequested += (_, request) => ShowContextMenu(request.Entry, request.Label);
+        Graph.ContextRequested += (_, request) => ShowContextMenu(request.Entry, request.Label, request.Where);
         Graph.RefDropped += (_, drop) => ShowDropMenu(drop.Dragged, drop.Target, drop.TargetLabel);
         Graph.NearEnd += (_, _) => _ = LoadMoreAsync();
 
@@ -308,37 +327,22 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
     {
         if (SamePath(change.Root, Root))
         {
-            Ui.Post(ScheduleRefresh);
+            NoteChange();
         }
     }
 
-    private void OnWatcherChanged(object? sender, RepositoryChangeKind kind) => Ui.Post(ScheduleRefresh);
+    private void OnWatcherChanged(object? sender, RepositoryChangeKind kind)
+    {
+        // read here, on the watcher's thread: the time of the burst's last file event (a load that started later has seen it)
+        var lastEvent = sender is RepositoryWatcher watcher ? watcher.LastEventTimestamp : System.Diagnostics.Stopwatch.GetTimestamp();
+        Ui.Post(() => NoteWatcherBurst(lastEvent));
+    }
 
     private void OnUndoChanged(object? sender, string root)
     {
         if (SamePath(root, Root))
         {
             Ui.Post(() => _ = UpdateUndoAsync());
-        }
-    }
-
-    /// <summary>Several changes in a row (a write, then the watcher) become one refresh.</summary>
-    private void ScheduleRefresh()
-    {
-        if (_detached)
-        {
-            return;
-        }
-
-        _ = RefreshSoonAsync(++_scheduledRefresh);
-    }
-
-    private async Task RefreshSoonAsync(int ticket)
-    {
-        await Task.Delay(120);
-        if (ticket == _scheduledRefresh && !_detached)
-        {
-            await RefreshAsync();
         }
     }
 
@@ -367,8 +371,20 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         }
     }
 
-    /// <summary>The menu of a row of the graph or of a chip on it (what a right click opens).</summary>
-    internal void ShowContextMenu(GraphEntry entry, GraphRefLabel? label)
+    /// <summary>A click on a row: a comparison in the panel gives way to the row's own details again (also when the row stayed selected).</summary>
+    private void OnGraphClicked()
+    {
+        if (DetailsPanel.IsVisible && DetailsPanel.Comparison is not null)
+        {
+            _ = ShowSelectionAsync();
+        }
+    }
+
+    /// <summary>
+    /// The menu of a row of the graph or of a chip on it (what a right click, the menu key or Shift+F10 opens) – at <paramref name="where"/>
+    /// (relative to the graph), else at the pointer.
+    /// </summary>
+    internal void ShowContextMenu(GraphEntry entry, GraphRefLabel? label, Point? where = null)
     {
         Graph.SelectedSha = entry.Sha;
         ContextMenu? menu = label?.Kind switch
@@ -382,7 +398,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         menu ??= entry.IsWorkInProgress ? RepositoryMenus.WorkInProgress(this) : entry.Commit is { } commit ? RepositoryMenus.Commit(this, commit) : null;
         if (menu is not null)
         {
-            OpenMenu(menu, Graph);
+            OpenMenu(menu, Graph, where);
         }
     }
 
@@ -465,8 +481,8 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         }
     }
 
-    /// <summary>Opens a context menu at the pointer over the control (and keeps it for tests).</summary>
-    private void OpenMenu(ContextMenu menu, Control anchor)
+    /// <summary>Opens a context menu at the pointer over the control, or at a point of it (the keyboard), and keeps it for tests.</summary>
+    private void OpenMenu(ContextMenu menu, Control anchor, Point? where = null)
     {
         LastMenu = menu;
         if (TopLevel.GetTopLevel(this) is null)
@@ -475,7 +491,16 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         }
 
         menu.PlacementTarget = anchor;
-        menu.Placement = anchor == Graph ? PlacementMode.Pointer : PlacementMode.BottomEdgeAlignedLeft;
+        if (where is { } point)
+        {
+            menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
+            menu.PlacementRect = new Rect(point, new Size(1, 1));
+        }
+        else
+        {
+            menu.Placement = anchor == Graph ? PlacementMode.Pointer : PlacementMode.BottomEdgeAlignedLeft;
+        }
+
         menu.Open(anchor);
     }
 
@@ -615,7 +640,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
 
     private DiffPane CreateDiffPane()
     {
-        var pane = new DiffPane(Root) { IsVisible = false };
+        var pane = new DiffPane(Root) { IsVisible = false, RunWrite = work => Actions.SerializeAsync(work) };
         pane.Closed += (_, _) => CloseDiff();
         pane.CommitActivated += (_, sha) =>
         {
@@ -690,4 +715,15 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
     }
 
     internal void SetBusy(bool busy) => ApplyToolbarState(busy);
+
+    /// <summary>A write runs (or waits for its turn): commit, the banner and Rückgängig / Wiederholen wait for it.</summary>
+    internal void SetWriting(bool writing)
+    {
+        StagingPanel.SetBusy(writing);
+        Banner.SetBusy(writing);
+        if (writing)
+        {
+            Toolbar.UndoButton.IsEnabled = Toolbar.RedoButton.IsEnabled = false;
+        }
+    }
 }

@@ -110,12 +110,20 @@ public partial class MainWindow : MatWindow
         ActualThemeVariantChanged += (_, _) => RefreshTabs();
         UpdateCoordinator.Checked += (_, _) => Ui.Post(ApplySidebar);
         SyncService.StatusChanged += (_, _) => Ui.Post(RefreshCloudStatus);
+        _graphSettings = GraphSettingsOf(SettingsService.Get());
         SettingsService.Changed += (_, changed) => Ui.Post(() =>
         {
             ApplyViewSettings(changed);
-            foreach (var tab in _tabs)
+            // the chips of every open graph are built again only when a graph setting changed – not for a remembered column width, a tab
+            // switch or the cloud's revision
+            var graph = GraphSettingsOf(changed);
+            if (graph != _graphSettings)
             {
-                tab.View.ApplyGraphSettings();
+                _graphSettings = graph;
+                foreach (var tab in _tabs)
+                {
+                    tab.View.ApplyGraphSettings();
+                }
             }
 
             RefreshCloudStatus();
@@ -124,6 +132,11 @@ public partial class MainWindow : MatWindow
         ApplySidebar();
         ApplyGitInstallation(GitService.Installation);
     }
+
+    private (bool RemoteBranches, bool Tags, bool Stashes, bool AbsoluteDates) _graphSettings;
+
+    private static (bool RemoteBranches, bool Tags, bool Stashes, bool AbsoluteDates) GraphSettingsOf(AppSettings settings) =>
+        (settings.GraphShowRemoteBranches, settings.GraphShowTags, settings.GraphShowStashes, settings.UseAbsoluteDates);
 
     /// <summary>The settings the views read as static hooks: dates of the graph, layout and tab width of new diff panes.</summary>
     private static void ApplyViewSettings(AppSettings settings)

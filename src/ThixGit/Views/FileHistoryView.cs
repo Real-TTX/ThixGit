@@ -31,6 +31,7 @@ public sealed class FileHistoryView : UserControl
     private readonly GitErrorBar _error = new() { Margin = new Thickness(0, 0, 0, 10) };
     private IReadOnlyList<CommitInfo> _commits = [];
     private int _loadVersion;
+    private int _historyVersion;
 
     public FileHistoryView(string root)
     {
@@ -113,12 +114,22 @@ public sealed class FileHistoryView : UserControl
     /// <summary>"Now" for the relative dates (snapshots pin it).</summary>
     public DateTimeOffset? Now { get; set; }
 
-    /// <summary>Loads the commits of <paramref name="path"/> and selects the newest; GitException/BusinessException go to the caller.</summary>
-    public async Task LoadAsync(string path, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Loads the commits of <paramref name="path"/> and selects the newest; GitException/BusinessException go to the caller. False when a newer
+    /// load started meanwhile (or the token was cancelled): its result is dropped, the newer one stays.
+    /// </summary>
+    public async Task<bool> LoadAsync(string path, CancellationToken cancellationToken = default)
     {
+        var version = ++_historyVersion;
         Path = path;
         _error.Hide();
-        _commits = await GitService.LogAsync(Root, new LogQuery { Path = path, AllRefs = false, Count = MaxCommits }, cancellationToken);
+        var commits = await GitService.LogAsync(Root, new LogQuery { Path = path, AllRefs = false, Count = MaxCommits }, cancellationToken);
+        if (version != _historyVersion || cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+
+        _commits = commits;
         Fill();
         if (_table.PageItems.FirstOrDefault() is { } first)
         {
@@ -126,6 +137,7 @@ public sealed class FileHistoryView : UserControl
         }
 
         await ShowSelectedAsync();
+        return version == _historyVersion;
     }
 
     /// <summary>Selects a commit by its sha and shows its diff.</summary>

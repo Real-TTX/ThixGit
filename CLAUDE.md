@@ -61,6 +61,8 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
 - **Settings** (`SettingsService`, `AppSettings`): ComputerId (the key of `Paths`), theme, updates, MinimizeToTray, `GitPath` (empty =
   find git), `AutoFetchMinutes` (10, 0 = off, at most 1440), `CloneFolder` (empty = `<home>/Git`, else a full path), window, the open
   repository tabs (`OpenRepositories`, `LastSelectedRepository` – `Remember`, no configuration lock), protected secrets, cloud. `SecretService` (internal): `Save/Read/Has/Forget(key)` – DPAPI in settings.json on Windows, Keychain on macOS.
+  Every change is one read-modify-write under SettingsStore's lock (`Update`, `Remember`, `UpdateCloud` get the latest settings – the sync
+  loop writes the cloud part from another thread); a change that changes nothing writes no file and raises no `Changed`.
 - **Policies** (`AccessPolicy`): `LockConfiguration`, `DisableCloud`, `DisableUpdates`, `DisableNetwork`, `DisableForcePush` (switches) and
   `ProtectedBranches` (Windows REG_MULTI_SZ or a `;`-separated REG_SZ, macOS profile array or string; a trailing `*` matches the rest).
   `Ensure…Allowed` throw `BusinessException`; checked **in the business layer**, the UI hides in addition.
@@ -76,11 +78,16 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   MatLauncher hand-over, DisableCloud), `UiTests` (tray option, settings tabs, every page light/dark with the keys, the whole
   snapshot, word mark, version, tray menu, colours only from the theme, the copies), `PagesUiTests` (tabs kept alive / closed / restored,
   auto-fetch watch, the repository list, a real clone from a file:// origin, clone/init/credential dialogs, repository/profile/account
-  forms, settings Git and Darstellung, "Git einrichten", tray items), `RepositoryViewTests` (load, WIP and staging, amend, discard asks,
+  forms, settings Git and Darstellung, "Git einrichten", tray items, a token removed through "Verbindung testen", a renamed repository's tab,
+  the texts of "Alle abrufen"), `RepositoryViewTests` (load, WIP and staging, amend, discard asks,
   menus and dialogs, reset + undo/redo, merge conflict banner, git errors with Details, sidebar, search, watcher, paging with 2150
-  commits, drag-and-drop merge, force-push policy, pull requests via FakeHoster, two views side by side), `DiffUiTests` (line/hunk
+  commits, drag-and-drop merge, force-push policy, pull requests via FakeHoster, two views side by side), `RepositoryViewFlowTests` (one
+  queue for the writes – two stages at once, a double commit, text typed meanwhile, the auto fetch kept out –, one read per action, a refresh
+  without moved refs keeps the history, the next page and a refresh at the same time, a page after the history moved, an open diff follows
+  the repository and closes, details that fail to load, the comparison given back by a click, the menu key, a changed record, "Alle
+  Änderungen verwerfen (auch gestagte)"), `DiffUiTests` (line/hunk
   selection → PatchSelection, side by side, word marks, stage/unstage/discard through the DiffPane with real git, ignore whitespace,
-  blame, history, conflict editor, interactive rebase), `SeamUiTests` (settings reach open views and new diffs, a worktree opens as a tab,
+  blame, history and a late history load, conflict editor and its question before discarding, interactive rebase), `SeamUiTests` (settings reach open views and new diffs, a worktree opens as a tab,
   the snapshot sample builds without the network). Avalonia tests must not block on git on the UI thread (TestRepo's helpers wait
   synchronously): they build repositories through `Task.Run` / a helper that clears the synchronization context. `PlatformTests` (setup,
   autostart, updates), `UpdateChannelTests`. The git engine runs real git in temp folders (`TestRepo`: isolated config, fixed names and dates, file:// origins –
@@ -209,10 +216,17 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   `CredentialService.BeginBackground()` (AsyncLocal; the auto fetch) only accounts answer, `GCM_INTERACTIVE=never`. Answers are never logged.
 - **RepositoryWatcher** (Infrastructure, IDisposable): FileSystemWatcher (FSEvents on macOS) on the root; in the git dir only HEAD, index,
   refs/**, packed-refs, MERGE_HEAD, rebase-*, CHERRY_PICK_HEAD, REVERT_HEAD, FETCH_HEAD, config; 300 ms debounce; a check every second lets go
-  of a deleted folder and picks it up again.
-- **AutoFetchService**: `Watch/Unwatch(root)`, `Start/Stop` (App), interval `AppSettings.AutoFetchMinutes` (10, 0 = off), `IsPaused`,
-  DisableNetwork → nothing; per root `fetch --all --prune` in the background (5 min at most), `NewCommitsOnUpstream(root, "origin/main", n)`
-  when the upstream moved forward; a failure is logged once per root until it works again. `FetchNowAsync` runs one round.
+  of a deleted folder and picks it up again. Work-tree paths git ignores do not count: the paths of a burst go through one `git check-ignore
+  --stdin -z` (a path that is gone also as "path/"; tracked files never count as ignored; > 5000 paths or any doubt = Status), so a build in
+  bin/ obj/ node_modules/ reports nothing. A folder's own "changed" event is dropped (NTFS writes it late when git reads the folder).
+  `LastEventTimestamp` (read in a `Changed` handler): when the burst's last file event came – a reader that started later has seen it.
+- **AutoFetchService**: `Watch/Unwatch(root)`, `Start/Stop` (App), interval `AppSettings.AutoFetchMinutes` (10, 0 = off), `IsPaused` (only
+  the tray sets it), DisableNetwork → nothing; per root `fetch --all --prune` in the background (5 min at most), `NewCommitsOnUpstream(root,
+  "origin/main", n)` when the upstream moved forward; a failure is logged once per root until it works again. `FetchNowAsync` runs one
+  round (the timer's: not while paused), `FetchAllAsync` one round even while paused ("Alle abrufen", the pause untouched) and returns an
+  `AutoFetchRound` (repositories, fetched, failed, skipped; AlreadyRunning / NetworkDisabled / WasPaused). The busy gate: `EnterBusyAsync(root)`
+  (the view's write queue takes it) waits for a background fetch of that root that runs and keeps the next one away until disposed
+  (`IsBusy`); a root with a merge / rebase / cherry-pick / revert in progress is skipped too.
 - **The MatCloud contract** (`src/ThixGit.Core/MatCloud/`) is a COPY (currently 1.34.0, which registered the app id `git`): never edit it here. Copy it again with
   `node ../MatCloud/tools/contract-copy.js src/ThixGit.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it. After the copy
   of 1.34.0: `AppInfo.CloudAppId` → `CloudApps.Git`, drop the guard in `SyncService.ConnectFromLauncherAsync` and the branch in
@@ -237,7 +251,8 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   the tabs come back at the next start (`RepositoryService.RememberOpenRepositories`). "Öffnen" on a worktree / submodule
   (`RepositoryView.OpenRepositoryRequested`) opens a tab. Git missing → `GitSetupPage` instead of everything (`ApplyGitInstallation`).
   Settings the views read as static hooks (`ApplyViewSettings`): `CommitGraphView.UseAbsoluteDates`, `DiffPane.DefaultLayout` /
-  `DefaultTabWidth`; a settings change rebuilds the chips of every open view (`ApplyGraphSettings`: remote branches / tags / stashes).
+  `DefaultTabWidth`; a change of a graph setting (remote branches / tags / stashes / absolute dates – not a remembered width or the cloud's
+  revision) rebuilds the chips of every open view (`ApplyGraphSettings`).
   App wires `CredentialService.PromptRequested = CredentialDialog.AskAsync` and the notification of `AutoFetchService.NewCommitsOnUpstream`
   (a click opens the tab).
 - **Pages** (`Pages/`): RepositoriesPage + RepositoryForm (Allgemein | Remote | Profil), ProfilesPage + ProfileForm (Allgemein | Signieren),
@@ -251,7 +266,18 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   (the WIP row, paging of 2000, search dims and highlights), right `CommitDetailsPanel` (a commit, a stash or a comparison; files as
   list or tree) or `StagingPanel` (unstaged / staged / conflicted, message with 72-character counter, amend, Ctrl/Cmd+Enter); the diff
   replaces the graph (`DiffPane`, Escape / × closes). Context menus and drag-and-drop live in `RepositoryMenus{,.Actions}` (per-instance
-  hooks for tests). The view watches the folder (`RepositoryWatcher`) and `GitService.RepositoryChanged` / `UndoService.Changed`; column
+  hooks for tests); the graph's menu also opens with the menu key / Shift+F10 at the selected row, and a click on a row whose comparison
+  ("Mit HEAD vergleichen") is shown brings its details back (`CommitGraphView.ItemClicked`). **One write queue per view**
+  (`RepositoryActions.SerializeAsync`): every action, the dialogs that write (branch, tag, rename, stash, conflict editor, interactive rebase –
+  they do not open while a write runs) and the DiffPane's partial staging run one after the other and hold `AutoFetchService.EnterBusyAsync`;
+  while one runs or waits (`IsWriting`) the commit button, the banner and Rückgängig/Wiederholen are disabled; a second commit request is
+  ignored and the message boxes empty as soon as git committed (only when they still hold that message). **Refresh**: a change counter –
+  GitService's change, an explicit `RefreshAsync`, a watcher burst – and a load that reads everything up to the count it started at: one
+  read per action (a burst whose last event came before a load started, or late events of an own write, need none); the log is read again
+  only when the refs or HEAD moved (`HistoryKey`), else only status/refs/…; the log and `GraphLayout.Build` run off the UI thread; one
+  history loader at a time (a refresh and the next page never interleave; a page asked for after the refs moved reads the whole history with
+  one page more). An open working-tree / index diff is read again after every refresh (kept as it is when unchanged) and closes when its
+  file has no such change any more. `UpdateRecord` (MainWindow.RefreshTab) takes a renamed record: tab, toolbar, pull request target. The view watches the folder (`RepositoryWatcher`) and `GitService.RepositoryChanged` / `UndoService.Changed`; column
   widths are remembered (`AppSettings.RepositorySidebarWidth` / `RepositoryPanelWidth` / `IsRepositoryPanelCollapsed`). Diffs open with
   the settings' context lines and "Leerzeichen ignorieren".
 - **Diff** (`Controls/DiffView*`: one Control, unified or side by side, word marks, selection of lines / hunks → `PatchSelection`, its own
@@ -259,7 +285,8 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   files), `BlameView`, `FileHistoryView`, `DiffPane.ErrorBar` (`GitErrorBar`: InfoBar + "Details").
 - **Dialogs** (`Dialogs/`): ShellDialog (+ ShellMessage, Pickers), CloneDialog, InitDialog, CredentialDialog; RepositoryDialog base in
   BranchDialog.cs (+ RenameBranchDialog), TagDialog, PushDialog, ResetDialog, StashDialog, PullRequestDialog; ConflictEditorDialog
-  (`ConflictEditorWindow`), InteractiveRebaseDialog (`InteractiveRebaseWindow`); ConfirmDialog, ProblemReportDialog.
+  (`ConflictEditorWindow`: Abbrechen / Esc / the window's X ask before choices or hand edits are thrown away – a close in code does not),
+  InteractiveRebaseDialog (`InteractiveRebaseWindow`); ConfirmDialog, ProblemReportDialog.
 - **Errors:** BusinessException → at the field (FormErrors / `PageLayout.ShowError`) or an InfoBar; GitException → InfoBar with the German
   message and a "Details" expander (git's stderr). Long actions run async with progress and cancel where the API allows; an exception of an
   action never crashes the window.
@@ -310,7 +337,7 @@ src/ThixGit              (Avalonia app)
                          ThixGitSetup (the setup assistant on Windows)
   UiWatchdog, UpdateCoordinator, SelfTest, Snapshot (+ .RepositoryView/.Diff), SampleRepositories (the one sample of the snapshots),
   Texts (German words of model values), Ui
-tests/ThixGit.Tests      CoreTests, SyncTests, UiTests, PagesUiTests, RepositoryViewTests, DiffUiTests, SeamUiTests, PlatformTests,
+tests/ThixGit.Tests      CoreTests, SyncTests, UiTests, PagesUiTests, RepositoryViewTests, RepositoryViewFlowTests, DiffUiTests, SeamUiTests, PlatformTests,
                          UpdateChannelTests, GitEngine*Tests, UndoTests, ConflictTests, CredentialTests, WatcherTests, AutoFetchTests, GraphLayoutTests, GraphViewTests, RepositoryServiceTests,
                          ProfileServiceTests, AccountServiceTests, HostingTests; TestData, TestRepo, FakeCloud = MatCloud's general sync
                          in memory, FakeHoster = a hoster API in memory

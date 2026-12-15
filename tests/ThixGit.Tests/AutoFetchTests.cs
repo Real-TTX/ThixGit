@@ -114,6 +114,82 @@ public sealed class AutoFetchTests : IDisposable
     }
 
     [Fact]
+    public async Task A_repository_whose_view_writes_is_skipped_and_its_write_waits_for_a_running_fetch()
+    {
+        PrepareOriginMovedForward(1);
+        AutoFetchService.Watch(_repo.Root);
+
+        // the view runs a write: the round leaves the repository alone (no lock fight over refs/remotes or FETCH_HEAD)
+        using (await AutoFetchService.EnterBusyAsync(_repo.Root))
+        {
+            Assert.True(AutoFetchService.IsBusy(_repo.Root + Path.DirectorySeparatorChar));
+            var round = await AutoFetchService.FetchAllAsync();
+            Assert.Equal((1, 0, 0, 1), (round.Repositories, round.Fetched, round.Failed, round.Skipped));
+            Assert.Equal(0, _repo.Status().Behind);
+        }
+
+        Assert.False(AutoFetchService.IsBusy(_repo.Root));
+
+        // a write that begins while a background fetch of the repository runs waits until that fetch is done
+        var fetching = Task.Run(() => AutoFetchService.FetchNowAsync());
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!AutoFetchService.IsFetchingRoot(_repo.Root) && !fetching.IsCompleted && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(1);
+        }
+
+        using (await AutoFetchService.EnterBusyAsync(_repo.Root))
+        {
+            Assert.False(AutoFetchService.IsFetchingRoot(_repo.Root));
+        }
+
+        Assert.Equal(1, await fetching);
+        Assert.Equal(1, _repo.Status().Behind);
+    }
+
+    [Fact]
+    public async Task A_repository_in_the_middle_of_a_merge_is_not_fetched()
+    {
+        PrepareOriginMovedForward(1);
+        _repo.Git("checkout", "-q", "-b", "seite");
+        _repo.Commit("Seite", ("a.txt", "seite\n"));
+        _repo.Git("checkout", "-q", "main");
+        _repo.Commit("Haupt", ("a.txt", "haupt\n"));
+        Assert.True((await GitService.MergeAsync(_repo.Root, new MergeRequest("seite"))).HasConflicts);
+        AutoFetchService.Watch(_repo.Root);
+
+        var round = await AutoFetchService.FetchAllAsync();
+        Assert.Equal((0, 1), (round.Fetched, round.Skipped));
+        Assert.Empty(_reports);
+
+        await GitService.AbortAsync(_repo.Root);
+        Assert.Equal(1, (await AutoFetchService.FetchAllAsync()).Fetched);
+    }
+
+    [Fact]
+    public async Task Alle_abrufen_runs_while_paused_without_touching_the_pause_and_says_why_nothing_ran()
+    {
+        PrepareOriginMovedForward(1);
+        Assert.Equal(new AutoFetchRound(0, 0, 0, 0), await AutoFetchService.FetchAllAsync());
+
+        AutoFetchService.Watch(_repo.Root);
+        AutoFetchService.IsPaused = true;
+        Assert.True((await AutoFetchService.FetchNowAsync()) == 0 && (await AutoFetchService.FetchAllAsync()).Fetched == 1);
+        Assert.True(AutoFetchService.IsPaused);
+        Assert.Single(_reports);
+
+        AccessPolicy.UsePolicyReaderForTests(name => name == "DisableNetwork");
+        try
+        {
+            Assert.True((await AutoFetchService.FetchAllAsync()).NetworkDisabled);
+        }
+        finally
+        {
+            AccessPolicy.UsePolicyReaderForTests(_ => false);
+        }
+    }
+
+    [Fact]
     public void The_timer_follows_the_settings()
     {
         Assert.Equal(10, new AppSettings().AutoFetchMinutes);

@@ -33,6 +33,7 @@ public sealed class StagingPanel : UserControl
     private string _savedSummary = "";
     private string _savedDescription = "";
     private int _amendVersion;
+    private bool _busy;
 
     public StagingPanel(string root)
     {
@@ -218,6 +219,13 @@ public sealed class StagingPanel : UserControl
         UpdateCommitState();
     }
 
+    /// <summary>A write of the view runs: the commit button waits for it (a second Ctrl/Cmd+Enter must not start a second commit).</summary>
+    public void SetBusy(bool busy)
+    {
+        _busy = busy;
+        UpdateCommitState();
+    }
+
     /// <summary>Commits as the button does (when it is enabled).</summary>
     public void RequestCommit()
     {
@@ -249,7 +257,7 @@ public sealed class StagingPanel : UserControl
         var amend = AmendBox.IsChecked == true;
         var conflicts = Status?.Conflicted.Count ?? 0;
         var merging = Status?.Operation == RepositoryOperation.Merge;
-        CommitButton.IsEnabled = length > 0 && conflicts == 0 && (staged > 0 || amend || merging);
+        CommitButton.IsEnabled = !_busy && length > 0 && conflicts == 0 && (staged > 0 || amend || merging);
         var text = amend
             ? staged > 0 ? $"Amend mit {Texts.Count(staged, "Datei", "Dateien")}" : "Commit ändern"
             : staged > 0 ? $"{Texts.Count(staged, "Datei", "Dateien")} committen" : merging ? "Merge committen" : "Commit";

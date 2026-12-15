@@ -74,12 +74,17 @@ internal sealed class ConflictEditorWindow : MatWindow
     private ConflictFile? _file;
     private ConflictChoice[] _choices = [];
     private string _composed = "";
+    private string _initial = "";
     private int _current = -1;
+    private bool _discardConfirmed;
+    private bool _asking;
 
     public ConflictEditorWindow(string root, string path)
     {
         _root = root;
         _path = path.Replace('\\', '/');
+        ConfirmDiscard = () => ConfirmDialog.AskAsync(this, "Änderungen verwerfen?",
+            $"Deine Auswahl und die Änderungen im Ergebnis für „{System.IO.Path.GetFileName(_path)}“ gehen verloren.", "Verwerfen", isDestructive: true);
         Title = $"Konflikt lösen – {System.IO.Path.GetFileName(_path)}";
         Width = 1120;
         Height = 820;
@@ -98,7 +103,7 @@ internal sealed class ConflictEditorWindow : MatWindow
         _save.IsEnabled = false;
         _save.Click += async (_, _) => await SaveAsync();
         _cancel.IsCancel = true;
-        _cancel.Click += (_, _) => Close();
+        _cancel.Click += async (_, _) => await CancelAsync();
         _next.Click += (_, _) => NextConflict();
         _allOurs.Click += (_, _) => ChooseAll(ConflictChoice.Ours);
         _allTheirs.Click += (_, _) => ChooseAll(ConflictChoice.Theirs);
@@ -172,6 +177,59 @@ internal sealed class ConflictEditorWindow : MatWindow
     /// <summary>The message shown (tests).</summary>
     internal string? MessageText => _message.Text;
 
+    /// <summary>A choice was made or the result was edited: closing without saving asks first.</summary>
+    public bool HasUnsavedWork => !Resolved && _file is not null
+        && (_choices.Any(choice => choice != ConflictChoice.Unresolved) || ResultText.Replace("\r\n", "\n", StringComparison.Ordinal) != _initial);
+
+    /// <summary>Asks before the choices and edits are thrown away (tests answer instead of the dialog).</summary>
+    internal Func<Task<bool>> ConfirmDiscard { get; set; }
+
+    /// <summary>
+    /// Abbrechen / Esc: closes – after asking when there is unsaved work (the window's X asks too). True when the window closes.
+    /// </summary>
+    public async Task<bool> CancelAsync()
+    {
+        if (HasUnsavedWork && !_discardConfirmed)
+        {
+            if (_asking)
+            {
+                return false;
+            }
+
+            _asking = true;
+            try
+            {
+                if (!await ConfirmDiscard())
+                {
+                    return false;
+                }
+            }
+            finally
+            {
+                _asking = false;
+            }
+
+            _discardConfirmed = true;
+        }
+
+        Close();
+        return true;
+    }
+
+    /// <inheritdoc />
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        base.OnClosing(e);
+        // the person closes the window (X, Alt+F4) with unsaved work: ask first; a close of the app or the owner, or one in code, does not ask
+        if (e.Cancel || e.IsProgrammatic || e.CloseReason != WindowCloseReason.WindowClosing || _discardConfirmed || !HasUnsavedWork)
+        {
+            return;
+        }
+
+        e.Cancel = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = CancelAsync());
+    }
+
     /// <summary>Reads the file and its conflict (errors show in the window).</summary>
     public async Task LoadAsync()
     {
@@ -203,6 +261,7 @@ internal sealed class ConflictEditorWindow : MatWindow
             _choices = new ConflictChoice[file.Regions.Count];
             BuildCards();
             Compose();
+            _initial = _composed;
             NextConflict();
         }
         catch (Exception exception) when (exception is GitException or BusinessException or IOException)

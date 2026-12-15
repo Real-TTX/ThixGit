@@ -18,6 +18,8 @@ public sealed class OperationBanner : Border
     private readonly MatIcon _icon = new() { Icon = "alert", Size = 18, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _title = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _detail = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    private bool _busy;
+    private bool _canContinue = true;
 
     public OperationBanner()
     {
@@ -60,6 +62,19 @@ public sealed class OperationBanner : Border
 
     public event EventHandler? AbortRequested;
 
+    /// <summary>A write of the view runs (a pull --rebase, a commit …): Fortsetzen / Überspringen / Abbrechen wait for it.</summary>
+    public void SetBusy(bool busy)
+    {
+        _busy = busy;
+        ApplyEnabled();
+    }
+
+    private void ApplyEnabled()
+    {
+        ContinueButton.IsEnabled = !_busy && _canContinue;
+        SkipButton.IsEnabled = AbortButton.IsEnabled = !_busy;
+    }
+
     public void Update(WorkingTreeStatus status)
     {
         var operation = status.Operation;
@@ -83,7 +98,8 @@ public sealed class OperationBanner : Border
         _detail.Text = conflicts > 0
             ? $"{Texts.Count(conflicts, "Konflikt", "Konflikte")} – lös sie rechts, dann „Fortsetzen“."
             : operation == RepositoryOperation.Merge ? "Alle Konflikte gelöst – „Fortsetzen“ committet den Merge." : "Keine Konflikte mehr – „Fortsetzen“ macht weiter.";
-        ContinueButton.IsEnabled = conflicts == 0;
+        _canContinue = conflicts == 0;
+        ApplyEnabled();
         ToolTip.SetTip(ContinueButton, conflicts > 0 ? "Erst alle Konflikte lösen" : "Fortsetzen");
         SkipButton.IsVisible = operation is RepositoryOperation.Rebase or RepositoryOperation.RebaseInteractive or RepositoryOperation.CherryPick or RepositoryOperation.Revert;
     }

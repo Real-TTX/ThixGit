@@ -479,6 +479,13 @@ public sealed class AccountForm : UserControl
             : "Bleibt geschützt auf diesem Computer (Windows: DPAPI, macOS: Schlüsselbund) und geht nie in die Cloud.";
         _token.Watermark = hasToken ? "●●●●●●●● (gespeichert)" : "Token einfügen";
         _forgetToken.IsVisible = hasToken;
+        if (!hasToken)
+        {
+            // nothing left to remove (e.g. "Verbindung testen" saved the removal): a hidden tick must not keep the token box locked
+            _forgetToken.IsChecked = false;
+            _token.IsEnabled = true;
+        }
+
         _testButton.IsEnabled = !AccessPolicy.IsNetworkDisabled;
     }
 

@@ -124,6 +124,8 @@ public sealed partial class CommitGraphView
             return;
         }
 
+        ItemClicked?.Invoke(this, entry);
+
         if (hit.Chip is { IsDraggable: true } chip)
         {
             _drag = new DragState(chip, hit.Index, point, Math.Min(ChipMaxText, MeasureChipText(chip)));
@@ -250,6 +252,14 @@ public sealed partial class CommitGraphView
             return;
         }
 
+        // the menu key or Shift+F10: the menu of the selected row, at the row (without a mouse every action of the graph is reachable)
+        if (e.Key == Key.Apps || (e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.Shift))
+        {
+            OpenContextMenuOfSelection();
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.Escape && _drag is not null)
         {
             _drag = null;
@@ -275,6 +285,20 @@ public sealed partial class CommitGraphView
 
         Select(Math.Clamp(index, 0, _items.Count - 1), scroll: true);
         e.Handled = true;
+    }
+
+    /// <summary>Raises <see cref="ContextRequested"/> for the selected row (the first one when nothing is selected), scrolled into view.</summary>
+    public void OpenContextMenuOfSelection()
+    {
+        if (_items.Count == 0)
+        {
+            return;
+        }
+
+        var index = _selectedSha is not null && _indexBySha.TryGetValue(_selectedSha, out var selected) ? selected : 0;
+        Select(index, scroll: true);
+        var top = Math.Clamp(RowTop(index), HeaderHeight, Math.Max(HeaderHeight, Bounds.Height - RowHeight));
+        ContextRequested?.Invoke(this, (_items[index], null, new Point(24, top + RowHeight)));
     }
 
     private void MoveDrag(DragState drag, Point point)

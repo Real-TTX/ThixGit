@@ -340,6 +340,40 @@ public sealed class DiffUiTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public async Task A_history_load_that_ends_late_never_replaces_the_newer_one()
+    {
+        using var repo = await NewRepoAsync();
+        for (var index = 0; index < 12; index++)
+        {
+            await CommitAsync(repo, $"A {index}", ("a.txt", $"{index}\n"));
+        }
+
+        var onlyB = await CommitAsync(repo, "B", ("b.txt", "b\n"));
+        var history = new FileHistoryView(repo.Root);
+        var window = Show(history, 1100, 600);
+
+        // a.txt first (slow), b.txt right after: whatever ends last, b.txt stays – the older load says it was dropped
+        var slow = history.LoadAsync("a.txt");
+        var fast = history.LoadAsync("b.txt");
+        Assert.True(await fast);
+        Assert.False(await slow);
+        Assert.Equal("b.txt", history.Path);
+        Assert.Equal([onlyB], history.Commits.Select(commit => commit.Sha));
+
+        // the pane: a history replaced by another before it came is not shown, nor its count
+        var pane = new DiffPane(repo.Root);
+        window.Content = pane;
+        var first = pane.ShowHistoryAsync("a.txt");
+        var second = pane.ShowHistoryAsync("b.txt");
+        await Task.WhenAll(first, second);
+        Settle(window);
+        Assert.Equal("b.txt", pane.HistoryView.Path);
+        Assert.Equal([onlyB], pane.HistoryView.Commits.Select(commit => commit.Sha));
+        Assert.Null(pane.MessageText);
+        window.Close();
+    }
+
     // ---- conflict editor ----------------------------------------------------------------------------------------------
 
     /// <summary>A merge of "feature" into main that conflicts in two places of konflikt.txt.</summary>
@@ -413,6 +447,57 @@ public sealed class DiffUiTests
         await window.SaveAsync();
         Assert.Empty((await StatusAsync(repo)).Conflicted);
         Assert.Equal("von Hand gelöst\n", repo.Read("konflikt.txt"));
+    }
+
+    [AvaloniaFact]
+    public async Task Closing_the_conflict_editor_with_choices_made_asks_first()
+    {
+        using var repo = await ConflictAsync();
+        var window = ConflictEditorDialog.Create(repo.Root, "konflikt.txt");
+        await window.LoadAsync();
+        window.Show();
+        Settle(window);
+        var questions = 0;
+        var answer = false;
+        window.ConfirmDiscard = () =>
+        {
+            questions++;
+            return Task.FromResult(answer);
+        };
+
+        // with a choice Abbrechen asks first, and "no" keeps the work
+        window.Choose(0, ConflictChoice.Theirs);
+        Settle(window);
+        Assert.True(window.HasUnsavedWork);
+        Assert.False(await window.CancelAsync());
+        Assert.Equal(1, questions);
+        Assert.True(window.IsVisible);
+        Assert.Equal(ConflictChoice.Theirs, window.Choices[0]);
+
+        // a close in code never asks (the snapshots, the self test, after saving); the window's X goes the way of Abbrechen
+        window.Close();
+        Settle(window);
+        Assert.False(window.IsVisible);
+        Assert.Equal(1, questions);
+
+        var again = ConflictEditorDialog.Create(repo.Root, "konflikt.txt");
+        await again.LoadAsync();
+        again.Show();
+        Settle(again);
+        again.ConfirmDiscard = () =>
+        {
+            questions++;
+            return Task.FromResult(true);
+        };
+        Assert.False(again.HasUnsavedWork);
+        again.ResultText = again.ResultText.Replace("B-main", "B-von-Hand", StringComparison.Ordinal);
+        Settle(again);
+        Assert.True(again.HasUnsavedWork);
+        Assert.True(await again.CancelAsync());
+        Settle(again);
+        Assert.Equal(2, questions);
+        Assert.False(again.IsVisible);
+        Assert.Contains("<<<<<<<", repo.Read("konflikt.txt")); // nothing was saved
     }
 
     [AvaloniaFact]

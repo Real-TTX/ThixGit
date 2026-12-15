@@ -29,11 +29,24 @@ internal static class SettingsStore
     }
 
     /// <summary>Changes the settings in one step and saves them; returns the new settings.</summary>
-    public static AppSettings Update(Func<AppSettings, AppSettings> change)
+    public static AppSettings Update(Func<AppSettings, AppSettings> change) => Update(change, out _);
+
+    /// <summary>
+    /// Changes the settings in one step under the lock (<paramref name="change"/> gets the latest settings, so a change of another thread is
+    /// never written back stale) and saves them – unless nothing changed (<paramref name="changed"/> false, the file stays untouched).
+    /// </summary>
+    public static AppSettings Update(Func<AppSettings, AppSettings> change, out bool changed)
     {
         lock (Gate)
         {
-            var settings = change(_cache ??= Load());
+            var current = _cache ??= Load();
+            var settings = change(current);
+            changed = !Equals(settings, current);
+            if (!changed)
+            {
+                return current;
+            }
+
             Save(settings);
             _cache = settings;
             return settings;
