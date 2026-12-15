@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.IO.Pipes;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 
 namespace ThixGit.Core.Infrastructure;
@@ -202,6 +204,14 @@ public sealed class AskpassPipe : IDisposable
         catch (Exception exception) when (exception is IOException or TimeoutException or UnauthorizedAccessException or OperationCanceledException
                                               or InvalidDataException or DecoderFallbackException)
         {
+            // git shows a helper's error output: why ThixGit could not answer (never a secret)
+            try
+            {
+                Console.Error.WriteLine($"ThixGit credential helper: no answer from ThixGit ({exception.GetType().Name}: {exception.Message})");
+            }
+            catch (IOException)
+            {
+            }
         }
 
         return 0;
@@ -230,16 +240,45 @@ public sealed class AskpassPipe : IDisposable
 
     private static async Task<string?> AskAsync(string pipeName, string request, CancellationToken cancellationToken)
     {
-        await using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        // Windows checks the server's owner itself (EnsureServerOfThisUser): .NET's CurrentUserOnly compares it with the token's *owner*,
+        // which differs between an elevated ThixGit (owner Administrators) and a helper git starts through its sh (MSYS sets the user)
+        var options = PipeOptions.Asynchronous | (OperatingSystem.IsWindows() ? PipeOptions.None : PipeOptions.CurrentUserOnly);
+        await using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, options);
         using (var connect = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         {
             connect.CancelAfter(ConnectTimeout);
             await client.ConnectAsync(connect.Token);
         }
 
+        if (OperatingSystem.IsWindows())
+        {
+            EnsureServerOfThisUser(client);
+        }
+
         await WriteFrameAsync(client, request, cancellationToken);
         return await ReadFrameAsync(client, cancellationToken);
     }
+
+    /// <summary>Windows: the pipe must belong to this user (or, for an elevated user, to the Administrators the elevated ThixGit owns it as).</summary>
+    [SupportedOSPlatform("windows")]
+    private static void EnsureServerOfThisUser(NamedPipeClientStream client)
+    {
+        var owner = client.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+        using var identity = WindowsIdentity.GetCurrent();
+        if (!IsTrustedOwner(owner, identity.User, identity.Owner, new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)))
+        {
+            throw new UnauthorizedAccessException("The askpass pipe belongs to another user.");
+        }
+    }
+
+    /// <summary>
+    /// Whom the pipe may belong to: this user, the owner this process's token gives new objects, or – when this user is an elevated
+    /// administrator – the Administrators group (only an administrator can create an object owned by it). Never another user.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    internal static bool IsTrustedOwner(SecurityIdentifier? owner, SecurityIdentifier? user, SecurityIdentifier? tokenOwner, bool isElevatedAdministrator) =>
+        owner is not null
+        && (owner == user || owner == tokenOwner || (isElevatedAdministrator && owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid)));
 
     // ---- server ----------------------------------------------------------------------------------------------------
 

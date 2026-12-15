@@ -384,7 +384,8 @@ tests/ThixGit.Tests      CoreTests, SyncTests, UiTests, PagesUiTests, Repository
   `0.1.42-20261215` (main), nightly `nightly-43-20261215` (dev), local `local-20261215` (everything else).
 - Branches: `main` = release, `dev` = nightly. **Commits are authored by Matthias Schmoldt only – no co-author trailers, no other
   names, no "generated with" lines.**
-- `.github/workflows/desktop.yml` (the Test steps and the macOS packaging at most 30 minutes, `--blame-hang-timeout 10m`): Windows (test,
+- `.github/workflows/desktop.yml` (the Test steps and the macOS packaging at most 30 minutes; no `--blame-hang` – the watcher tests
+  failed under it): Windows (test,
   publish win-x64 single file = `ThixGitSetup.exe`, self test), macOS (test, publish
   osx-arm64 + osx-x64, `package-macos.sh` → dmg/zip), publish (manifest `thixgit-update.json` with `installer`, rolling releases
   `release-channel` / `nightly-channel`, versioned release `v<version>` on main). GitHub Actions must be enabled for the repository

@@ -201,6 +201,29 @@ public sealed class CredentialTests : IDisposable
     }
 
     [Fact]
+    public void On_Windows_the_pipe_must_belong_to_this_user()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return; // Unix: the socket's peer user is checked (CurrentUserOnly)
+        }
+
+        var user = new System.Security.Principal.SecurityIdentifier("S-1-5-21-1000-2000-3000-1001");
+        var other = new System.Security.Principal.SecurityIdentifier("S-1-5-21-1000-2000-3000-1002");
+        var administrators = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid, null);
+
+        // the same user; an elevated ThixGit owns its pipe as Administrators, a helper git starts through its sh has the user as owner
+        Assert.True(AskpassPipe.IsTrustedOwner(user, user, user, isElevatedAdministrator: false));
+        Assert.True(AskpassPipe.IsTrustedOwner(administrators, user, user, isElevatedAdministrator: true));
+        Assert.True(AskpassPipe.IsTrustedOwner(administrators, user, administrators, isElevatedAdministrator: true));
+
+        // never another user, never Administrators for a user who is not elevated, never nobody
+        Assert.False(AskpassPipe.IsTrustedOwner(other, user, user, isElevatedAdministrator: true));
+        Assert.False(AskpassPipe.IsTrustedOwner(administrators, user, user, isElevatedAdministrator: false));
+        Assert.False(AskpassPipe.IsTrustedOwner(null, user, user, isElevatedAdministrator: true));
+    }
+
+    [Fact]
     public void The_credential_helper_asks_the_app_for_get_and_ignores_store_and_erase()
     {
         var requests = new List<string>();

@@ -111,10 +111,11 @@ jobs:
 
       # Store, settings and policies, sync against an in-memory cloud, setup and updates, and the UI rendered headless.
       # A hanging test (a headless dispatcher waiting, a git child that does not end) must not hold the runner and the branch's queue for
-      # the 6-hour job limit: the step ends after 30 minutes (~8 today), --blame-hang writes a dump of a test that hangs for 10 minutes.
+      # the 6-hour job limit: the step ends after 30 minutes (~8 today). No --blame-hang: under its data collector the timing-sensitive
+      # watcher tests failed on the runners (three runs in a row, never without it).
       - name: Test
         timeout-minutes: 30
-        run: dotnet test tests/ThixGit.Tests/ThixGit.Tests.csproj -c Release --no-build --logger GitHubActions --blame-hang --blame-hang-timeout 10m
+        run: dotnet test tests/ThixGit.Tests/ThixGit.Tests.csproj -c Release --no-build --logger GitHubActions
         env:
           THIXGIT_SCREENSHOTS: ${{ github.workspace }}/screenshots
 
@@ -174,7 +175,7 @@ jobs:
       # The same tests as on Windows, here with the macOS defaults (Keychain, LaunchAgent). At most 30 minutes (~13 today), see Windows.
       - name: Test
         timeout-minutes: 30
-        run: dotnet test tests/ThixGit.Tests/ThixGit.Tests.csproj -c Release --no-build --logger GitHubActions --blame-hang --blame-hang-timeout 10m
+        run: dotnet test tests/ThixGit.Tests/ThixGit.Tests.csproj -c Release --no-build --logger GitHubActions
         env:
           THIXGIT_SCREENSHOTS: ${{ github.workspace }}/screenshots
 
