@@ -320,7 +320,15 @@ public sealed class CredentialTests : IDisposable
         SaveAccount("Firma", HostingKind.Gitea, "https://git.firma.de", "anna", "tök-123");
         CredentialService.Start(executable);
 
-        var result = await GitCli.RunAsync(repo.Root, ["credential", "fill"], new GitRunOptions { Input = "protocol=https\nhost=git.firma.de\n\n", Timeout = TimeSpan.FromMinutes(1) });
+        var result = await GitCli.RunAsync(repo.Root, ["credential", "fill"], new GitRunOptions
+        {
+            Input = "protocol=https\nhost=git.firma.de\n\n",
+            Timeout = TimeSpan.FromMinutes(1),
+            Check = false,
+            Environment = new Dictionary<string, string> { ["GIT_TRACE"] = "1" },
+        });
+        Assert.True(result.Succeeded, $"git credential fill failed ({result.ExitCode}):\n{result.Error}\nhelper: {GitCli.Environment(new GitRunOptions()).GetValueOrDefault("GIT_CONFIG_VALUE_0")}\n" +
+                                      $"count: {GitCli.Environment(new GitRunOptions()).GetValueOrDefault("GIT_CONFIG_COUNT")}, git: {GitLocator.Current?.Path} {GitLocator.Current?.Version}");
         Assert.Contains("username=anna\n", result.Output);
         Assert.Contains("password=tök-123\n", result.Output);
 
