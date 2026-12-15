@@ -244,7 +244,7 @@ public sealed class RepositoryServiceTests : IDisposable
         RepositoryService.MarkOpened(Guid.NewGuid()); // gone: nothing
 
         RepositoryService.RememberOpenRepositories([_root, _root + Path.DirectorySeparatorChar, Path.Combine(_repo.Base, "zwei"), " "], _root);
-        Assert.Equal([_root, Path.Combine(_repo.Base, "zwei")], SettingsService.Get().OpenRepositories);
+        Assert.Equal([_root, GitParsers.NormalizePath(Path.Combine(_repo.Base, "zwei"))], SettingsService.Get().OpenRepositories); // as git writes it (macOS: /private/var)
         Assert.Equal(_root, SettingsService.Get().LastSelectedRepository);
 
         Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Git"), RepositoryService.CloneFolder());

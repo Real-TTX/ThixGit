@@ -342,18 +342,8 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         }
     }
 
-    internal static bool SamePath(string left, string right)
-    {
-        static string Normalize(string path) => Path.GetFullPath(path).Replace('\\', '/').TrimEnd('/');
-        try
-        {
-            return string.Equals(Normalize(left), Normalize(right), OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
-        }
-        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return false;
-        }
-    }
+    /// <summary>One folder however it is spelt (symbolic links resolved on macOS, GitParsers.SamePath).</summary>
+    internal static bool SamePath(string left, string right) => GitParsers.SamePath(left, right);
 
     // ---- graph, sidebar, panels -------------------------------------------------------------------------------------------
 

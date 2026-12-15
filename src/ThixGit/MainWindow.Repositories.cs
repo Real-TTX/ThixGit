@@ -171,13 +171,8 @@ public partial class MainWindow
         ShowTab(_tabs[((index + step) % _tabs.Count + _tabs.Count) % _tabs.Count]);
     }
 
-    /// <summary>A folder as the tabs compare it: full, without a trailing separator.</summary>
-    private static string NormalizeRoot(string root)
-    {
-        var full = Path.GetFullPath(root.Trim());
-        var trimmed = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        return trimmed.Length == 0 || trimmed.EndsWith(':') ? full : trimmed;
-    }
+    /// <summary>A folder as the tabs compare it: full, without a trailing separator, symbolic links resolved on macOS (as git prints it).</summary>
+    private static string NormalizeRoot(string root) => GitParsers.NormalizePath(root.Trim());
 
     private RepositoryTab? Find(string root)
     {
