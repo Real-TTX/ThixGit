@@ -155,11 +155,14 @@ public sealed class WatcherTests : IDisposable
         File.Delete(Path.Combine(_repo.Root, ".git", "index.lock"));
         Assert.Empty(Drain());
 
-        // index + ref + work tree: one burst says All; macOS' FSEvents may deliver the work-tree file a debounce earlier (Status, then All)
+        // index + ref + work tree: one burst says All. A slow machine may split the commit over several debounces (macOS' FSEvents: the
+        // work-tree file first; a CI runner: the ref last) – what counts is that the reader is told about both the status and the refs.
         _repo.Commit("Zweiter", ("a.txt", "2\n"));
         var kinds = Drain();
-        Assert.Equal(RepositoryChangeKind.All, kinds.LastOrDefault());
-        Assert.All(kinds.SkipLast(1), kind => Assert.Equal(RepositoryChangeKind.Status, kind));
+        Assert.NotEmpty(kinds);
+        Assert.All(kinds, kind => Assert.Contains(kind, new[] { RepositoryChangeKind.Status, RepositoryChangeKind.Refs, RepositoryChangeKind.Head, RepositoryChangeKind.All }));
+        Assert.True(kinds.Contains(RepositoryChangeKind.All) || (kinds.Contains(RepositoryChangeKind.Status) && kinds.Contains(RepositoryChangeKind.Refs)),
+            $"status and refs not both reported: {string.Join(", ", kinds)}");
     }
 
     [Fact]
