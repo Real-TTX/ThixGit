@@ -152,11 +152,35 @@ internal static class SelfTest
             var window = new MainWindow();
             window.Show();
             await Settle();
-            Ensure(window.CurrentPage == window.RepositoriesPage && window.RepositoriesPage.Message is not null, "the repositories page is not shown");
+            Ensure(window.IsGitMissing ? window.CurrentPage == window.GitSetupPage : window.CurrentPage == window.RepositoriesPage, "the repositories page is not shown");
+            window.RepositoriesPage.ShowNew();
+            await Settle();
+            window.RepositoriesPage.ShowList();
             window.ShowProfiles();
             await Settle();
+            window.ProfilesPage.ShowNew();
+            await Settle();
+            window.ProfilesPage.ShowList();
             window.ShowAccounts();
             await Settle();
+            window.AccountsPage.ShowNew(HostingKind.Gitea);
+            await Settle();
+            window.AccountsPage.ShowList();
+            window.ApplyGitInstallation(null);
+            await Settle();
+            Ensure(window.CurrentPage == window.GitSetupPage, "the page Git einrichten is not shown without git");
+            window.ApplyGitInstallation(GitService.Installation);
+            await Settle();
+            foreach (var shell in new Dialogs.ShellDialog[]
+                     {
+                         new Dialogs.CloneDialog("https://example.com/team/demo.git"), new Dialogs.InitDialog(),
+                         new Dialogs.CredentialDialog(new Core.Git.CredentialPrompt("Password for 'https://anna@example.com': ", "example.com", true, false)),
+                     })
+            {
+                shell.Show();
+                await Settle();
+                shell.Close();
+            }
             foreach (var tab in new[] { Pages.SettingsPage.GeneralTab, Pages.SettingsPage.GitTab, Pages.SettingsPage.AppearanceTab, Pages.SettingsPage.CloudTab, Pages.SettingsPage.UpdatesTab, Pages.SettingsPage.AdvancedTab })
             {
                 window.ShowSettings(tab);

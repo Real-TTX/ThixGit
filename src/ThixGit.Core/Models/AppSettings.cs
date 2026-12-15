@@ -46,6 +46,41 @@ public sealed record AppSettings
     /// </summary>
     public string CloneFolder { get; init; } = "";
 
+    /// <summary>What "Pull" does by default (the toolbar's main button): merge, rebase or fast-forward only.</summary>
+    public Git.PullMode PullMode { get; init; } = Git.PullMode.Merge;
+
+    /// <summary>Fetch removes remote branches that are gone on the remote (--prune).</summary>
+    public bool PruneOnFetch { get; init; } = true;
+
+    /// <summary>The first branch of a new repository ("Neues Repository …").</summary>
+    public string DefaultBranchName { get; init; } = "main";
+
+    // ---- Appearance (Einstellungen › Darstellung) ------------------------------------------------------------------
+
+    /// <summary>Dates in the graph and the details as "14.12.2026, 09:14" instead of "vor 3 Std.".</summary>
+    public bool UseAbsoluteDates { get; init; }
+
+    /// <summary>The graph shows the remote branches (their chips and their commits).</summary>
+    public bool GraphShowRemoteBranches { get; init; } = true;
+
+    /// <summary>The graph shows the tags.</summary>
+    public bool GraphShowTags { get; init; } = true;
+
+    /// <summary>The graph shows the stashes.</summary>
+    public bool GraphShowStashes { get; init; } = true;
+
+    /// <summary>A diff opens side by side (else unified, one below the other).</summary>
+    public bool DiffSideBySide { get; init; }
+
+    /// <summary>Lines of context around a change in a diff.</summary>
+    public int DiffContextLines { get; init; } = 3;
+
+    /// <summary>Diffs ignore changes of white space.</summary>
+    public bool DiffIgnoreWhitespace { get; init; }
+
+    /// <summary>How many columns a tab takes in a diff.</summary>
+    public int DiffTabWidth { get; init; } = 4;
+
     // ---- Remembered -----------------------------------------------------------------------------------------------
 
     /// <summary>The repositories open as tabs on this computer (their roots, in tab order); restored at the next start.</summary>

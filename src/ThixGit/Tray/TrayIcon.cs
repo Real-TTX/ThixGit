@@ -9,7 +9,8 @@ namespace ThixGit.Tray;
 /// <summary>
 /// The icon in the notification area (Windows) or the menu bar (macOS), with MatDesktop's tray (TRAY-01 … TRAY-04): the menu in the order of
 /// every Mat tray – "ThixGit 1.0.0", the state in words, "ThixGit öffnen", "Einstellungen …", "Log-Ordner öffnen", "Update installieren …"
-/// while one waits, "Beenden". ThixGit's own items (the recent repositories, "Alle abrufen", pausing the auto fetch) come with the git step.
+/// while one waits, "Beenden" – and ThixGit's own items after "öffnen": the repositories opened last (a click opens their tab), "Alle abrufen"
+/// (one round of the auto fetch now) and "Auto-Fetch pausieren" / "fortsetzen".
 /// The state is the dot of the icon: ready green, the cloud signed out or unreachable amber.
 /// </summary>
 internal sealed class TrayIcon : IDisposable
@@ -33,6 +34,7 @@ internal sealed class TrayIcon : IDisposable
         _tray = new MatTray(app, _menu, Mark());
         _tray.MenuOpening += (_, _) => Update();
         SyncService.StatusChanged += OnSyncStatus;
+        DataEvents.Changed += OnDataChanged;
     }
 
     /// <summary>The model of the menu (MatTray builds the menu from it).</summary>
@@ -58,10 +60,13 @@ internal sealed class TrayIcon : IDisposable
     public void Dispose()
     {
         SyncService.StatusChanged -= OnSyncStatus;
+        DataEvents.Changed -= OnDataChanged;
         _tray.Dispose();
     }
 
     private void OnSyncStatus(object? sender, SyncStatus status) => PostRefresh();
+
+    private void OnDataChanged(object? sender, DataChange change) => PostRefresh();
 
     /// <summary>Something changed (any thread): the menu and the icon follow, once for many changes in a row.</summary>
     private void PostRefresh()
@@ -92,5 +97,70 @@ internal sealed class TrayIcon : IDisposable
         _menu.TooltipText = status.State is CloudState.SignedOut or CloudState.Offline ? status.Message : "Bereit";
         _menu.InstallUpdate = _updateAvailable ? () => _app.ShowMainWindow(window => window.ShowSettings(Pages.SettingsPage.UpdatesTab)) : null;
         _menu.ClearOwn();
+
+        // the repositories opened last (on this computer): a click opens the window with that repository's tab
+        foreach (var record in RecentRepositories())
+        {
+            var shown = record;
+            _menu.AddOwn(record.Name, () => _app.ShowMainWindow(window => window.OpenRepository(shown)));
+        }
+
+        _menu.AddOwnSeparator();
+        _menu.AddOwn(IsFetching ? "Rufe ab …" : "Alle abrufen", AccessPolicy.IsNetworkDisabled || IsFetching ? null : () => _ = FetchAllAsync());
+        _menu.AddOwn(AutoFetchService.IsPaused ? "Auto-Fetch fortsetzen" : "Auto-Fetch pausieren", ToggleAutoFetch);
+    }
+
+    /// <summary>"Alle abrufen" runs right now (tests).</summary>
+    public bool IsFetching { get; private set; }
+
+    /// <summary>The repositories of the tray menu: on this computer, opened last first, at most <see cref="RecentCount"/>.</summary>
+    public static IReadOnlyList<Core.Models.RepositoryRecord> RecentRepositories() => RepositoryService.List()
+        .Where(record => record.LastOpened is not null && RepositoryService.ExistsHere(record))
+        .OrderByDescending(record => record.LastOpened)
+        .Take(RecentCount)
+        .ToList();
+
+    public const int RecentCount = 5;
+
+    /// <summary>"Auto-Fetch pausieren" / "fortsetzen".</summary>
+    public void ToggleAutoFetch()
+    {
+        AutoFetchService.IsPaused = !AutoFetchService.IsPaused;
+        Refresh();
+    }
+
+    /// <summary>"Alle abrufen": one round of the auto fetch now (the watched repositories); a notification says how it went.</summary>
+    public async Task FetchAllAsync()
+    {
+        if (IsFetching)
+        {
+            return;
+        }
+
+        IsFetching = true;
+        Refresh();
+        try
+        {
+            var paused = AutoFetchService.IsPaused;
+            AutoFetchService.IsPaused = false;
+            int fetched;
+            try
+            {
+                fetched = await AutoFetchService.FetchNowAsync();
+            }
+            finally
+            {
+                AutoFetchService.IsPaused = paused;
+            }
+
+            ShowNotification("Abgerufen", fetched == 0
+                ? "Kein offenes Repository zum Abrufen – öffne eins in ThixGit."
+                : $"{(fetched == 1 ? "1 Repository" : $"{fetched} Repositories")} abgerufen.");
+        }
+        finally
+        {
+            IsFetching = false;
+            Refresh();
+        }
     }
 }

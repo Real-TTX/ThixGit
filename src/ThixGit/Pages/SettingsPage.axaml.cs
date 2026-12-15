@@ -54,8 +54,7 @@ public partial class SettingsPage : UserControl
         SettingsService.Changed += (_, _) => Ui.Post(Load);
         SyncService.StatusChanged += (_, _) => Ui.Post(LoadCloud);
         UpdateCoordinator.Checked += (_, result) => ShowUpdateResult(result);
-        GitMessage.Show("Kommt gleich: das Git-Programm, automatisches Abrufen und die Vorgaben für neue Repositories.", InfoSeverity.Info);
-        AppearanceMessage.Show("Kommt gleich: Schrift und Farben des Commit-Graphen, Diff-Ansicht.", InfoSeverity.Info);
+        WireGitAndAppearance();
         Load();
     }
 
@@ -108,6 +107,7 @@ public partial class SettingsPage : UserControl
 
             DataFolderRow.Description = AppPaths.DataDirectory;
             LogFolderRow.Description = AppPaths.LogDirectory;
+            LoadGitAndAppearance(settings, locked);
             LoadCloud();
         }
         finally

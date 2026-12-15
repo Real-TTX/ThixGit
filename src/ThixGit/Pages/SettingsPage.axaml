@@ -20,30 +20,130 @@
                 <ToggleSwitch x:Name="AutostartSwitch" OnContent="" OffContent="" AutomationProperties.Name="Bei der Anmeldung starten" />
               </mat:MatSettingRow>
               <!-- "Anwendung ins Tray minimieren" (TrayBehavior: its description says what it does on this system) -->
-              <mat:MatSettingRow x:Name="TrayRow" Title="Anwendung ins Tray minimieren" BorderThickness="0">
+              <mat:MatSettingRow x:Name="TrayRow" Title="Anwendung ins Tray minimieren">
                 <ToggleSwitch x:Name="TraySwitch" OnContent="" OffContent="" AutomationProperties.Name="Anwendung ins Tray minimieren" />
+              </mat:MatSettingRow>
+              <!-- Where "Klonen" and "Neues Repository" put new repositories -->
+              <mat:MatSettingRow Title="Ordner für neue Repositories" x:Name="CloneFolderRow" BorderThickness="0"
+                                 Description="Hierhin klont ThixGit und legt neue Repositories an – jedes in einem eigenen Unterordner.">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <mat:MatFormField controls:FormErrors.Field="CloneFolder" Margin="0" MinWidth="300">
+                    <TextBox x:Name="CloneFolderBox" AutomationProperties.Name="Ordner für neue Repositories" />
+                  </mat:MatFormField>
+                  <Button x:Name="PickCloneFolderButton" Click="OnPickCloneFolderClick" VerticalAlignment="Top" AutomationProperties.Name="Ordner wählen">
+                    <controls:IconLabel Icon="folder-open" Text="Auswählen …" />
+                  </Button>
+                </StackPanel>
               </mat:MatSettingRow>
             </StackPanel>
           </TabItem>
 
-          <!-- ===== Git (the git program, auto fetch: the git step fills it) ===== -->
+          <!-- ===== Git: the git program, auto fetch, pull, defaults for new repositories ===== -->
           <TabItem x:Name="GitTabItem" Header="Git">
             <StackPanel>
-              <controls:InfoBar x:Name="GitMessage" />
+              <Border Theme="{StaticResource MatCard}" MaxWidth="680" HorizontalAlignment="Left" Margin="0,0,0,14">
+                <Grid ColumnDefinitions="Auto,*">
+                  <Border Width="44" Height="44" CornerRadius="12" Background="{DynamicResource Mat.AccentSoft}" VerticalAlignment="Top" Margin="0,0,16,0">
+                    <mat:MatIcon x:Name="GitStateIcon" Icon="git" Size="22" HorizontalAlignment="Center" Foreground="{DynamicResource Mat.AccentText}" />
+                  </Border>
+                  <StackPanel Grid.Column="1" Spacing="3">
+                    <TextBlock x:Name="GitVersionText" FontWeight="SemiBold" FontSize="{DynamicResource Mat.FontSizeLg}" TextWrapping="Wrap" />
+                    <SelectableTextBlock x:Name="GitPathText" FontFamily="{DynamicResource Mat.Mono}" FontSize="{DynamicResource Mat.FontSizeSm}"
+                                         Foreground="{DynamicResource Mat.TextMuted}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="GitMissingText" Theme="{StaticResource MatText.Muted}" TextWrapping="Wrap" IsVisible="False" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+              <controls:InfoBar x:Name="GitMessage" MaxWidth="680" HorizontalAlignment="Left" />
+              <StackPanel x:Name="GitInstallProgress" Spacing="6" IsVisible="False" MaxWidth="680" HorizontalAlignment="Left" Margin="0,0,0,12">
+                <ProgressBar x:Name="GitInstallBar" Theme="{StaticResource MatProgress}" Minimum="0" Maximum="100" />
+                <TextBlock x:Name="GitInstallText" Theme="{StaticResource MatText.Muted}" />
+              </StackPanel>
+
+              <mat:MatSettingRow Title="Git-Programm" Description="Leer: ThixGit sucht Git selbst (PATH, die üblichen Orte, das eigene MinGit).">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <mat:MatFormField controls:FormErrors.Field="GitPath" Margin="0" MinWidth="260">
+                    <TextBox x:Name="GitPathBox" Watermark="Automatisch" AutomationProperties.Name="Git-Programm" />
+                  </mat:MatFormField>
+                  <Button x:Name="LocateGitButton" Click="OnLocateGitClick" VerticalAlignment="Top">
+                    <controls:IconLabel Icon="search" Text="Suchen" />
+                  </Button>
+                </StackPanel>
+              </mat:MatSettingRow>
+              <mat:MatSettingRow x:Name="InstallGitRow" Title="Git installieren">
+                <Button x:Name="InstallGitButton" Click="OnInstallGitClick">
+                  <controls:IconLabel x:Name="InstallGitLabel" Icon="download" Text="MinGit herunterladen" />
+                </Button>
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="Automatisch abrufen" Description="Die offenen Repositories holen im Hintergrund, was neu ist (fetch); neue Commits auf deinem Upstream meldet ThixGit.">
+                <ComboBox x:Name="AutoFetchChoice" MinWidth="190" AutomationProperties.Name="Automatisch abrufen" />
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="Pull" Description="Was „Pull“ tut, wenn der Branch und sein Upstream auseinanderlaufen.">
+                <ComboBox x:Name="PullModeChoice" MinWidth="190" AutomationProperties.Name="Pull">
+                  <ComboBoxItem Content="Merge" />
+                  <ComboBoxItem Content="Rebase" />
+                  <ComboBoxItem Content="Nur Fast-Forward" />
+                </ComboBox>
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="Beim Abrufen aufräumen" Description="Remote-Branches, die es auf dem Server nicht mehr gibt, verschwinden auch hier (--prune).">
+                <ToggleSwitch x:Name="PruneSwitch" OnContent="" OffContent="" AutomationProperties.Name="Beim Abrufen aufräumen" />
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="Erster Branch neuer Repositories" BorderThickness="0" Description="Mit diesem Branch beginnt „Neues Repository …“.">
+                <mat:MatFormField controls:FormErrors.Field="DefaultBranchName" Margin="0" MinWidth="190">
+                  <TextBox x:Name="DefaultBranchBox" Watermark="main" AutomationProperties.Name="Erster Branch neuer Repositories" />
+                </mat:MatFormField>
+              </mat:MatSettingRow>
             </StackPanel>
           </TabItem>
 
           <!-- ===== Appearance ===== -->
           <TabItem x:Name="AppearanceTabItem" Header="Darstellung">
             <StackPanel>
-              <mat:MatSettingRow Title="Erscheinungsbild" BorderThickness="0">
-                <ComboBox x:Name="ThemeChoice" MinWidth="170" AutomationProperties.Name="Erscheinungsbild">
+              <mat:MatSettingRow Title="Erscheinungsbild">
+                <ComboBox x:Name="ThemeChoice" MinWidth="190" AutomationProperties.Name="Erscheinungsbild">
                   <ComboBoxItem Content="Wie das System" />
                   <ComboBoxItem Content="Hell" />
                   <ComboBoxItem Content="Dunkel" />
                 </ComboBox>
               </mat:MatSettingRow>
-              <controls:InfoBar x:Name="AppearanceMessage" Margin="0,12,0,0" />
+              <mat:MatSettingRow Title="Datumsangaben" Description="Im Graphen und in den Details: „vor 3 Std.“ oder „14.12.2026, 09:14“.">
+                <ComboBox x:Name="DatesChoice" MinWidth="190" AutomationProperties.Name="Datumsangaben">
+                  <ComboBoxItem Content="Relativ" />
+                  <ComboBoxItem Content="Absolut" />
+                </ComboBox>
+              </mat:MatSettingRow>
+
+              <TextBlock Text="Commit-Graph" Theme="{StaticResource MatText.SectionTitle}" Margin="0,22,0,4" />
+              <mat:MatSettingRow Title="Remote-Branches zeigen" Description="Die Branches der Remotes (origin/main …) mit ihren Commits.">
+                <ToggleSwitch x:Name="ShowRemotesSwitch" OnContent="" OffContent="" AutomationProperties.Name="Remote-Branches zeigen" />
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="Tags zeigen">
+                <ToggleSwitch x:Name="ShowTagsSwitch" OnContent="" OffContent="" AutomationProperties.Name="Tags zeigen" />
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="Stashes zeigen" BorderThickness="0">
+                <ToggleSwitch x:Name="ShowStashesSwitch" OnContent="" OffContent="" AutomationProperties.Name="Stashes zeigen" />
+              </mat:MatSettingRow>
+
+              <TextBlock Text="Diff" Theme="{StaticResource MatText.SectionTitle}" Margin="0,22,0,4" />
+              <mat:MatSettingRow Title="Ansicht" Description="Wie ein Diff sich öffnet – umschalten lässt es sich jederzeit.">
+                <ComboBox x:Name="DiffLayoutChoice" MinWidth="190" AutomationProperties.Name="Diff-Ansicht">
+                  <ComboBoxItem Content="Untereinander" />
+                  <ComboBoxItem Content="Nebeneinander" />
+                </ComboBox>
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="Kontextzeilen" Description="Unveränderte Zeilen um jede Änderung.">
+                <mat:MatFormField controls:FormErrors.Field="DiffContextLines" Margin="0">
+                  <NumericUpDown x:Name="ContextLinesBox" Minimum="0" Maximum="50" Increment="1" FormatString="0" MinWidth="140" AutomationProperties.Name="Kontextzeilen" />
+                </mat:MatFormField>
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="Leerzeichen ignorieren" Description="Änderungen, die nur Leerzeichen und Einrückung betreffen, fallen weg.">
+                <ToggleSwitch x:Name="IgnoreWhitespaceSwitch" OnContent="" OffContent="" AutomationProperties.Name="Leerzeichen ignorieren" />
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="Tabulatorbreite" BorderThickness="0" Description="So viele Zeichen breit ist ein Tabulator im Diff.">
+                <mat:MatFormField controls:FormErrors.Field="DiffTabWidth" Margin="0">
+                  <NumericUpDown x:Name="TabWidthBox" Minimum="1" Maximum="16" Increment="1" FormatString="0" MinWidth="140" AutomationProperties.Name="Tabulatorbreite" />
+                </mat:MatFormField>
+              </mat:MatSettingRow>
             </StackPanel>
           </TabItem>
 
