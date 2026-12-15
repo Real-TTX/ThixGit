@@ -163,7 +163,8 @@ public static partial class GitCli
         {
             await StopAsync(process).ConfigureAwait(false);
             Log.Info($"{commandLine}: {(cancellationToken.IsCancellationRequested ? "cancelled" : "timed out")} after {watch.ElapsedMilliseconds} ms");
-            if (!options.IsRead && workingDirectory is not null)
+            // a clone runs in the parent folder (which may lie in another repository); CloneAsync removes the half clone itself
+            if (!options.IsRead && workingDirectory is not null && arguments.FirstOrDefault() != "clone")
             {
                 await RemoveLeftLocksAsync(workingDirectory, started).ConfigureAwait(false);
             }
