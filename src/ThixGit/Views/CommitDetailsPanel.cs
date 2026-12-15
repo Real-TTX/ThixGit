@@ -54,11 +54,14 @@ public sealed class CommitDetailsPanel : UserControl
         _tree.Click += (_, _) => SetTree(true);
         Files.FileActivated += (_, file) => FileActivated?.Invoke(this, file);
 
+        OpenInTabButton.IsVisible = false;
+        OpenInTabButton.Click += (_, _) => OpenInTabRequested?.Invoke(this, EventArgs.Empty);
         var shaRow = new DockPanel { Children = { _caption } };
         DockPanel.SetDock(_caption, Dock.Left);
         _caption.Margin = new Thickness(0, 0, 10, 0);
-        DockPanel.SetDock(_copy, Dock.Right);
-        shaRow.Children.Add(_copy);
+        var shaButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { _copy, OpenInTabButton } };
+        DockPanel.SetDock(shaButtons, Dock.Right);
+        shaRow.Children.Add(shaButtons);
         shaRow.Children.Add(_sha);
 
         var names = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { _author, _authored, _committed } };
@@ -72,19 +75,22 @@ public sealed class CommitDetailsPanel : UserControl
 
         var header = new StackPanel
         {
-            Spacing = 12,
-            Margin = new Thickness(18, 16, 18, 12),
+            Spacing = 10,
+            Margin = new Thickness(18, 12, 14, 12),
             Children = { shaRow, _subject, _body, _person, _parentsRow },
         };
 
-        var filesHead = new DockPanel { Margin = new Thickness(18, 10, 12, 6) };
+        var filesHead = new DockPanel { Margin = new Thickness(18, 8, 12, 4) };
         var switches = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { _flat, _tree } };
         DockPanel.SetDock(switches, Dock.Right);
         filesHead.Children.Add(switches);
         filesHead.Children.Add(_filesSummary);
 
+        // the header takes at most half of the panel (a long message scrolls): the files keep their room below
+        var headerScroll = new ScrollViewer { Content = header, MaxHeight = 320, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        SizeChanged += (_, e) => headerScroll.MaxHeight = Math.Max(110, e.NewSize.Height * 0.5);
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*") };
-        layout.Children.Add(new ScrollViewer { Content = header, MaxHeight = 320, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        layout.Children.Add(headerScroll);
         var line = RepoUi.Line();
         Grid.SetRow(line, 1);
         layout.Children.Add(line);
@@ -111,6 +117,12 @@ public sealed class CommitDetailsPanel : UserControl
     public CommitDetails? Details { get; private set; }
 
     public ChangeList Files { get; } = new(ChangeListKind.Commit);
+
+    /// <summary>"In neuem Tab öffnen" beside "SHA kopieren" (shown where the details stand below the graph).</summary>
+    public Button OpenInTabButton { get; } = RepoUi.IconButton("external", "In neuem Tab öffnen", 26, 14);
+
+    /// <summary>"In neuem Tab öffnen" was clicked.</summary>
+    public event EventHandler? OpenInTabRequested;
 
     public string SubjectText => _subject.Text ?? "";
 

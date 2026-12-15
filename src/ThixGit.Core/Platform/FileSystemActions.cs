@@ -79,4 +79,77 @@ internal static class FileSystemActions
 
         Process.Start(new ProcessStartInfo(program, arguments) { UseShellExecute = OperatingSystem.IsWindows() })?.Dispose();
     }
+
+    /// <summary>
+    /// Opens a terminal in <paramref name="folder"/>: Windows – Windows Terminal (<c>wt.exe -d</c>) when it is installed, else PowerShell in the
+    /// folder; macOS – Terminal.app (<c>open -a Terminal</c>); Linux – x-terminal-emulator.
+    /// </summary>
+    public static void OpenTerminal(string folder)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            if (FindWindowsTerminal() is { } terminal)
+            {
+                if (ForTests is { } test)
+                {
+                    test("terminal", $"wt -d {folder}");
+                    return;
+                }
+
+                Process.Start(new ProcessStartInfo(terminal) { ArgumentList = { "-d", folder }, UseShellExecute = false })?.Dispose();
+                return;
+            }
+
+            if (ForTests is { } powershellTest)
+            {
+                powershellTest("terminal", $"powershell {folder}");
+                return;
+            }
+
+            Process.Start(new ProcessStartInfo("powershell.exe") { ArgumentList = { "-NoExit" }, WorkingDirectory = folder, UseShellExecute = true })?.Dispose();
+            return;
+        }
+
+        if (ForTests is { } other)
+        {
+            other("terminal", OperatingSystem.IsMacOS() ? $"Terminal {folder}" : $"x-terminal-emulator {folder}");
+            return;
+        }
+
+        if (OperatingSystem.IsMacOS())
+        {
+            Process.Start(new ProcessStartInfo("/usr/bin/open") { ArgumentList = { "-a", "Terminal", folder }, UseShellExecute = false })?.Dispose();
+            return;
+        }
+
+        Process.Start(new ProcessStartInfo("x-terminal-emulator") { WorkingDirectory = folder, UseShellExecute = false })?.Dispose();
+    }
+
+    /// <summary>Windows Terminal's launcher: the app execution alias in the user's WindowsApps folder or wt.exe on the PATH (null: not installed).</summary>
+    private static string? FindWindowsTerminal()
+    {
+        var alias = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "wt.exe");
+        if (File.Exists(alias))
+        {
+            return alias;
+        }
+
+        foreach (var folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                var candidate = Path.Combine(folder.Trim(), "wt.exe");
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+            catch (ArgumentException)
+            {
+                // a broken PATH entry: skip it
+            }
+        }
+
+        return null;
+    }
 }

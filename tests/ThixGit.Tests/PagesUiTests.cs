@@ -27,14 +27,18 @@ public sealed class PagesUiTests
     private static readonly string? ShotFolder = Environment.GetEnvironmentVariable("THIXGIT_SCREENSHOTS");
 
     [AvaloniaFact]
-    public void Open_repositories_are_entries_of_the_menu_kept_alive_closed_and_back_at_the_next_start()
+    public void One_repository_is_open_at_a_time_the_title_bar_picks_another_Ctrl_Tab_goes_back_and_it_returns_at_the_next_start()
     {
-        var other = "";
+        string other = "", third = "", fourth = "";
         using var repo = Repo(r =>
         {
             r.Commit("Erste Version", ("a.txt", "a\n"));
             other = r.Init("other");
             r.Commit(other, "Andere", ("b.txt", "b\n"));
+            third = r.Init("drei");
+            r.Commit(third, "Drei", ("c.txt", "c\n"));
+            fourth = r.Init("vier");
+            r.Commit(fourth, "Vier", ("d.txt", "d\n"));
             r.Git("checkout", "-b", "feature/login");
         });
         var first = Wait(RepositoryService.AddExistingAsync(repo.Root));
@@ -42,64 +46,137 @@ public sealed class PagesUiTests
         var window = Open();
         var page = window.RepositoriesPage;
         Assert.Equal(2, page.Table.Items.OfType<RepositoryRecord>().Count());
+        Assert.Equal(("Repository wählen", (string?)null), window.RepositoryHeader);
+        Assert.Equal("Mat.TextFaint", window.RepositoryDotState);
 
-        // "Öffnen" (double click) opens a tab: an entry under Repositories with its name and branch, the view as the page, watched by the auto fetch
+        // "Öffnen" (double click): the open repository – its name and branch in the title bar, its groups at the top of the menu
         Wait(window, page.OpenOrCloneAsync(first));
         var view = Assert.IsType<RepositoryView>(window.CurrentPage);
         Assert.True(SamePath(repo.Root, view.Root));
-        Assert.Equal(["Repositories", "repo", "Profile", "Konten"], window.NavItems.Select(item => item.Label));
-        Assert.True(window.NavItemOf(repo.Root)!.IsCurrent);
-        WaitUntil(window, () => window.BranchTextOf(repo.Root) == "feature/login");
+        Assert.Equal(["Repositories", "Profile", "Konten"], window.NavItems.Select(item => item.Label));
+        Assert.Same(view.Nav, window.Nav.RepositoryContent);
+        Assert.Null(window.Nav.Current); // the repository shows: no page item is current, its own tab is
+        WaitUntil(window, () => window.RepositoryHeader == ("repo", "feature/login") && window.RepositoryDotState == "Mat.Success");
+        Assert.True(view.Nav.HistoryItem.IsCurrent);
         Assert.Contains(AutoFetchService.WatchedRoots, root => SamePath(root, repo.Root));
         Assert.NotNull(RepositoryService.Get(first.Id)!.LastOpened);
+        Assert.True(SamePath(SettingsService.Get().CurrentRepository, repo.Root));
 
-        // a second tab; switching back shows the same view again (no reload)
-        window.OpenRepository(second);
+        // another page: the repository's part of the menu stays, nothing of it is current; a click on "Verlauf" brings the repository back
+        window.ShowProfiles();
+        Assert.False(view.Nav.HistoryItem.IsCurrent);
+        Assert.True(window.ProfilesNavItem.IsCurrent);
+        view.Nav.HistoryItem.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Same(view, window.CurrentPage);
+        Assert.True(view.Nav.HistoryItem.IsCurrent);
+        Assert.False(window.ProfilesNavItem.IsCurrent);
+
+        // the picker: Ctrl/Cmd+O opens it, Escape closes it; it lists both, the open one ticked
+        window.Activate();
+        window.KeyPressQwerty(PhysicalKey.O, CommandModifier);
         Settle(window);
-        Assert.Equal(["Repositories", "repo", "other", "Profile", "Konten"], window.NavItems.Select(item => item.Label));
+        Assert.True(window.IsPickerOpen);
+        Assert.Equal(2, window.RepositoryPicker.Shown.Count);
+        Assert.False(window.RepositoryPicker.SearchBox.IsVisible); // few repositories: no search box
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Settle(window);
+        Assert.False(window.IsPickerOpen);
+
+        // a click on the title bar's button opens it; choosing another repository switches (the first view stays alive)
+        Click(window.RepositoryPickerButton);
+        Settle(window);
+        Assert.True(window.IsPickerOpen);
+        window.RepositoryPicker.Choose(window.RepositoryPicker.Shown.Single(record => record.Id == second.Id));
+        Settle(window);
+        Assert.False(window.IsPickerOpen);
         Assert.Same(window.ViewOf(other), window.CurrentPage);
-        window.NavItemOf(repo.Root)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitUntil(window, () => window.RepositoryHeader.Name == "other");
+        Assert.Same(window.ViewOf(other)!.Nav, window.Nav.RepositoryContent);
+        Assert.Same(view, window.ViewOf(repo.Root));
+        Assert.False(view.IsDetached);
+        Assert.True(SamePath(SettingsService.Get().CurrentRepository, other));
+
+        // Ctrl+Tab: back to the one used before – the same view, not loaded again
+        var loads = view.LoadCount;
+        window.KeyPress(Key.Tab, RawInputModifiers.Control, PhysicalKey.Tab, null);
         Settle(window);
         Assert.Same(view, window.CurrentPage);
-        Assert.Same(view, window.OpenRepository(first));
-        Assert.Equal(2, window.OpenRepositories.Count);
+        Assert.Equal(loads, view.LoadCount);
+        Assert.Equal([Normalize(repo.Root), Normalize(other)], window.OpenRepositories.Select(Normalize));
 
-        // remembered: the tabs in their order and the one shown
-        var remembered = SettingsService.Get();
-        Assert.Equal(2, remembered.OpenRepositories.Count);
-        Assert.True(SamePath(remembered.LastSelectedRepository, repo.Root));
-
-        // the next start brings them back, with the one shown last
+        // the next start brings the open repository back
         var again = Open();
-        Assert.Equal(new[] { repo.Root, other }.Select(Normalize), again.OpenRepositories.Select(Normalize));
+        Assert.True(SamePath(again.CurrentRepository!, repo.Root));
         Assert.Same(again.ViewOf(repo.Root), again.CurrentPage);
+        again.IsExiting = true;
         again.Close();
 
-        // Ctrl/Cmd+W closes the tab shown: its neighbour shows, the auto fetch lets go
-        window.Activate();
-        window.KeyPressQwerty(PhysicalKey.W, CommandModifier);
+        // at most three views stay alive: the oldest is let go of (no watcher, no auto fetch)
+        var otherView = window.ViewOf(other)!;
+        window.OpenRepository(third);
+        window.OpenRepository(fourth);
         Settle(window);
-        Assert.Equal([Normalize(other)], window.OpenRepositories.Select(Normalize));
-        Assert.Same(window.ViewOf(other), window.CurrentPage);
-        Assert.DoesNotContain(AutoFetchService.WatchedRoots, root => SamePath(root, repo.Root));
+        Assert.Equal(MainWindow.KeptAlive, window.OpenRepositories.Count);
+        Assert.True(otherView.IsDetached);
+        Assert.Null(window.ViewOf(other));
+        Assert.DoesNotContain(AutoFetchService.WatchedRoots, root => SamePath(root, other));
+        Assert.False(view.IsDetached);
 
-        // a middle click on the entry closes it; then the list shows
-        var item = window.NavItemOf(other)!;
-        var center = item.TranslatePoint(new Point(item.Bounds.Width / 2, item.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(center, MouseButton.Middle);
-        window.MouseUp(center, MouseButton.Middle);
+        // closing the open repository: none is open, the list shows
+        window.CloseRepository(fourth);
         Settle(window);
-        Assert.Empty(window.OpenRepositories);
         Assert.Same(page, window.CurrentPage);
+        Assert.Null(window.CurrentRepository);
+        Assert.Null(window.Nav.RepositoryContent);
+        Assert.Equal("", SettingsService.Get().CurrentRepository);
         Assert.True(window.RepositoriesNavItem.IsCurrent);
+        window.IsExiting = true;
+        window.Close();
+    }
 
-        // the × of the entry closes it too
-        window.OpenRepository(first);
+    [AvaloniaFact]
+    public void The_picker_searches_many_repositories_and_offers_to_clone_one_that_is_not_here()
+    {
+        using var repo = Repo(r => r.Commit("Erste Version", ("a.txt", "a\n")));
+        var local = Wait(RepositoryService.AddExistingAsync(repo.Root));
+        for (var number = 1; number <= 9; number++)
+        {
+            Wait(RepositoryService.CreateAsync(new RepositoryInput { Name = $"Projekt {number}", RemoteUrl = $"https://example.com/projekt-{number}.git", IsFavorite = number == 3 }));
+        }
+
+        var window = Open();
+        window.OpenPicker();
         Settle(window);
-        Click(window.CloseButtonOf(repo.Root)!);
+        var picker = window.RepositoryPicker;
+        Assert.True(picker.SearchBox.IsVisible);
+        Assert.Equal(10, picker.Shown.Count);
+        Assert.Equal("Projekt 3", picker.Shown[0].Name); // favourites first
+        Assert.Contains(TextsOf(picker), text => text == "Nicht auf diesem Computer");
+
+        picker.SearchBox.Text = "repo";
         Settle(window);
-        Assert.Empty(window.OpenRepositories);
-        Assert.Empty(SettingsService.Get().OpenRepositories);
+        Assert.Equal([local.Id], picker.Shown.Select(record => record.Id));
+        picker.SearchBox.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+        Settle(window);
+        Assert.False(window.IsPickerOpen);
+        Assert.True(SamePath(window.CurrentRepository!, repo.Root));
+
+        // a repository that is not on this computer: "Klonen …" instead of opening it
+        window.OpenPicker();
+        Settle(window);
+        RepositoryRecord? cloned = null;
+        picker.CloneRequested += (_, record) => cloned = record;
+        CloneDialog? dialog = null;
+        window.RepositoriesPage.DialogOpening = shown => dialog = (CloneDialog)shown;
+        picker.Choose(picker.Shown.First(record => record.Name == "Projekt 5"));
+        Settle(window);
+        Assert.Equal("Projekt 5", cloned?.Name);
+        Assert.False(window.IsPickerOpen);
+        Assert.Same(window.RepositoriesPage, window.CurrentPage);
+        Assert.Equal("https://example.com/projekt-5.git", dialog?.UrlBox.Text);
+        dialog!.Close();
+        Settle(window);
+        window.IsExiting = true;
         window.Close();
     }
 
@@ -421,20 +498,19 @@ public sealed class PagesUiTests
     }
 
     [AvaloniaFact]
-    public void A_renamed_repository_renames_its_open_tab()
+    public void A_renamed_repository_renames_the_title_bar_of_the_open_one()
     {
         using var repo = Repo(r => r.Commit("Erster", ("a.txt", "a\n")));
         var record = Wait(RepositoryService.AddExistingAsync(repo.Root));
         var window = Open();
         var view = window.OpenRepository(record)!;
         Settle(window);
-        Assert.Equal("repo", window.NavItemOf(repo.Root)!.Label);
+        Assert.Equal("repo", window.RepositoryHeader.Name);
 
         var input = RepositoryService.ToInput(record) with { Name = "Atlas", DefaultBranch = "develop" };
         Wait(window, RepositoryService.UpdateAsync(record.Id, input));
-        WaitUntil(window, () => window.NavItemOf(repo.Root)!.Label == "Atlas");
+        WaitUntil(window, () => window.RepositoryHeader.Name == "Atlas");
         Assert.Equal("Atlas", view.Title);
-        Assert.Equal("Atlas", view.Toolbar.RepositoryName.Text);
         Assert.Equal("develop", view.Record!.DefaultBranch);
         window.Close();
     }

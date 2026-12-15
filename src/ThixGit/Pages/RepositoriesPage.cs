@@ -252,7 +252,7 @@ public sealed class RepositoriesPage : UserControl, IThixGitPage
         ToolTip.SetTip(_addButton, "Einen Ordner dieses Computers in die Liste aufnehmen");
         ToolTip.SetTip(_initButton, "Ein neues, leeres Repository anlegen");
         return PageLayout.List("Repositories",
-            "Deine Repositories – mit MatCloud auf jedem Computer dieselbe Liste, jeder mit seinem eigenen Ordner. Doppelklick öffnet eins als Tab.",
+            "Deine Repositories – mit MatCloud auf jedem Computer dieselbe Liste, jeder mit seinem eigenen Ordner. Doppelklick öffnet eins – oben in der Titelleiste wechselst du zwischen ihnen.",
             _toolbar, _message, _table,
             new ActionBar { Children = { _openButton, _addButton, _cloneButton, _initButton, _editButton, _removeButton } }, _count);
     }

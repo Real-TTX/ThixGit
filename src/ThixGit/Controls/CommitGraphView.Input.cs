@@ -120,6 +120,7 @@ public sealed partial class CommitGraphView
         e.Handled = true;
         if (e.ClickCount == 2)
         {
+            ActivatedLabel = hit.Chip?.Label;
             ItemActivated?.Invoke(this, entry);
             return;
         }
@@ -245,6 +246,7 @@ public sealed partial class CommitGraphView
         {
             if (current >= 0)
             {
+                ActivatedLabel = null;
                 ItemActivated?.Invoke(this, _items[current]);
                 e.Handled = true;
             }

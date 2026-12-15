@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace ThixGit.Core.Models;
 
 public enum ThemeChoice
@@ -83,11 +85,22 @@ public sealed record AppSettings
 
     // ---- Remembered -----------------------------------------------------------------------------------------------
 
-    /// <summary>The repositories open as tabs on this computer (their roots, in tab order); restored at the next start.</summary>
-    public IReadOnlyList<string> OpenRepositories { get; init; } = [];
+    /// <summary>
+    /// The repository open on this computer (its root; empty: none – the page Repositories). Exactly one is open at a time, like a library;
+    /// the title bar's picker switches. Restored at the next start.
+    /// </summary>
+    public string CurrentRepository { get; init; } = "";
 
-    /// <summary>The root of the repository tab shown last (empty: the page Repositories).</summary>
-    public string LastSelectedRepository { get; init; } = "";
+    /// <summary>
+    /// Read once from a settings.json of version 0.1 (the repository tabs): <c>SettingsStore</c> turns it into <see cref="CurrentRepository"/>
+    /// and drops it – never written again.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? OpenRepositories { get; init; }
+
+    /// <summary>Read once from a settings.json of version 0.1 (the tab shown last), see <see cref="OpenRepositories"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LastSelectedRepository { get; init; }
 
     /// <summary>Size of the main window (device-independent pixels).</summary>
     public double WindowWidth { get; init; } = 1280;
@@ -97,14 +110,23 @@ public sealed record AppSettings
     /// <summary>The menu at the left of the main window is folded to its icons.</summary>
     public bool IsSidebarCollapsed { get; init; }
 
-    /// <summary>The width of the refs sidebar (left column) of a repository view.</summary>
-    public double RepositorySidebarWidth { get; init; } = 248;
+    /// <summary>The height of the commit details below the graph (tab Verlauf of a repository).</summary>
+    public double HistoryDetailsHeight { get; init; } = 340;
 
-    /// <summary>The width of the right panel (commit details / staging) of a repository view.</summary>
-    public double RepositoryPanelWidth { get; init; } = 380;
+    /// <summary>The width of the left part of the commit details (header and files; the diff takes the rest).</summary>
+    public double CommitFilesWidth { get; init; } = 400;
 
-    /// <summary>The right panel of the repository views is folded away.</summary>
-    public bool IsRepositoryPanelCollapsed { get; init; }
+    /// <summary>The width of the file lists in the tab Änderungen (the diff takes the rest).</summary>
+    public double ChangesFilesWidth { get; init; } = 420;
+
+    /// <summary>"Sofort pushen" under the commit message: a commit is pushed right after it worked.</summary>
+    public bool PushAfterCommit { get; init; }
+
+    /// <summary>
+    /// The folded groups of the menu per repository (its root → the keys of the folded groups: <c>Local</c>, <c>Tags</c>, <c>remote:origin</c> …);
+    /// a repository without an entry has the defaults.
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> CollapsedNavGroups { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
 
     /// <summary>
     /// The secrets of this device (the tokens of the hosting accounts, key "account:&lt;id&gt;"), protected for this user (Windows DPAPI;

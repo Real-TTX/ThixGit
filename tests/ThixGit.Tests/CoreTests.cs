@@ -120,6 +120,46 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public void Settings_of_version_0_1_with_repository_tabs_become_one_open_repository_and_the_old_fields_go()
+    {
+        // layout 2 opens one repository at a time: the tab shown last becomes the open repository
+        Directory.CreateDirectory(AppPaths.DataDirectory);
+        File.WriteAllText(AppPaths.SettingsFile, """
+            {
+              "Theme": "Dark",
+              "OpenRepositories": [ "C:\\Git\\eins", "C:\\Git\\zwei" ],
+              "LastSelectedRepository": "C:\\Git\\zwei",
+              "RepositorySidebarWidth": 300,
+              "RepositoryPanelWidth": 420,
+              "IsRepositoryPanelCollapsed": true
+            }
+            """);
+        SettingsStore.Reset();
+        var settings = SettingsService.Get();
+        Assert.Equal(@"C:\Git\zwei", settings.CurrentRepository);
+        Assert.Null(settings.OpenRepositories);
+        Assert.Null(settings.LastSelectedRepository);
+        Assert.Equal(ThemeChoice.Dark, settings.Theme);
+        Assert.Equal(340, settings.HistoryDetailsHeight); // the widths of the old columns mean nothing now: the defaults
+
+        // the next write leaves the old fields out (read once, never written again)
+        SettingsService.Remember(current => current with { WindowWidth = 1500 });
+        var written = File.ReadAllText(AppPaths.SettingsFile);
+        Assert.DoesNotContain("OpenRepositories", written, StringComparison.Ordinal);
+        Assert.DoesNotContain("LastSelectedRepository", written, StringComparison.Ordinal);
+        Assert.Contains("CurrentRepository", written, StringComparison.Ordinal);
+        SettingsStore.Reset();
+        Assert.Equal(@"C:\Git\zwei", SettingsService.Get().CurrentRepository);
+
+        // without the tab shown last: the first tab; an open repository already there stays
+        Assert.Equal(@"C:\Git\eins", SettingsStore.Migrate(new AppSettings { OpenRepositories = [" ", @"C:\Git\eins"], LastSelectedRepository = "" }).CurrentRepository);
+        Assert.Equal(@"C:\Git\drei", SettingsStore.Migrate(new AppSettings { CurrentRepository = @"C:\Git\drei", OpenRepositories = [@"C:\Git\eins"] }).CurrentRepository);
+        Assert.Equal("", SettingsStore.Migrate(new AppSettings { OpenRepositories = [] }).CurrentRepository);
+        var current = new AppSettings { CurrentRepository = "x" };
+        Assert.Same(current, SettingsStore.Migrate(current)); // nothing to migrate
+    }
+
+    [Fact]
     public async Task Settings_changes_of_two_threads_never_write_each_other_back_and_a_change_without_effect_says_nothing()
     {
         // the sync loop counts its revision up while the window remembers its size: no step of either may get lost

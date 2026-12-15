@@ -223,7 +223,7 @@ internal sealed class RepositoryActions
         if (result.HasConflicts)
         {
             _view.SelectWorkInProgressAfterRefresh();
-            _view.Message.Show($"{label}: Es gibt Konflikte. Lös sie rechts unter „Konflikte“, dann „Fortsetzen“ – oder brich ab.", InfoSeverity.Warning);
+            _view.Message.Show($"{label}: Es gibt Konflikte. Lös sie im Tab „Änderungen“ unter „Konflikte“, dann „Fortsetzen“ – oder brich ab.", InfoSeverity.Warning);
         }
         else if (!result.Success)
         {
@@ -417,8 +417,44 @@ internal sealed class RepositoryActions
         }
     }
 
-    public Task MergeAsync(string source) =>
-        RunResultAsync($"Merge von „{source}“", (token, _) => GitService.MergeAsync(Root, new MergeRequest(source), token));
+    public Task MergeAsync(string source) => MergeAsync(new MergeRequest(source));
+
+    public Task MergeAsync(MergeRequest request) =>
+        RunResultAsync($"Merge von „{request.Source}“", (token, _) => GitService.MergeAsync(Root, request, token));
+
+    /// <summary>"Merge …" of the toolbar: the dialog picks a branch (and the kind of merge), then the merge runs.</summary>
+    public async Task MergeWithDialogAsync(string? suggested)
+    {
+        if (_view.CurrentBranch is not { } current)
+        {
+            _view.Message.Show("Kein Branch ausgecheckt (losgelöster HEAD) – checke zuerst den Branch aus, in den gemergt werden soll.", InfoSeverity.Info);
+            return;
+        }
+
+        var branches = _view.Refs.Where(item => item.Kind is RefKind.LocalBranch or RefKind.RemoteBranch && item.Name != current && !item.Name.EndsWith("/HEAD", StringComparison.Ordinal))
+            .OrderBy(item => item.Kind).ThenBy(item => item.Name, RepositoryNav.NaturalComparer.Instance).Select(item => item.Name).ToList();
+        var dialog = new MergeDialog(Root, current, branches, suggested);
+        if (await ShowDialog(dialog) && dialog.Request is { } request)
+        {
+            await MergeAsync(request);
+        }
+    }
+
+    /// <summary>"Im Ordner" of the toolbar: the repository's folder in Explorer / Finder.</summary>
+    public void RevealFolder() => Ui.OpenExternal(Root);
+
+    /// <summary>"Terminal" of the toolbar: a terminal in the repository's folder (RepositoryService.OpenTerminal).</summary>
+    public void OpenTerminal()
+    {
+        try
+        {
+            RepositoryService.OpenTerminal(Root);
+        }
+        catch (BusinessException exception)
+        {
+            _view.Message.ShowError(exception);
+        }
+    }
 
     public Task RebaseAsync(string onto, string display) =>
         RunResultAsync($"Rebase auf „{display}“", (token, _) => GitService.RebaseAsync(Root, onto, token));
@@ -461,7 +497,7 @@ internal sealed class RepositoryActions
         try
         {
             var files = await GitService.CompareAsync(Root, sha, "HEAD");
-            _view.ShowComparison(sha, "HEAD", files);
+            await _view.ShowComparisonAsync(sha, "HEAD", files);
         }
         catch (Exception exception)
         {
@@ -543,7 +579,7 @@ internal sealed class RepositoryActions
 
     public async Task DropStashAsync(StashInfo stash)
     {
-        if (await Confirm("Stash löschen?", $"„{RefsSidebar.StashText(stash.Message)}“ (stash@{{{stash.Index}}}) wird gelöscht. Seine Änderungen sind danach weg.", "Löschen", true))
+        if (await Confirm("Stash löschen?", $"„{RepositoryNav.StashText(stash.Message)}“ (stash@{{{stash.Index}}}) wird gelöscht. Seine Änderungen sind danach weg.", "Löschen", true))
         {
             await RunAsync($"stash@{{{stash.Index}}} löschen", token => GitService.StashDropAsync(Root, stash, token));
         }

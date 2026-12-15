@@ -5,6 +5,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
+using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using ThixGit.Controls;
@@ -49,11 +50,17 @@ public sealed class RepositoryViewTests
         Assert.Equal("Zweiter Commit", view.DetailsPanel.SubjectText);
         Assert.Equal("Mit einer Beschreibung.", view.DetailsPanel.BodyText);
         Assert.Equal("src/app.txt", Assert.Single(view.DetailsPanel.Files.Files).Path);
-        Assert.Equal(2, view.Sidebar.Counts[SidebarSection.Local]);
-        Assert.Equal(1, view.Sidebar.Counts[SidebarSection.Tags]);
-        Assert.Equal(0, view.Sidebar.Counts[SidebarSection.Stashes]);
-        Assert.False(view.Sidebar.Shown.ContainsKey(SidebarSection.PullRequests));
-        Assert.Equal(["main", "feature/login"], view.Toolbar.PickerBranches);
+        Assert.True(view.IsHistoryShown);
+        Assert.Equal(2, view.Nav.Counts[SidebarSection.Local]);
+        Assert.Equal(1, view.Nav.Counts[SidebarSection.Tags]);
+        Assert.Equal(0, view.Nav.Counts[SidebarSection.Stashes]);
+        Assert.False(view.Nav.Shown.ContainsKey(SidebarSection.PullRequests));
+        Assert.Equal(["main", "feature/login"], view.Nav.Shown[SidebarSection.Local].Select(item => item.Name));
+        Assert.True(view.Nav.HistoryItem.IsCurrent);
+        // below the graph like SourceTree: the header and files at the left, the diff of the first file at the right
+        Pump(window, () => view.HistoryInspector.Diff.Request?.Path == "src/app.txt");
+        Assert.Equal(DiffPaneMode.Diff, view.HistoryInspector.Diff.Mode);
+        Assert.Equal("src/app.txt", view.DetailsPanel.Files.SelectedPath);
         var labels = view.Graph.Items.Single(entry => entry.Sha == head).Refs;
         Assert.Contains(labels, label => label is { Name: "main", Kind: RefKind.LocalBranch, IsCurrent: true });
         Assert.Contains(view.Graph.Items[1].Refs, label => label is { Name: "v1.0", Kind: RefKind.Tag });
@@ -320,7 +327,7 @@ public sealed class RepositoryViewTests
     }
 
     [AvaloniaFact]
-    public void The_sidebar_shows_sections_ahead_and_behind_filters_and_a_double_click_checks_out()
+    public void The_menu_shows_the_groups_with_ahead_and_behind_filters_big_groups_selects_checks_out_and_opens_menus()
     {
         using var repo = Sync(() => new TestRepo());
         Sync(() => repo.Commit("Basis", ("a.txt", "eins\n")));
@@ -333,6 +340,11 @@ public sealed class RepositoryViewTests
         Sync(() => repo.Git("fetch", "origin"));
         Sync(() => repo.Commit("Lokal", ("c.txt", "c\n")));
         Run(GitService.CreateBranchAsync(repo.Root, "feature/login", "HEAD", checkout: false));
+        for (var number = 1; number <= 15; number++)
+        {
+            Run(GitService.CreateBranchAsync(repo.Root, $"topic/{number:00}", "HEAD", checkout: false));
+        }
+
         repo.Write("a.txt", "zwei\n");
         Run(GitService.StashAsync(repo.Root, "Halbfertig", includeUntracked: false));
         var (view, window) = Open(repo.Root);
@@ -343,32 +355,68 @@ public sealed class RepositoryViewTests
         Assert.Equal((1, 1), (main.Ahead, main.Behind));
         Assert.Equal("Pull ↓1", ToolLabel(view.Toolbar.PullButton));
         Assert.Equal("Push ↑1", ToolLabel(view.Toolbar.PushButton));
-        Assert.Equal(1, view.Sidebar.Counts[SidebarSection.Remote]);
-        Assert.Equal(1, view.Sidebar.Counts[SidebarSection.Stashes]);
+        Assert.Equal(1, view.Nav.Counts[SidebarSection.Remote]);
+        Assert.Equal(1, view.Nav.Counts[SidebarSection.Stashes]);
+        Assert.True(view.Nav.IsCollapsed(SidebarSection.Stashes)); // folded by default
+        Assert.Null(view.Nav.FilterOf(SidebarSection.Remote)); // a small group has no filter
         Assert.True(view.Toolbar.PopButton.IsEnabled);
         Assert.Contains(view.Graph.Items, entry => entry.Refs.Any(label => label.Kind == RefKind.Stash));
-        var mainRow = view.Sidebar.RowOf(view.Sidebar.Shown[SidebarSection.Local].Single(item => item.Name == "main"))!;
+        var mainItem = view.Nav.Shown[SidebarSection.Local].Single(item => item.Name == "main");
+        Assert.Equal(mainItem, view.Nav.Shown[SidebarSection.Local][0]); // the current branch first
+        var mainRow = view.Nav.RowOf(mainItem)!;
+        Assert.Equal(FontWeight.SemiBold, mainRow.FontWeight);
+        Assert.Equal("check", mainRow.Icon);
         Assert.Contains(TextsOf(mainRow), text => text == "↑1");
         Assert.Contains(TextsOf(mainRow), text => text == "↓1");
 
-        view.Sidebar.FilterBox.Text = "feat";
+        // 17 branches: the group gets a filter (the number stays the whole group's)
+        var filter = view.Nav.FilterOf(SidebarSection.Local);
+        Assert.NotNull(filter);
+        filter!.Text = "feat";
         Settle(window);
-        Assert.Equal(["feature/login"], view.Sidebar.Shown[SidebarSection.Local].Select(item => item.Name));
-        Assert.Equal(2, view.Sidebar.Counts[SidebarSection.Local]);
-        view.Sidebar.SetCollapsed(SidebarSection.Tags, true);
-        Assert.True(view.Sidebar.IsCollapsed(SidebarSection.Tags));
+        Assert.Equal(["feature/login"], view.Nav.Shown[SidebarSection.Local].Select(item => item.Name));
+        Assert.Equal(17, view.Nav.Counts[SidebarSection.Local]);
 
-        view.Sidebar.Activate(view.Sidebar.Shown[SidebarSection.Local][0]);
+        // folding is remembered per repository
+        view.Nav.SetCollapsed(SidebarSection.Tags, false);
+        view.Nav.SetCollapsed(SidebarSection.Remote, true);
+        Assert.True(view.Nav.IsCollapsed(SidebarSection.Remote));
+        Assert.Contains("Remote", RepositoryService.CollapsedNavGroups(repo.Root)!);
+        Assert.DoesNotContain("Tags", RepositoryService.CollapsedNavGroups(repo.Root)!);
+        Assert.True(new RepositoryNav(repo.Root).IsCollapsed(SidebarSection.Remote));
+        view.Nav.SetCollapsed(SidebarSection.Remote, false);
+
+        // the context menu of a branch is the one of its chip
+        var feature = view.Nav.Shown[SidebarSection.Local][0];
+        view.Nav.RowOf(feature)!.RaiseEvent(new ContextRequestedEventArgs());
+        Assert.Contains("„feature/login“ auschecken", Headers(view.LastMenu!));
+        view.LastMenu!.Close();
+
+        // a double click checks out
+        view.Nav.Activate(feature);
         Pump(window, () => view.CurrentBranch == "feature/login");
         Assert.Equal(1, titleChanges);
 
-        // a click on a branch selects its commit
-        view.Sidebar.FilterBox.Text = "";
+        // a click on a branch shows its commit in Verlauf (from Änderungen too)
+        filter.Text = "";
         Settle(window);
-        var remote = view.Sidebar.Shown[SidebarSection.Remote].Single();
-        view.SelectCommit(remote.Sha!);
+        view.ShowChanges();
+        Assert.True(view.Nav.ChangesItem.IsCurrent);
+        var remote = view.Nav.Shown[SidebarSection.Remote].Single();
+        view.Nav.Choose(remote);
         Settle(window);
+        Assert.True(view.IsHistoryShown);
         Assert.Equal(remote.Sha, view.Graph.SelectedSha);
+        Assert.True(view.Nav.RowOf(remote)!.IsCurrent);
+        Assert.False(view.Nav.HistoryItem.IsCurrent);
+
+        // a click on a stash opens it in a tab of its own; "Änderungen" in the menu shows that tab
+        var stash = view.Nav.Shown[SidebarSection.Stashes].Single();
+        view.Nav.Choose(stash);
+        Pump(window, () => view.Tabs.Selected?.Key.StartsWith("stash:", StringComparison.Ordinal) == true
+                           && view.Tabs.Selected.Content is CommitInspector { Details.Details: not null });
+        view.Nav.ChangesItem.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.True(view.IsStagingShown);
         Close(view, window);
     }
 
@@ -555,10 +603,19 @@ public sealed class RepositoryViewTests
             var (view, window) = Open(repo.Root);
             Pump(window, () => view.PullRequests is { Count: 1 });
             Assert.NotNull(view.Hosted);
-            var item = Assert.Single(view.Sidebar.Shown[SidebarSection.PullRequests]);
+            var item = Assert.Single(view.Nav.Shown[SidebarSection.PullRequests]);
             Assert.Equal("#42 Neue Anmeldung", item.Name);
-            view.Sidebar.Activate(item);
+            view.Nav.Activate(item);
             Assert.Equal("https://github.com/Real-TTX/ThixGit/pull/42", opened.Last());
+
+            // a click opens it in a tab ("PR #42") with the link
+            view.Nav.Choose(item);
+            Assert.Equal("PR #42", view.Tabs.Selected!.Title);
+            var details = Assert.IsType<PullRequestView>(view.Tabs.Selected.Content);
+            opened.Clear();
+            Click(details.OpenButton);
+            Assert.Equal("https://github.com/Real-TTX/ThixGit/pull/42", Assert.Single(opened));
+            Assert.False(details.CheckoutButton.IsEnabled); // feature/login is on no remote yet
 
             view.Actions.ShowDialog = async dialog =>
             {
@@ -582,7 +639,7 @@ public sealed class RepositoryViewTests
     }
 
     [AvaloniaFact]
-    public void Two_views_keep_their_own_state_columns_are_remembered_and_Detach_stops_refreshing()
+    public void Two_views_keep_their_own_state_sizes_are_remembered_and_Detach_stops_refreshing()
     {
         using var repo = Sync(() => new TestRepo());
         Sync(() => repo.Commit("Links", ("a.txt", "eins\n")));
@@ -610,22 +667,23 @@ public sealed class RepositoryViewTests
         Assert.Equal("Links", left.Graph.Highlight);
         Assert.Null(right.Graph.Highlight);
 
-        left.SetColumnWidths(300, 420);
-        Assert.Equal(300, SettingsService.Get().RepositorySidebarWidth);
-        Assert.Equal(420, SettingsService.Get().RepositoryPanelWidth);
-        right.TogglePanel();
-        Settle(window);
-        Assert.True(right.IsPanelCollapsed);
-        Assert.False(left.IsPanelCollapsed);
-        Assert.True(SettingsService.Get().IsRepositoryPanelCollapsed);
+        // the splitters: the height of the details below the graph, the width of the files beside the diffs – remembered for new views
+        left.SetDetailsHeight(300);
+        left.HistoryInspector.SetFilesWidth(333);
+        right.Changes.SetFilesWidth(350);
+        right.SetDetailsHeight(10); // clamped to the smallest height
+        Assert.Equal(SettingsService.MinHistoryDetailsHeight, SettingsService.Get().HistoryDetailsHeight);
+        left.SetDetailsHeight(300);
+        Assert.Equal(300, SettingsService.Get().HistoryDetailsHeight);
+        Assert.Equal(333, SettingsService.Get().CommitFilesWidth);
+        Assert.Equal(350, SettingsService.Get().ChangesFilesWidth);
         var third = new RepositoryView(repo.Root, new RepositoryRecord { Name = "Mein Repo" });
-        Assert.True(third.IsPanelCollapsed);
-        Assert.Equal(300, third.ColumnWidths.Sidebar);
-        Assert.Equal(0, third.ColumnWidths.Panel);
+        Assert.Equal(300, third.DetailsHeight);
+        Assert.Equal(333, third.HistoryInspector.FilesWidth);
+        Assert.Equal(350, third.Changes.FilesWidth);
         Assert.Equal("Mein Repo", third.Title);
         Run(third.Loading);
         third.Detach();
-        right.TogglePanel();
 
         // after Detach a view no longer follows its repository
         right.Detach();
@@ -675,7 +733,11 @@ public sealed class RepositoryViewTests
     private static (RepositoryView View, Window Window) Open(string root)
     {
         var view = new RepositoryView(root, null);
-        var window = Show(view);
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("260,*") };
+        grid.Children.Add(new ScrollViewer { Content = view.Nav });
+        Grid.SetColumn(view, 1);
+        grid.Children.Add(view);
+        var window = Show(grid, 1620);
         Run(view.Loading);
         Settle(window);
         return (view, window);
@@ -792,7 +854,8 @@ public sealed class RepositoryViewTests
     private static string ToolLabel(Button button) => ((TextBlock)((StackPanel)button.Content!).Children[1]).Text!;
 
     private static List<string> TextsOf(Control root) =>
-        root.GetLogicalDescendants().OfType<TextBlock>().Select(text => text.Text ?? "").ToList();
+        root.GetLogicalDescendants().OfType<TextBlock>().Concat(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(root).OfType<TextBlock>())
+            .Select(text => text.Text ?? "").ToList();
 
     /// <summary>A long linear history in one git call (fast-import), oldest "Commit 1".</summary>
     private static void FastImport(string root, int count)

@@ -52,6 +52,11 @@ internal static partial class Snapshot
             await sample.StartConflictingMergeAsync();
             await view.RefreshAsync();
             view.SelectWorkInProgress();
+            if (view.Status?.Conflicted.FirstOrDefault() is { } conflicted)
+            {
+                await view.ShowFileDiffAsync(conflicted, ChangeListKind.Conflicted, null);
+            }
+
             foreach (var theme in Themes)
             {
                 Application.Current.RequestedThemeVariant = theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
