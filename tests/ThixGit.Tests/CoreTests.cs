@@ -65,13 +65,18 @@ public sealed class CoreTests : IDisposable
     [Fact]
     public void The_kinds_have_their_tables_and_collections_and_profiles_come_before_repositories()
     {
-        Assert.Equal(["repositories", "profiles", "accounts"], EntityKinds.All.Select(EntityKinds.Collection));
-        Assert.Equal(["Repository", "Profile", "Account"], EntityKinds.All.Select(EntityKinds.Table));
+        Assert.Equal(["repositories", "profiles", "accounts", "folders"], EntityKinds.All.Select(EntityKinds.Collection));
+        Assert.Equal(["Repository", "Profile", "Account", "Folder"], EntityKinds.All.Select(EntityKinds.Table));
+        Assert.All(EntityKinds.All.Select(EntityKinds.Collection), collection => Assert.True(MatCloud.Contract.SyncContract.IsValidCollection(collection)));
         Assert.Equal(EntityKind.Account, EntityKinds.FromCollection("accounts"));
+        Assert.Equal(EntityKind.Folder, EntityKinds.FromCollection("folders"));
         Assert.Null(EntityKinds.FromCollection("computers"));
         Assert.Equal(EntityKind.Profile, EntityKinds.Of<GitProfile>());
+        Assert.Equal(EntityKind.Folder, EntityKinds.Of<RepositoryFolder>());
+        Assert.Equal([EntityKind.Profile, EntityKind.Account, EntityKind.Folder, EntityKind.Repository], EntityKinds.Synced);
         Assert.True(EntityKinds.SyncOrder(EntityKind.Profile) < EntityKinds.SyncOrder(EntityKind.Repository));
         Assert.True(EntityKinds.SyncOrder(EntityKind.Account) < EntityKinds.SyncOrder(EntityKind.Repository));
+        Assert.True(EntityKinds.SyncOrder(EntityKind.Folder) < EntityKinds.SyncOrder(EntityKind.Repository));
         Assert.Equal("git", AppInfo.CloudAppId);
     }
 

@@ -63,7 +63,74 @@ public sealed record RepositoryRecord : ThixGitEntity
 
     public DateTimeOffset? LastOpened { get; init; }
 
+    /// <summary>
+    /// The project folder (<see cref="RepositoryFolder"/>) that brought the repository (null: added by hand). The person can still edit or
+    /// remove it; removing it puts it on the folder's <see cref="RepositoryFolder.Ignored"/> list, so the next scan does not bring it back.
+    /// </summary>
+    public Guid? FolderId { get; init; }
+
+    /// <summary>
+    /// A repository of a project folder whose folder on this computer is gone (deleted or moved, or no longer a git repository). Worked out
+    /// when the record is read (RepositoryService.List/Get/FindByPath) – never stored or synced.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsMissingHere { get; init; }
+
     /// <summary>The folder on the given computer, or null when the repository is not there.</summary>
+    public string? PathOn(Guid computerId) => Paths.TryGetValue(computerId, out var path) && path.Length > 0 ? path : null;
+}
+
+/// <summary>
+/// A project folder ("Projektordner"): a folder in which repositories lie (also in subfolders, up to <see cref="ScanDepth"/> levels). ThixGit
+/// scans it and keeps its repositories in the list, so they need not be added one by one. Like a repository it has a folder per computer
+/// (<see cref="Paths"/>); every computer scans its own. Synced (collection "folders"). Never touches files.
+/// </summary>
+public sealed record RepositoryFolder : ThixGitEntity
+{
+    public const int DefaultScanDepth = 3;
+    public const int MinScanDepth = 1;
+    public const int MaxScanDepth = 8;
+
+    /// <summary>The folder names a scan never goes into by default (build output, packages, caches).</summary>
+    public static readonly IReadOnlyList<string> DefaultExcludes =
+        ["node_modules", "bin", "obj", ".venv", "vendor", "target", "dist", "build", ".cache", "Library"];
+
+    public string Name { get; init; } = "";
+
+    public string Description { get; init; } = "";
+
+    /// <summary>Where the folder lies on each computer: the computer id (<see cref="AppSettings.ComputerId"/>) → the folder.</summary>
+    public IReadOnlyDictionary<Guid, string> Paths { get; init; } = new Dictionary<Guid, string>();
+
+    /// <summary>How many levels below the folder a repository may lie (1: only its direct subfolders; 1–8).</summary>
+    public int ScanDepth { get; init; } = DefaultScanDepth;
+
+    /// <summary>Folder names a scan does not go into (case ignored; '*' and '?' as wildcards: "build*").</summary>
+    public IReadOnlyList<string> Excludes { get; init; } = DefaultExcludes;
+
+    /// <summary>Whether the scans in the background (watcher, every 15 minutes) add new repositories (false: they only report them).</summary>
+    public bool AutoAdd { get; init; } = true;
+
+    /// <summary>The group a repository gets when the folder adds it (empty: none).</summary>
+    public string Group { get; init; } = "";
+
+    /// <summary>The profile a repository gets when the folder adds it (null: the default profile).</summary>
+    public Guid? ProfileId { get; init; }
+
+    /// <summary>
+    /// What happens to a repository of the folder whose folder is gone on this computer: false – it is only marked
+    /// (<see cref="RepositoryRecord.IsMissingHere"/>); true – this computer's folder goes from its record, and the record itself when no other
+    /// computer has it.
+    /// </summary>
+    public bool RemoveMissing { get; init; }
+
+    /// <summary>
+    /// The repositories the person removed from the list ("Nicht mehr aufnehmen"): paths relative to the folder, '/' as separator. A scan
+    /// skips them – on every computer.
+    /// </summary>
+    public IReadOnlyList<string> Ignored { get; init; } = [];
+
+    /// <summary>The folder on the given computer, or null when it is not set there.</summary>
     public string? PathOn(Guid computerId) => Paths.TryGetValue(computerId, out var path) && path.Length > 0 ? path : null;
 }
 

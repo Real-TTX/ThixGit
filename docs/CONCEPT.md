@@ -69,6 +69,7 @@ die Zeile hält das Record-JSON). Allgemeiner Sync, App `git`, der letzte Schrei
 | Sammlung | Record | Inhalt | Nie in der Cloud |
 | --- | --- | --- | --- |
 | `repositories` | `RepositoryRecord` | Name, Beschreibung, Gruppe, Farbe, Favorit, Remote-URL (origin), Standard-Branch, Profil-Id, **Pfade pro Computer** (`Paths`: Computer-Id → Ordner, jeder Computer nutzt seinen Eintrag; ein Repo ohne eigenen Pfad zeigt „Auf diesem Computer klonen“) | Inhalte, Tokens |
+| `folders` | `RepositoryFolder` | **Projektordner** (Idee des Owners 15.12.2026: „Mutter-Repos“ – ein Ordner, in dem alle Repos liegen): Name, Beschreibung, **Pfad pro Computer**, Suchtiefe, Ausschlüsse, automatisch aufnehmen, Gruppe/Profil neuer Repos, Verschwundene entfernen, „Nicht mehr aufnehmen“-Liste; Repos tragen `FolderId` | Inhalte |
 | `profiles` | `GitProfile` | Anzeigename, `user.name`, `user.email`, Signierschlüssel + Format (openpgp/ssh/keins), Standard | private Schlüssel |
 | `accounts` | `HostingAccount` | Name, Art (GitHub, GitLab, Gitea, MatGit), Adresse, Benutzername | **Token** (nur `SecretService`, DPAPI/Keychain, Schlüssel `account:<id>`); auf einem anderen Gerät „Token fehlt auf diesem Computer“ |
 

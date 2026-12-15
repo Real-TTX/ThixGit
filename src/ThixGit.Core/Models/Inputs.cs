@@ -28,6 +28,40 @@ public sealed record RepositoryInput
     public string LocalPath { get; init; } = "";
 }
 
+/// <summary>
+/// The form of a project folder (Projektordner › Anlegen/Bearbeiten). <see cref="LocalPath"/> is the folder on THIS computer (required when
+/// creating; empty when editing: the folder is not set on this computer); the folders of the other computers stay as they are.
+/// </summary>
+public sealed record RepositoryFolderInput
+{
+    /// <summary>The name (empty: the name of <see cref="LocalPath"/>'s folder).</summary>
+    public string Name { get; init; } = "";
+
+    public string Description { get; init; } = "";
+
+    /// <summary>This computer's folder: a full path ("~" = the home folder).</summary>
+    public string LocalPath { get; init; } = "";
+
+    /// <summary>1–8 levels.</summary>
+    public int ScanDepth { get; init; } = RepositoryFolder.DefaultScanDepth;
+
+    /// <summary>Folder names a scan does not go into ('*' and '?' allowed, no path separators).</summary>
+    public IReadOnlyList<string> Excludes { get; init; } = RepositoryFolder.DefaultExcludes;
+
+    public bool AutoAdd { get; init; } = true;
+
+    /// <summary>The group new repositories get: null = the folder's name, "" = none.</summary>
+    public string? Group { get; init; }
+
+    /// <summary>The profile new repositories get (null: the default profile).</summary>
+    public Guid? ProfileId { get; init; }
+
+    public bool RemoveMissing { get; init; }
+
+    /// <summary>The repositories not taken again (paths relative to the folder) – removing one lets the next scan add it again.</summary>
+    public IReadOnlyList<string> Ignored { get; init; } = [];
+}
+
 /// <summary>The form of a Git identity (Profile › Anlegen/Bearbeiten).</summary>
 public sealed record ProfileInput
 {

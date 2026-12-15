@@ -6,7 +6,8 @@ namespace ThixGit.Core.Business;
 
 /// <summary>
 /// ThixGit's items in the general sync of MatCloud (app <see cref="AppInfo.CloudAppId"/>): the repositories (collection "repositories"), the
-/// profiles ("profiles") and the accounts ("accounts"), key = the GUID of the row, data = the record as JSON – the same JSON the store keeps.
+/// profiles ("profiles"), the accounts ("accounts") and the project folders ("folders"), key = the GUID of the row, data = the record as JSON
+/// – the same JSON the store keeps. Repositories and project folders have a folder per computer: only that computer changes its own entry.
 /// The last writer wins by UpdatedAt (MatCloud's rule). No secret is in an item: the token of an account stays in SecretService on its
 /// computer, bound to the address it was typed for (AccountService.Token) – an account whose address or kind changes elsewhere does not take
 /// it along. An account from the cloud must have a known kind and a valid http(s) address (kept normalized); a deleted account takes its
@@ -33,7 +34,7 @@ internal static class ThixGitSyncItems
         return new SyncItemDto { Collection = collection, Key = key, Data = data, UpdatedAt = row.ClientUpdateDate };
     }
 
-    /// <summary>The order items of the cloud are applied in (profiles and accounts before the repositories that name them).</summary>
+    /// <summary>The order items of the cloud are applied in (profiles, accounts and folders before the repositories that name them).</summary>
     public static int OrderOf(SyncItemDto item) => EntityKinds.FromCollection(item.Collection) is { } kind ? EntityKinds.SyncOrder(kind) : int.MaxValue;
 
     /// <summary>Applies an item of the cloud here (when it is newer than what this computer has).</summary>
@@ -83,7 +84,13 @@ internal static class ThixGitSyncItems
             entity = valid;
         }
 
-        if (entity is RepositoryRecord repository && KeepOwnFolder(repository, id) is { } merged)
+        ThixGitEntity? merged = entity switch
+        {
+            RepositoryRecord repository => KeepOwnFolder(repository, id),
+            RepositoryFolder folder => KeepOwnFolder(folder, id),
+            _ => null,
+        };
+        if (merged is not null)
         {
             // the other computer did not know this computer's folder (changed while both were apart): keep it and send it up again
             var stamp = AppClock.Stamp();
@@ -126,13 +133,30 @@ internal static class ThixGitSyncItems
         }
 
         var computer = SettingsService.ComputerId;
-        var here = local.PathOn(computer);
-        if (here == incoming.PathOn(computer))
+        return MergedPaths(local.PathOn(computer), incoming.PathOn(computer), incoming.Paths, computer) is { } paths ? incoming with { Paths = paths } : null;
+    }
+
+    /// <summary>The same rule for a project folder's <see cref="RepositoryFolder.Paths"/>.</summary>
+    private static RepositoryFolder? KeepOwnFolder(RepositoryFolder incoming, Guid id)
+    {
+        if (ThixGitStore.Find<RepositoryFolder>(id) is not { } local)
         {
             return null;
         }
 
-        var paths = new Dictionary<Guid, string>(incoming.Paths);
+        var computer = SettingsService.ComputerId;
+        return MergedPaths(local.PathOn(computer), incoming.PathOn(computer), incoming.Paths, computer) is { } paths ? incoming with { Paths = paths } : null;
+    }
+
+    /// <summary>The incoming folders with this computer's entry as it is here (null: they agree already).</summary>
+    private static Dictionary<Guid, string>? MergedPaths(string? here, string? incomingHere, IReadOnlyDictionary<Guid, string> incoming, Guid computer)
+    {
+        if (here == incomingHere)
+        {
+            return null;
+        }
+
+        var paths = new Dictionary<Guid, string>(incoming);
         if (here is null)
         {
             paths.Remove(computer);
@@ -142,6 +166,6 @@ internal static class ThixGitSyncItems
             paths[computer] = here;
         }
 
-        return incoming with { Paths = paths };
+        return paths;
     }
 }

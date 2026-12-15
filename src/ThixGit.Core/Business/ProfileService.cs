@@ -80,6 +80,11 @@ public static partial class ProfileService
             DataWrites.Save(repository with { ProfileId = null });
         }
 
+        foreach (var folder in RepositoryFolderService.List().Where(folder => folder.ProfileId == id))
+        {
+            DataWrites.Save(folder with { ProfileId = null });
+        }
+
         if (profile.IsDefault)
         {
             EnsureDefault(unticked: null);

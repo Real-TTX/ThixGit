@@ -48,13 +48,16 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
 
 - **Records** (`Models/ThixGitEntity.cs`): `ThixGitEntity` (Id, CreateDate, UpdateDate, `[JsonIgnore] SyncState`) and
   `RepositoryRecord` (Name, Description, Group, Color, IsFavorite, RemoteUrl, DefaultBranch, ProfileId, **Paths**: computer id → folder,
-  LastOpened; `PathOn(computerId)`), `GitProfile` (DisplayName, UserName, Email, SigningKey, `SigningFormat` None/OpenPgp/Ssh, IsDefault),
+  LastOpened, `FolderId` – the project folder that brought it –, `[JsonIgnore] IsMissingHere` – worked out when read; `PathOn(computerId)`),
+  `RepositoryFolder` (the **Projektordner**: Name, Description, Paths per computer, ScanDepth 1–8 (3), Excludes (folder-name patterns,
+  `DefaultExcludes`), AutoAdd, Group, ProfileId, RemoveMissing, Ignored – relative paths "Nicht mehr aufnehmen"), `GitProfile` (DisplayName, UserName, Email, SigningKey, `SigningFormat` None/OpenPgp/Ssh, IsDefault),
   `HostingAccount` (Name, `HostingKind` GitHub/GitLab/Gitea/MatGit, BaseUrl, UserName; `SecretKey` = `account:<id>` – **the token is never a
   field**, it lives in `SecretService`).
-- **Store** (`Infrastructure/ThixGitStore`, internal, SQLite `thixgit.db`): one table per `EntityKind` (Repository, Profile, Account), the row
-  keeps the record JSON (camelCase, enums as text); `Load<T>`, `Find<T>`, `Save`, `Delete` (tombstone), `Pending`, `SetSynced`, … Only the
-  business layer uses it. `EntityKinds`: table, collection (`repositories`, `profiles`, `accounts`), type, sync order (profiles, accounts,
-  repositories).
+- **Store** (`Infrastructure/ThixGitStore`, internal, SQLite `thixgit.db`): one table per `EntityKind` (Repository, Profile, Account, Folder),
+  the row keeps the record JSON (camelCase, enums as text); `Load<T>`, `Find<T>`, `Save`, `Delete` (tombstone), `Pending`, `SetSynced`, … Only
+  the business layer uses it. `EntityKinds`: table, collection (`repositories`, `profiles`, `accounts`, `folders`), type, sync order (profiles,
+  accounts, folders, repositories). A new kind's table is created at the next open (`CREATE TABLE IF NOT EXISTS`). The general sync takes any
+  collection matching `SyncContract.IsValidCollection` – a new collection needs no contract change.
 - **Sync** (`Business/SyncService`, `ThixGitSyncItems`): MatCloud's general sync, app `git`; sign-in in the browser (code) or with a password,
   the hand-over of MatLauncher (`ConnectFromLauncherAsync`), one loop pull → push → long
   poll; the last writer wins by UpdatedAt, deletes as tombstones. `DataEvents.Changed` tells the pages. `DisableCloud` is read live: every
@@ -105,7 +108,11 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   the rows join up), `GraphViewTests` (light/dark, two views side by side, keyboard, NearEnd, chips, pointer, drag, column resize, 100k rows).
   The data: `RepositoryServiceTests`, `ProfileServiceTests`, `AccountServiceTests`, `HostingTests` (25 remote URLs, GitHub/GitLab/Gitea
   against `FakeHoster` – a HttpMessageHandler with canned JSON that records every request –, errors, no token in URL, log or record),
-  `SyncTests` also with the services on two computers. `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots. The whole suite takes ~8 minutes
+  `RepositoryFolderTests` (project folders with real git: nested layouts and the depth, excludes and hidden folders, a repository inside a
+  repository, a worktree, a submodule, a junction/symlink loop, adopting by origin, the ignored list, missing + RemoveMissing + a vanished
+  folder, deleting with/without repositories, the form's fields, the lock and the background's NotAdded, AutoAdd off, the watcher's filter and
+  events, Start/Stop), `SyncTests` also with the services on two computers (and a project folder with each computer's own folder: the second
+  computer's scan adopts the same records by origin). `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots. The whole suite takes ~8 minutes
   on Windows (real git; the snapshot test alone ~3).
 - **Snapshots:** `dotnet run --project src/ThixGit -- --snapshot docs/images` draws every window headless (light, dark, 1x, ~3 minutes,
   102 files) from ONE sample, `SampleRepositories` (real git repositories with fixed authors and dates in the snapshot's data folder:
@@ -216,7 +223,7 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   (`Paths[ComputerId]`); `Create/Update` check the folder with git, so use `CreateAsync/UpdateAsync` from the UI. Remote URLs with a
   password or token are refused (they would sync); `AddExistingAsync` strips `user:pass@` from origin, returns the existing record for a
   known folder and adopts a record with the same origin but no folder here. The first profile becomes the default; changing/deleting the
-  default moves it to the first other profile by name; deleting a profile clears `ProfileId` in repositories. Signing keys: none → key
+  default moves it to the first other profile by name; deleting a profile clears `ProfileId` in repositories and project folders. Signing keys: none → key
   emptied, text with "PRIVATE KEY" refused. Account tokens only in SecretService (`AccountInput.Token`: null = keep, "" = remove), **bound to
   the address they were typed for**: the protected value is `<Kind>|<scheme>://<host>:<port>\n<token>` (`AccountService.OriginOf`, the
   scheme's default port when none); `AccountService.Token`/`HasToken` give it only while the record still has that kind and address – an
@@ -224,8 +231,24 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   Kontos hat sich geändert – bitte gib den Token auf diesem Computer neu ein."); changing the address here with the token kept moves the
   binding along; a token from before the binding is bound to the address at its first read. Folders are kept as git writes them
   (`RepositoryService.NormalizePath` = `GitParsers.NormalizePath`).
-- **Sync merge of folders** (`ThixGitSyncItems.Apply`): a repository record from the cloud whose entry for this computer is missing or
-  different keeps this computer's folder and goes up again as Pending – only the own computer changes its own entry, so it converges.
+- **Sync merge of folders** (`ThixGitSyncItems.Apply`): a repository record (or a project folder) from the cloud whose entry for this computer
+  is missing or different keeps this computer's folder and goes up again as Pending – only the own computer changes its own entry, so it
+  converges.
+- **RepositoryFolderService** (static, docs/API.md §4a; `RepositoryFolderInput`, `FolderScanResult`): the **Projektordner** – a folder in which
+  repositories lie (the owner's idea of 15.12.2026: "Mutter-Repos", so they need not be added one by one). List/Get/Create/Update/Delete
+  (Delete keeps its repositories with `FolderId` cleared, or removes them – never files), `ToInput`, `LocalPath`, `Repositories`, `FolderOf`.
+  Validation at the input's fields (LocalPath full, existing, neither inside nor containing another project folder of this computer; depth
+  1–8; patterns without separators; Ignored relative) and the configuration lock. `ScanAsync(folderId, progress, ct)` / `ScanAllAsync` (one
+  scan at a time, `FolderWalker`): up to ScanDepth, a folder with `.git` (folder or file) is a repository and is not gone into, bare ones
+  skipped, excluded names and hidden folders left out, links followed after the direct folders with a real-path set (loops end),
+  unreadable folders = errors; a known folder here costs no git, the Ignored list is skipped, the rest goes through
+  `RepositoryService.AddFolderAsync` (the one place of validation, origin stripping, dedup and adoption by origin; a NEW record gets FolderId,
+  Group, ProfileId). Missing (folder here inside the project folder gone): marked, or with RemoveMissing this computer's folder (the record
+  when no computer is left) goes; a project folder gone or not set here = `Problem`, nothing touched. `RepositoryService.Delete` of a record
+  with a FolderId remembers it in Ignored; `IgnoreRepository` does it for any repository inside a project folder. `Start/Stop` (the app –
+  never the tests unless they test it): a `RepositoryFolderWatcher` per folder (Infrastructure: FileSystemWatchers for folders and `.git`
+  files up to the depth, nothing inside a repository, 2 s debounce), a scan of all at start and every 15 minutes, `Scanned` after every
+  scan; background scans add only with AutoAdd and write nothing under LockConfiguration (`NotAdded`).
 - **HostingService** (`Infrastructure/Hosting`: `GitHubClient` REST v3 – api.github.com or `<base>/api/v3` –, `GitLabClient` v4,
   `GiteaClient` v1 also for MatGit; `RemoteAddress` parses https/ssh/scp forms to one `Key`): JSON read with `JsonDocument`, written with
   `Utf8JsonWriter` – no reflection, safe for the trimmer. `Match(remoteUrl)` → `HostedRepository` via `AccountService.ForHost` (port must
@@ -363,19 +386,22 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
 ```
 src/ThixGit.Core         (no UI) models, business layer (static classes), infrastructure
   MatCloud/              COPY of MatCloud's contract 1.35.0 (CloudApps.Git, the general sync SyncContract, MatCloudClient, sign-in DTOs, CloudHandoff)
-  Models/                ThixGitEntity (+ RepositoryRecord, GitProfile, SigningFormat, HostingAccount, HostingKind, SyncState), AppSettings
-                         (+ CloudSettings), Inputs (RepositoryInput, ProfileInput, AccountInput), Hosting (RemoteRepository, PullRequestInfo,
+  Models/                ThixGitEntity (+ RepositoryRecord, RepositoryFolder, GitProfile, SigningFormat, HostingAccount, HostingKind, SyncState),
+                         AppSettings (+ CloudSettings), Inputs (RepositoryInput, RepositoryFolderInput, ProfileInput, AccountInput), FolderScan
+                         (FolderScanResult, FolderScanError, FolderScanProgress), Hosting (RemoteRepository, PullRequestInfo,
                          PullRequestInput, HostedRepository, HostingUser), DataPalette (the data colours: lanes of the graph),
                          InstallerConfig, BusinessException
   Business/              SyncService (+ ThixGitSyncItems), SettingsService, SecretService, AccessPolicy, DataEvents, AutostartService,
                          InstallService, InstallerOptions, UpdateService, MacAppBundle, GitService (+ .WorkingTree/.History/.Remotes/
                          .Validation), InteractiveRebase, UndoService, ConflictService, CredentialService, AutoFetchService,
-                         RepositoryService, ProfileService, AccountService, HostingService, DataWrites (internal)
+                         RepositoryService, RepositoryFolderService (+ FolderWalker), ProfileService, AccountService, HostingService,
+                         DataWrites (internal)
   Git/                   GitTypes (the engine's records, docs/API.md §1)
   Graph/                 GraphTypes (GraphCommit, GraphSpan, GraphLine, GraphRow), GraphLayout (+ GraphCommits)
   Infrastructure/        ThixGitStore (SQLite thixgit.db) + EntityKinds, SettingsStore, TokenStore (DPAPI / Keychain), CloudClient, HttpClients,
                          ProcessRunner, AppPaths, AppInfo (+ CloudAppId), AppClock, Log, ProblemReports, GitCli, GitErrors, GitLocator,
-                         MinGitInstaller, GitParsers (+ RealPath), GitDiffParser, GitPatchBuilder, AskpassPipe, RepositoryWatcher, MacKeychain
+                         MinGitInstaller, GitParsers (+ RealPath), GitDiffParser, GitPatchBuilder, AskpassPipe, RepositoryWatcher,
+                         RepositoryFolderWatcher, MacKeychain
     Hosting/             HostingClient (IHostingClient, HostingClients, HostingException), GitHubClient, GitLabClient, GiteaClient, RemoteAddress
   Platform/              FileSystemActions, WindowActivation, Windows/ShellLink
 src/ThixGit              (Avalonia app)
@@ -406,7 +432,7 @@ src/ThixGit              (Avalonia app)
   Texts (German words of model values), Ui
 tests/ThixGit.Tests      CoreTests, SyncTests, UiTests, PagesUiTests, RepositoryViewTests, RepositoryViewFlowTests, DiffUiTests, SeamUiTests, PlatformTests,
                          UpdateChannelTests, GitEngine*Tests, UndoTests, ConflictTests, CredentialTests, WatcherTests, AutoFetchTests, GraphLayoutTests, GraphViewTests, RepositoryServiceTests,
-                         ProfileServiceTests, AccountServiceTests, HostingTests; TestData, TestRepo, FakeCloud = MatCloud's general sync
+                         RepositoryFolderTests, ProfileServiceTests, AccountServiceTests, HostingTests; TestData, TestRepo, FakeCloud = MatCloud's general sync
                          in memory, FakeHoster = a hoster API in memory
 ```
 
