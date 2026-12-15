@@ -11,6 +11,9 @@ public enum EntityKind
     Repository,
     Profile,
     Account,
+
+    /// <summary>A project folder (<see cref="RepositoryFolder"/>).</summary>
+    Folder,
 }
 
 /// <summary>Table, collection and type of each <see cref="EntityKind"/>.</summary>
@@ -19,10 +22,10 @@ public static class EntityKinds
     public static readonly IReadOnlyList<EntityKind> All = Enum.GetValues<EntityKind>();
 
     /// <summary>
-    /// The kinds that go to the cloud, in the order they are applied: profiles and accounts first, so a repository never arrives before the
-    /// profile it names.
+    /// The kinds that go to the cloud, in the order they are applied: profiles and accounts first, then the project folders, so a repository
+    /// never arrives before the profile or the folder it names.
     /// </summary>
-    public static readonly IReadOnlyList<EntityKind> Synced = [EntityKind.Profile, EntityKind.Account, EntityKind.Repository];
+    public static readonly IReadOnlyList<EntityKind> Synced = [EntityKind.Profile, EntityKind.Account, EntityKind.Folder, EntityKind.Repository];
 
     public static bool IsSynced(EntityKind kind) => Synced.Contains(kind);
 
@@ -30,6 +33,7 @@ public static class EntityKinds
     {
         EntityKind.Repository => "Repository",
         EntityKind.Profile => "Profile",
+        EntityKind.Folder => "Folder",
         _ => "Account",
     };
 
@@ -38,6 +42,7 @@ public static class EntityKinds
     {
         EntityKind.Repository => "repositories",
         EntityKind.Profile => "profiles",
+        EntityKind.Folder => "folders",
         _ => "accounts",
     };
 
@@ -51,6 +56,7 @@ public static class EntityKinds
     {
         EntityKind.Repository => typeof(RepositoryRecord),
         EntityKind.Profile => typeof(GitProfile),
+        EntityKind.Folder => typeof(RepositoryFolder),
         _ => typeof(HostingAccount),
     };
 
@@ -60,7 +66,7 @@ public static class EntityKinds
 }
 
 /// <summary>
-/// What ThixGit keeps of its own (repositories, profiles, accounts), on disk (SQLite, thixgit.db). Only the business layer uses this class; the UI never sees a query.
+/// What ThixGit keeps of its own (repositories, profiles, accounts, project folders), on disk (SQLite, thixgit.db). Only the business layer uses this class; the UI never sees a query.
 ///
 /// One table per <see cref="EntityKind"/>, all of the same shape and following the relational rules of the project: PascalCase names, a
 /// 64-bit key "Id", the audit columns CreateDate/CreateUserId/UpdateDate/UpdateUserId and UpdateState (0 deleted, 1 created, 2 updated).
@@ -300,6 +306,7 @@ internal static class ThixGitStore
         RepositoryRecord repository => repository.Name,
         GitProfile profile => profile.DisplayName,
         HostingAccount account => account.Name,
+        RepositoryFolder folder => folder.Name,
         _ => "",
     };
 

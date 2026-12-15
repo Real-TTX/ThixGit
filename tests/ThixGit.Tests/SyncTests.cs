@@ -133,6 +133,70 @@ public sealed class SyncTests : IDisposable
         Assert.Equal(SyncState.Synced, onAnna.SyncState);
     }
 
+    [Fact]
+    public async Task A_project_folder_has_each_computers_own_folder_and_the_second_computer_adopts_its_repositories_by_origin()
+    {
+        // ANNA-PC: C:\…\anna\Source with two clones
+        await _anna.ConnectAsync();
+        var annaComputer = SettingsService.ComputerId;
+        var annaSource = Path.Combine(_data.Folder, "repositories", "anna-source");
+        InitRepository(Path.Combine("anna-source", "atlas"), "https://github.com/anna/atlas.git");
+        InitRepository(Path.Combine("anna-source", "kunden", "begruesser"), "git@github.com:anna/begruesser.git");
+        var folder = RepositoryFolderService.Create(new RepositoryFolderInput { Name = "Source", LocalPath = annaSource, Group = "Code" });
+        var first = await RepositoryFolderService.ScanAsync(folder.Id);
+        Assert.Equal(2, first.Added.Count);
+        await _anna.SyncAsync();
+        Assert.Contains(_cloud.Items.Keys, key => key == ("folders", folder.Id.ToString("D")));
+
+        // the laptop: the folder without a folder here, its repositories "nicht auf diesem Computer"
+        await _laptop.ConnectAsync();
+        await _laptop.SyncAsync();
+        var laptopComputer = SettingsService.ComputerId;
+        var seen = Assert.Single(RepositoryFolderService.List());
+        Assert.Equal(("Source", "Code", null), (seen.Name, seen.Group, RepositoryFolderService.LocalPath(seen)));
+        Assert.Equal(GitParsers.NormalizePath(annaSource), seen.PathOn(annaComputer));
+        Assert.All(RepositoryService.List(), record => Assert.Equal((folder.Id, null, false), (record.FolderId, RepositoryService.LocalPath(record), record.IsMissingHere)));
+        Assert.Equal("Der Projektordner ist auf diesem Computer nicht eingerichtet.", (await RepositoryFolderService.ScanAsync(folder.Id)).Problem);
+
+        // its own copy (other folder names, the same origins, one repository more) – adopted, not doubled
+        var laptopSource = Path.Combine(_data.Folder, "repositories", "laptop-code");
+        var laptopAtlas = InitRepository(Path.Combine("laptop-code", "atlas-web"), "https://github.com/anna/atlas.git");
+        InitRepository(Path.Combine("laptop-code", "begruesser"), "ssh://git@github.com/anna/begruesser.git");
+        InitRepository(Path.Combine("laptop-code", "nur-hier"));
+        RepositoryFolderService.Update(folder.Id, RepositoryFolderService.ToInput(seen) with { LocalPath = laptopSource });
+        var onLaptop = await RepositoryFolderService.ScanAsync(folder.Id);
+        Assert.Equal(2, onLaptop.Adopted.Count);
+        Assert.Equal("nur-hier", Assert.Single(onLaptop.Added).Name);
+        Assert.Equal(3, RepositoryService.List().Count);
+        var atlas = RepositoryService.List().Single(record => record.RemoteUrl == "https://github.com/anna/atlas.git");
+        Assert.Equal(("atlas", laptopAtlas), (atlas.Name, RepositoryService.LocalPath(atlas)));
+        await _laptop.SyncAsync();
+
+        // back on ANNA-PC: both folders of the project folder and of the repositories, ANNA-PC's own kept
+        await _anna.SyncAsync();
+        var back = RepositoryFolderService.Get(folder.Id)!;
+        Assert.Equal((GitParsers.NormalizePath(annaSource), GitParsers.NormalizePath(laptopSource)), (RepositoryFolderService.LocalPath(back), back.PathOn(laptopComputer)));
+        var atlasHere = RepositoryService.Get(atlas.Id)!;
+        Assert.Equal(laptopAtlas, atlasHere.PathOn(laptopComputer));
+        Assert.StartsWith(GitParsers.NormalizePath(annaSource), RepositoryService.LocalPath(atlasHere)!, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(3, RepositoryService.List().Count); // "nur-hier" is not on ANNA-PC: no folder here, not missing
+        Assert.False(RepositoryService.List().Single(record => record.Name == "nur-hier").IsMissingHere);
+        var again = await RepositoryFolderService.ScanAsync(folder.Id);
+        Assert.Equal((0, 0, 2), (again.Added.Count, again.Adopted.Count, again.Known.Count));
+    }
+
+    /// <summary>A git repository in the test's folder (below "repositories") with an origin.</summary>
+    private string InitRepository(string name, string? origin)
+    {
+        var root = InitRepository(name);
+        if (origin is not null)
+        {
+            GitCli.RunAsync(root, ["remote", "add", "origin", origin]).GetAwaiter().GetResult();
+        }
+
+        return root;
+    }
+
     /// <summary>A git repository in the test's folder, git isolated from the person's configuration.</summary>
     private string InitRepository(string name)
     {

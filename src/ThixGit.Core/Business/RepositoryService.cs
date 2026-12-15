@@ -20,10 +20,14 @@ public static class RepositoryService
 
     // ---- reading ---------------------------------------------------------------------------------------------------
 
-    /// <summary>All repositories, by name.</summary>
-    public static IReadOnlyList<RepositoryRecord> List() => ThixGitStore.Load<RepositoryRecord>();
+    /// <summary>All repositories, by name (<see cref="RepositoryRecord.IsMissingHere"/> worked out).</summary>
+    public static IReadOnlyList<RepositoryRecord> List()
+    {
+        var computer = SettingsService.ComputerId;
+        return ThixGitStore.Load<RepositoryRecord>().Select(record => WithState(record, computer)).ToList();
+    }
 
-    public static RepositoryRecord? Get(Guid id) => ThixGitStore.Find<RepositoryRecord>(id);
+    public static RepositoryRecord? Get(Guid id) => ThixGitStore.Find<RepositoryRecord>(id) is { } record ? WithState(record, SettingsService.ComputerId) : null;
 
     /// <summary>The record whose folder on this computer is <paramref name="root"/> (null: none).</summary>
     public static RepositoryRecord? FindByPath(string root)
@@ -35,8 +39,20 @@ public static class RepositoryService
 
         var normalized = NormalizePath(root);
         var computer = SettingsService.ComputerId;
-        return List().FirstOrDefault(record => record.PathOn(computer) is { } path && string.Equals(NormalizePath(path), normalized, PathComparison));
+        var found = ThixGitStore.Load<RepositoryRecord>()
+            .FirstOrDefault(record => record.PathOn(computer) is { } path && string.Equals(NormalizePath(path), normalized, PathComparison));
+        return found is null ? null : WithState(found, computer);
     }
+
+    /// <summary>
+    /// A repository of a project folder whose folder on this computer is gone or no longer a git repository (only records with a
+    /// <see cref="RepositoryRecord.FolderId"/> and a folder here; a record without a folder here is "nicht auf diesem Computer", not missing).
+    /// </summary>
+    internal static bool IsMissingOn(RepositoryRecord record, Guid computer) =>
+        record.FolderId is not null && record.PathOn(computer) is { } path && !LooksLikeRepository(path);
+
+    private static RepositoryRecord WithState(RepositoryRecord record, Guid computer) =>
+        record.FolderId is null ? record : record with { IsMissingHere = IsMissingOn(record, computer) };
 
     /// <summary>This computer's folder of the repository (null: not on this computer).</summary>
     public static string? LocalPath(RepositoryRecord record) => record.PathOn(SettingsService.ComputerId);
@@ -117,6 +133,10 @@ public static class RepositoryService
         }
 
         Log.Info($"Repository {id} removed from the list");
+        if (record.FolderId is not null)
+        {
+            RepositoryFolderService.RememberRemoved(record); // "Nicht mehr aufnehmen": the next scan of its folder leaves it out
+        }
     }
 
     /// <summary>
@@ -127,19 +147,29 @@ public static class RepositoryService
     public static async Task<RepositoryRecord> AddExistingAsync(string folder, CancellationToken cancellationToken = default)
     {
         AccessPolicy.EnsureConfigurationEditable();
+        return (await AddFolderAsync(folder, null, cancellationToken)).Record;
+    }
+
+    /// <summary>
+    /// <see cref="AddExistingAsync"/> without the policy check (the caller made it), telling what happened; <paramref name="prepareNew"/> fills
+    /// in a NEW record before it is saved (the project folder's group, profile and id) – a known or adopted record stays as it is.
+    /// </summary>
+    internal static async Task<(RepositoryRecord Record, RepositoryAddOutcome Outcome)> AddFolderAsync(
+        string folder, Func<RepositoryRecord, RepositoryRecord>? prepareNew, CancellationToken cancellationToken)
+    {
         var info = await OpenRepositoryAsync(folder, "path", cancellationToken);
         if (FindByPath(info.Root) is { } known)
         {
-            return known;
+            return (known, RepositoryAddOutcome.Known);
         }
 
         var remoteUrl = await OriginUrlAsync(info.Root, cancellationToken);
         var computer = SettingsService.ComputerId;
         if (RemoteAddress.Parse(remoteUrl) is { } address &&
-            List().FirstOrDefault(record => record.PathOn(computer) is null && RemoteAddress.Parse(record.RemoteUrl)?.Key == address.Key) is { } elsewhere)
+            ThixGitStore.Load<RepositoryRecord>().FirstOrDefault(record => record.PathOn(computer) is null && RemoteAddress.Parse(record.RemoteUrl)?.Key == address.Key) is { } elsewhere)
         {
             Log.Info($"Repository {elsewhere.Id} is now also on this computer");
-            return DataWrites.Save(elsewhere with { Paths = WithPath(elsewhere.Paths, computer, info.Root) });
+            return (DataWrites.Save(elsewhere with { Paths = WithPath(elsewhere.Paths, computer, info.Root) }), RepositoryAddOutcome.Adopted);
         }
 
         var name = FolderName(info.Root);
@@ -150,8 +180,13 @@ public static class RepositoryService
             DefaultBranch = await DefaultBranchAsync(info, cancellationToken),
             Paths = WithPath(new Dictionary<Guid, string>(), computer, info.Root),
         };
+        if (prepareNew is not null)
+        {
+            record = prepareNew(record);
+        }
+
         Log.Info($"Repository {record.Id} added from a folder of this computer");
-        return DataWrites.Save(record);
+        return (DataWrites.Save(record), RepositoryAddOutcome.Added);
     }
 
     /// <summary>Remembers that the repository was opened (sorting "zuletzt geöffnet"). Remembered by the app itself: no configuration lock.</summary>
@@ -384,7 +419,7 @@ public static class RepositoryService
     // ---- helpers ---------------------------------------------------------------------------------------------------
 
     /// <summary>The folders of the other computers as they are, this computer's set (or removed when null).</summary>
-    private static Dictionary<Guid, string> WithPath(IReadOnlyDictionary<Guid, string> paths, Guid computer, string? root)
+    internal static Dictionary<Guid, string> WithPath(IReadOnlyDictionary<Guid, string> paths, Guid computer, string? root)
     {
         var copy = new Dictionary<Guid, string>(paths);
         if (root is null)
@@ -446,7 +481,7 @@ public static class RepositoryService
         return name.Length > 0 ? name : root;
     }
 
-    private static bool LooksLikeRepository(string path)
+    internal static bool LooksLikeRepository(string path)
     {
         if (!Directory.Exists(path))
         {
@@ -469,4 +504,17 @@ public static class RepositoryService
     internal static string NormalizePath(string path) => GitParsers.NormalizePath(path.Trim());
 
     private static BusinessException NotFound() => new("Das Repository gibt es nicht mehr.");
+}
+
+/// <summary>What <see cref="RepositoryService.AddFolderAsync"/> did with a folder.</summary>
+internal enum RepositoryAddOutcome
+{
+    /// <summary>Already in the list with this folder: nothing written.</summary>
+    Known,
+
+    /// <summary>A record of another computer with the same origin got this folder.</summary>
+    Adopted,
+
+    /// <summary>A new record.</summary>
+    Added,
 }
