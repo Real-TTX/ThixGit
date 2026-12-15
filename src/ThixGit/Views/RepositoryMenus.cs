@@ -114,7 +114,7 @@ internal static class RepositoryMenus
         return Menu(
         [
             RepoUi.Item($"„{branch.Name}“ auschecken", "login", () => _ = actions.CheckoutAsync(branch.Name), !isCurrent),
-            isCurrent && branch.Upstream is not null ? RepoUi.Item("Pull", "download", () => _ = actions.PullAsync(PullMode.Merge)) : null,
+            isCurrent && branch.Upstream is not null ? RepoUi.Item("Pull", "download", () => _ = actions.PullAsync(SettingsService.Get().PullMode)) : null,
             isCurrent && branch.Upstream is not null ? RepoUi.Item("Pull (nur Fast-Forward)", "download", () => _ = actions.PullAsync(PullMode.FastForwardOnly)) : null,
             RepoUi.Item("Push", "upload", () => _ = actions.PushBranchAsync(branch.Name, branch.Upstream, showDialog: false), view.Remotes.Count > 0 && !AccessPolicy.IsNetworkDisabled),
             RepoUi.Item("Push …", "upload", () => _ = actions.PushBranchAsync(branch.Name, branch.Upstream, showDialog: true), view.Remotes.Count > 0 && !AccessPolicy.IsNetworkDisabled),

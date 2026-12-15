@@ -80,6 +80,8 @@ public partial class MainWindow
         tab.Item.IsEnabled = !IsGitMissing;
         tab.Item.Opacity = IsGitMissing ? 0.4 : 1;
         view.TitleChanged += (_, _) => Ui.Post(() => RefreshTab(tab));
+        // "Öffnen" on a worktree or submodule of the sidebar: a tab of its own
+        view.OpenRepositoryRequested += (_, path) => Ui.Post(() => OpenRepository(path));
         _tabs.Add(tab);
         RebuildNav();
         AutoFetchService.Watch(root);
@@ -349,11 +351,11 @@ public partial class MainWindow
             Grid.SetColumn(close, 2);
             grid.Children.Add(close);
             var frame = new Border { Name = "Frame", BorderThickness = new Thickness(2), Child = grid };
-            frame.Bind(Border.BackgroundProperty, owner.GetObservable(BackgroundProperty));
-            frame.Bind(Border.CornerRadiusProperty, owner.GetObservable(CornerRadiusProperty));
-            frame.Bind(Decorator.PaddingProperty, owner.GetObservable(PaddingProperty));
-            frame.Bind(MinHeightProperty, owner.GetObservable(MinHeightProperty));
-            frame.RegisterInNameScope(scope);
+            // template priority (like MatDesktop's TemplateBinding): the theme's styles for :current and :pointerover tint the frame
+            frame.Bind(Border.BackgroundProperty, owner.GetObservable(BackgroundProperty), BindingPriority.Template);
+            frame.Bind(Border.CornerRadiusProperty, owner.GetObservable(CornerRadiusProperty), BindingPriority.Template);
+            frame.Bind(Decorator.PaddingProperty, owner.GetObservable(PaddingProperty), BindingPriority.Template);
+            frame.Bind(MinHeightProperty, owner.GetObservable(MinHeightProperty), BindingPriority.Template);            frame.RegisterInNameScope(scope);
             tab.Icon = icon;
             tab.BranchText = branch;
             tab.CloseButton = close;

@@ -7,7 +7,7 @@ namespace ThixGit.Core.Business;
 /// <summary>
 /// Fetches the open repositories in the background (docs/API.md §2): the repository views register themselves (<see cref="Watch"/>), the app
 /// starts the timer (<see cref="Start"/>) with the interval of the settings (<see cref="AppSettings.AutoFetchMinutes"/>, default 10, 0 = off;
-/// a change applies at once). Every round runs "git fetch --all --prune" per repository, one after the other, quietly: never while
+/// a change applies at once). Every round runs "git fetch --all" (with --prune when AppSettings.PruneOnFetch) per repository, one after the other, quietly: never while
 /// <see cref="IsPaused"/> or the policy DisableNetwork is set, no dialog (credentials only from the hosting accounts,
 /// <see cref="CredentialService.BeginBackground"/>), at most <see cref="FetchTimeout"/> per repository. When the upstream of the current
 /// branch moved forward, <see cref="NewCommitsOnUpstream"/> tells how many commits came. A failure is logged once per repository until a
@@ -185,7 +185,7 @@ public static class AutoFetchService
                 timeout.CancelAfter(FetchTimeout);
                 try
                 {
-                    await GitService.FetchAsync(root, null, prune: true, progress: null, timeout.Token);
+                    await GitService.FetchAsync(root, null, prune: SettingsService.Get().PruneOnFetch, progress: null, timeout.Token);
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {

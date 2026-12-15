@@ -127,7 +127,7 @@
               <TextBlock Text="Diff" Theme="{StaticResource MatText.SectionTitle}" Margin="0,22,0,4" />
               <mat:MatSettingRow Title="Ansicht" Description="Wie ein Diff sich öffnet – umschalten lässt es sich jederzeit.">
                 <ComboBox x:Name="DiffLayoutChoice" MinWidth="190" AutomationProperties.Name="Diff-Ansicht">
-                  <ComboBoxItem Content="Untereinander" />
+                  <ComboBoxItem Content="Einheitlich" />
                   <ComboBoxItem Content="Nebeneinander" />
                 </ComboBox>
               </mat:MatSettingRow>

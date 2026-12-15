@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using MatDesktop;
+using ThixGit.Core.Business;
 using ThixGit.Core.Git;
 
 namespace ThixGit.Views;
@@ -61,7 +62,7 @@ public sealed class RepositoryToolbar : UserControl
 
         UndoButton.Click += (_, _) => UndoRequested?.Invoke(this, EventArgs.Empty);
         RedoButton.Click += (_, _) => RedoRequested?.Invoke(this, EventArgs.Empty);
-        PullButton.Click += (_, _) => PullRequested?.Invoke(this, PullMode.Merge);
+        PullButton.Click += (_, _) => PullRequested?.Invoke(this, SettingsService.Get().PullMode); // Einstellungen › Git › Pull
         PushButton.Click += (_, _) => PushRequested?.Invoke(this, EventArgs.Empty);
         BranchCreateButton.Click += (_, _) => BranchRequested?.Invoke(this, EventArgs.Empty);
         StashButton.Click += (_, _) => StashRequested?.Invoke(this, EventArgs.Empty);

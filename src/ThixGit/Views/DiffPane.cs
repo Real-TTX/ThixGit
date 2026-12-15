@@ -455,6 +455,8 @@ public sealed class DiffPane : UserControl
         }
 
         var binary = diff.IsBinary || diff.IsTooLarge;
+        // layout, white space and context mean nothing without a text diff
+        _diffTools.IsVisible = Mode == DiffPaneMode.Diff && !binary;
         _additions.Text = binary ? "" : $"+{added}";
         _deletions.Text = binary ? "" : $"−{removed}";
         _subtitle.Text = SubtitleOf(diff);

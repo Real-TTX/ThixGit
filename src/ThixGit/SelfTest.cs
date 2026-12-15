@@ -198,6 +198,11 @@ internal static class SelfTest
             return "";
         });
 
+        if (GitService.Installation is not null)
+        {
+            await Check("repository view, diff, blame, history and the dialogs of a repository", CheckRepositoryWindowsAsync);
+        }
+
         await File.WriteAllTextAsync(reportPath, report.AppendLine(failures == 0 ? "PASSED" : $"FAILED ({failures})").ToString());
 
         // The temporary data folder goes again (unless the report was written into it).
@@ -305,6 +310,102 @@ internal static class SelfTest
             }
 
             Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// The windows of an open repository in the trimmed program: a small repository (two branches, a merge stopped by a conflict) as a tab of
+    /// the main window – graph, sidebar, details, staging –, the diff pane with blame and history, and every dialog of the repository view.
+    /// </summary>
+    private static async Task<string> CheckRepositoryWindowsAsync()
+    {
+        var folder = Path.Combine(AppPaths.DataDirectory, "selftest-view");
+        Directory.CreateDirectory(folder);
+        var config = Path.Combine(folder, "gitconfig");
+        await File.WriteAllTextAsync(config, "[user]\n\tname = Selbst Test\n\temail = selbsttest@example.com\n[core]\n\tautocrlf = false\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n");
+        GitCli.EnvironmentForTests = () => new Dictionary<string, string> { ["GIT_CONFIG_GLOBAL"] = config, ["GIT_CONFIG_NOSYSTEM"] = "1" };
+        var window = new MainWindow();
+        var opened = new List<Avalonia.Controls.Window>();
+        try
+        {
+            var root = await GitService.InitAsync(Path.Combine(folder, "repo"));
+            await File.WriteAllTextAsync(Path.Combine(root, "a.txt"), "eins\nzwei\ndrei\n");
+            await GitService.StageAllAsync(root);
+            var first = await GitService.CreateCommitAsync(root, new Core.Git.CommitRequest("Erster Commit"));
+            await GitService.CreateBranchAsync(root, "seite", "main", checkout: true);
+            await File.WriteAllTextAsync(Path.Combine(root, "a.txt"), "eins\nZWEI\ndrei\n");
+            await GitService.StageAllAsync(root);
+            await GitService.CreateCommitAsync(root, new Core.Git.CommitRequest("Seite"));
+            await GitService.CheckoutAsync(root, "main");
+            await File.WriteAllTextAsync(Path.Combine(root, "a.txt"), "eins\nzwo\ndrei\n");
+            await GitService.StageAllAsync(root);
+            var head = await GitService.CreateCommitAsync(root, new Core.Git.CommitRequest("Haupt"));
+
+            window.Show();
+            var view = window.OpenRepository(root);
+            await view.Loading;
+            await Settle();
+            Ensure(view.Commits.Count == 3 && !view.HasLoadError, "the repository view did not load the history");
+            view.SelectCommit(head);
+            await Settle();
+            await view.ShowFileDiffAsync(new Core.Git.FileChange { Path = "a.txt", Kind = Core.Git.FileChangeKind.Modified, Additions = 1, Deletions = 1 }, Views.ChangeListKind.Commit, head);
+            await Settle();
+            Ensure(view.IsDiffShown && view.DiffPane.Mode == Views.DiffPaneMode.Diff, "the diff pane is not shown");
+            await view.ShowBlameAsync("a.txt", head);
+            await Settle();
+            await view.ShowFileHistoryAsync("a.txt");
+            await Settle();
+            view.CloseDiff();
+
+            var rebase = Dialogs.InteractiveRebaseDialog.Create(root, first);
+            await rebase.LoadAsync();
+            opened.Add(rebase);
+            opened.Add(new Dialogs.BranchDialog(root, head, "Haupt", ["main", "seite"]));
+            opened.Add(new Dialogs.RenameBranchDialog(root, "seite"));
+            opened.Add(new Dialogs.TagDialog(root, head, "Haupt", []));
+            opened.Add(new Dialogs.PushDialog(root, ["origin"], "main", null));
+            opened.Add(new Dialogs.ResetDialog(root, first, "Erster Commit", "main"));
+            opened.Add(new Dialogs.StashDialog(root, 1));
+            opened.Add(new Dialogs.PullRequestDialog(root, new HostedRepository(new HostingAccount { Name = "GitHub", Kind = HostingKind.GitHub }, "team", "demo"),
+                ["main", "seite"], "seite", "main", "Seite"));
+
+            var merge = await GitService.MergeAsync(root, new Core.Git.MergeRequest("seite"));
+            Ensure(merge.HasConflicts, "the merge did not stop at the conflict");
+            var conflict = Dialogs.ConflictEditorDialog.Create(root, "a.txt");
+            await conflict.LoadAsync();
+            opened.Add(conflict);
+            foreach (var dialog in opened)
+            {
+                dialog.Show();
+                await Settle();
+                dialog.Close();
+            }
+
+            await view.RefreshAsync();
+            view.SelectWorkInProgress();
+            await Settle();
+            Ensure(view.IsStagingShown && view.Banner.IsVisible, "the staging panel or the banner of the merge is not shown");
+            window.CloseRepository(root);
+            return $"{opened.Count} dialogs";
+        }
+        finally
+        {
+            window.IsExiting = true;
+            window.Close();
+            GitCli.EnvironmentForTests = null;
+            foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+            }
+
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (IOException)
+            {
+                // the watcher may still hold the folder for a moment; the data folder goes at the end anyway
+            }
         }
     }
 

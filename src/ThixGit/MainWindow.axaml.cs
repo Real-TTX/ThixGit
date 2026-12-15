@@ -48,7 +48,7 @@ public partial class MainWindow : MatWindow
         var settings = SettingsService.Get();
         Width = settings.WindowWidth;
         Height = settings.WindowHeight;
-        CommitGraphView.UseAbsoluteDates = settings.UseAbsoluteDates;
+        ApplyViewSettings(settings);
         _repositories = new Lazy<RepositoriesPage>(() =>
         {
             var page = new RepositoriesPage();
@@ -112,12 +112,25 @@ public partial class MainWindow : MatWindow
         SyncService.StatusChanged += (_, _) => Ui.Post(RefreshCloudStatus);
         SettingsService.Changed += (_, changed) => Ui.Post(() =>
         {
-            CommitGraphView.UseAbsoluteDates = changed.UseAbsoluteDates;
+            ApplyViewSettings(changed);
+            foreach (var tab in _tabs)
+            {
+                tab.View.ApplyGraphSettings();
+            }
+
             RefreshCloudStatus();
         });
         DataEvents.Changed += (_, _) => Ui.Post(RefreshTabs);
         ApplySidebar();
         ApplyGitInstallation(GitService.Installation);
+    }
+
+    /// <summary>The settings the views read as static hooks: dates of the graph, layout and tab width of new diff panes.</summary>
+    private static void ApplyViewSettings(AppSettings settings)
+    {
+        CommitGraphView.UseAbsoluteDates = settings.UseAbsoluteDates;
+        DiffPane.DefaultLayout = settings.DiffSideBySide ? DiffLayout.SideBySide : DiffLayout.Unified;
+        DiffPane.DefaultTabWidth = settings.DiffTabWidth;
     }
 
     /// <summary>Set by App when the application ends: then the window really closes.</summary>

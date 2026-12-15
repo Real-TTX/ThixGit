@@ -165,7 +165,7 @@ internal sealed class RepositoryActions
 
     // ---- remotes ----------------------------------------------------------------------------------------------------
 
-    public Task FetchAsync() => RunAsync("Abrufen", (token, progress) => GitService.FetchAsync(Root, null, prune: true, progress, token), network: true);
+    public Task FetchAsync() => RunAsync("Abrufen", (token, progress) => GitService.FetchAsync(Root, null, prune: SettingsService.Get().PruneOnFetch, progress, token), network: true);
 
     public Task PullAsync(PullMode mode) => RunResultAsync(mode switch
     {

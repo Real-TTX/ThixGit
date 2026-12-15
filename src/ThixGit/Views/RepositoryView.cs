@@ -573,6 +573,10 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
             _ when DetailsPanel.Comparison is { } comparison => (new DiffRequest(DiffSource.Range, file.Path, file.OldPath, Sha: comparison.To, FromSha: comparison.From), DiffActions.None),
             _ => (new DiffRequest(DiffSource.Commit, file.Path, file.OldPath, Sha: sha), DiffActions.None),
         };
+
+        // Einstellungen › Git: context lines and "Leerzeichen ignorieren" of a new diff (the pane can change both for the file it shows)
+        var settings = SettingsService.Get();
+        request = request with { ContextLines = settings.DiffContextLines, IgnoreWhitespace = settings.DiffIgnoreWhitespace };
         await ShowInDiffPaneAsync(pane => pane.ShowAsync(request, actions));
     }
 

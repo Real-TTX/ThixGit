@@ -40,17 +40,22 @@ internal static partial class Snapshot
     private static readonly string[] ThemedPictures =
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
-        "main-repositories", "main-profiles", "main-accounts", "main-settings", "main-git", "main-appearance", "main-cloud", "main-cloud-code",
+        "main-repositories", "main-repository", "main-repository-wip", "main-profiles", "main-accounts", "main-settings", "main-git", "main-appearance", "main-cloud", "main-cloud-code",
         "main-updates", "main-advanced", "main-about", "main-folded", "dialog-confirm", "toast", "graph-demo",
         "main-repository-general", "main-repository-remote", "main-repository-profile", "main-profile-form", "main-profile-signing",
         "main-account-github", "main-account-github-access", "main-account-gitea", "main-git-setup",
         "dialog-clone", "dialog-clone-account", "dialog-init", "dialog-credential",
     ];
 
-    /// <summary>Every file a snapshot writes (the tray icons are the same in both themes).</summary>
-    public static IReadOnlyList<string> FileNames { get; } =
+    /// <summary>
+    /// Every file a snapshot writes (the tray icons are the same in both themes). Computed on each call: the lists of the partial files
+    /// (repository view, diff) must not depend on the order of static initialisers across files.
+    /// </summary>
+    public static IReadOnlyList<string> FileNames =>
     [
         .. ThemedPictures.SelectMany(name => Themes.Select(theme => $"{name}-{theme}.png")),
+        .. RepositoryViewFileNames,
+        .. DiffFileNames,
         "tray-icon-windows.png", "tray-icon-macos.png",
     ];
 
@@ -116,8 +121,9 @@ internal static partial class Snapshot
         var report = new SnapshotReport();
         var previousTheme = Application.Current!.RequestedThemeVariant;
         using (Isolate())
-        using (var sample = ShellSample.Build())
+        using (var sample = Wait(SampleRepositories.CreateAsync(Path.Combine(AppPaths.DataDirectory, "sample"))))
         {
+            Wait(sample.RegisterAsync());
             foreach (var theme in Themes)
             {
                 Application.Current.RequestedThemeVariant = theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
@@ -129,10 +135,19 @@ internal static partial class Snapshot
                 RenderGraphDemo(folder, theme, report);
             }
 
-            // TODO(merge wave B): call the pictures of the repository view and the diff here once they exist –
-            //   await-free in this loop: Wait(DrawRepositoryViewAsync(folder)) (B2, Snapshot.RepositoryView.cs) and Wait(DrawDiffAsync(folder))
-            //   (B3, Snapshot.Diff.cs); both draw light and dark themselves. Unify their sample repositories with ShellSample below.
+            // the repository view with its dialogs, then the diff (each draws light and dark itself); the repository view ends with a merge
+            // conflict in atlas-web, so it comes after the main window
+            if (sample.HasRepositories)
+            {
+                report.Written.AddRange(Wait(DrawRepositoryViewAsync(folder, sample)));
+                report.Written.AddRange(Wait(DrawDiffAsync(folder, sample)));
+            }
+            else
+            {
+                report.Skipped.AddRange(RepositoryViewFileNames.Concat(DiffFileNames).Select(file => (file, "git is missing on this computer: no sample repository")));
+            }
 
+            Application.Current.RequestedThemeVariant = previousTheme;
             RenderTrayIcons(folder, report);
         }
 
@@ -198,10 +213,10 @@ internal static partial class Snapshot
     }
 
     /// <summary>
-    /// The main window with the sample data (ShellSample): the repositories with two of them open as tabs, the create/update pages of a
+    /// The main window with the sample data (SampleRepositories): the repositories with two of them open as tabs, the open repository, the create/update pages of a
     /// repository (each tab), a profile and accounts (GitHub, Gitea), the settings (Git, Darstellung …), About, "Git einrichten" and the folded menu.
     /// </summary>
-    private static void RenderMainWindow(string folder, string theme, SnapshotReport report, ShellSample sample)
+    private static void RenderMainWindow(string folder, string theme, SnapshotReport report, SampleRepositories sample)
     {
         var settings = SettingsService.Get();
         var window = new MainWindow();
@@ -216,11 +231,15 @@ internal static partial class Snapshot
         }
 
         window.ShowRepositories();
-        repositories.Table.SelectedItem = sample.Main;
+        repositories.Table.SelectedItem = sample.Atlas;
         Settle(window, waitLonger: true);
         Save(window, folder, $"main-repositories-{theme}.png", report);
 
-        if (sample.Main is { } main)
+        RenderOpenRepository(window, folder, theme, report, sample);
+        window.Width = settings.WindowWidth;
+        window.Height = settings.WindowHeight;
+
+        if (sample.Atlas is { } main)
         {
             repositories.ShowEdit(main);
             repositories.Form.FolderBox.Text = sample.Display(RepositoryService.LocalPath(main) ?? "");
@@ -336,8 +355,38 @@ internal static partial class Snapshot
         window.Close();
     }
 
+    /// <summary>
+    /// The hero pictures: atlas-web open as a tab of the main window (wider than the default window, like a typical desktop) – main-repository with
+    /// a commit selected (graph, sidebar with pull requests, details at the right), main-repository-wip with the WIP row and the staging panel.
+    /// </summary>
+    private static void RenderOpenRepository(MainWindow window, string folder, string theme, SnapshotReport report, SampleRepositories sample)
+    {
+        if (sample.Atlas is not { } atlas || window.OpenRepository(atlas) is not { } view)
+        {
+            report.Skipped.Add(($"main-repository-{theme}.png", "git is missing on this computer: no sample repository"));
+            report.Skipped.Add(($"main-repository-wip-{theme}.png", "git is missing on this computer: no sample repository"));
+            return;
+        }
+
+        window.Width = 1600;
+        window.Height = 960;
+        Wait(view.Loading);
+        view.SelectCommit(sample.DetailsSha);
+        Wait(Settled(window, view));
+        Save(window, folder, $"main-repository-{theme}.png", report);
+
+        view.SelectWorkInProgress();
+        view.StagingPanel.SummaryBox.Text = "Kopfzeile: Suche rechts ausrichten";
+        view.StagingPanel.DescriptionBox.Text = "Auf schmalen Fenstern rutscht das Suchfeld unter das Logo.\nJetzt steht es rechts neben der Navigation.";
+        Wait(Settled(window, view));
+        Save(window, folder, $"main-repository-wip-{theme}.png", report);
+        view.StagingPanel.ClearMessage();
+        window.ShowRepositories();
+        Settle(window);
+    }
+
     /// <summary>The dialogs of the shell: Klonen (running, and from an account), Neues Repository, the sign-in git asks for.</summary>
-    private static void RenderShellDialogs(string folder, string theme, SnapshotReport report, ShellSample sample)
+    private static void RenderShellDialogs(string folder, string theme, SnapshotReport report, SampleRepositories sample)
     {
         var clone = new Dialogs.CloneDialog("https://github.com/anna-berger/matcloud.git", sample.Display(Path.Combine(sample.Base, "matcloud-2")));
         clone.Show();
@@ -447,6 +496,13 @@ internal static partial class Snapshot
         task.GetAwaiter().GetResult();
     }
 
+    /// <summary>Waits for a task of the UI thread while the dispatcher keeps running, and returns its result.</summary>
+    private static T Wait<T>(Task<T> task)
+    {
+        Wait((Task)task);
+        return task.Result;
+    }
+
     /// <summary>Lets the dispatcher, the layout and the render timer run; longer for the background image decoding and animations.</summary>
     private static void Settle(TopLevel topLevel, bool waitLonger = false)
     {
@@ -463,6 +519,14 @@ internal static partial class Snapshot
 
     private static void Save(TopLevel topLevel, string folder, string name, SnapshotReport report)
     {
+        // a text set in code leaves the caret in front of it (it would cut through the first letter): behind the text, as after typing
+        if (topLevel.FocusManager?.GetFocusedElement() is TextBox { Text: { Length: > 0 } text } box && box.CaretIndex != text.Length)
+        {
+            box.CaretIndex = text.Length;
+            Dispatcher.UIThread.RunJobs();
+            topLevel.UpdateLayout();
+        }
+
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         // "using" keeps the bitmap alive until Skia has encoded it (otherwise the finalizer may free its pixels mid-encode) and frees it right after
         using var frame = topLevel.CaptureRenderedFrame() ?? throw new InvalidOperationException($"{name}: no frame was rendered");
@@ -479,8 +543,11 @@ internal static partial class Snapshot
         TokenStore.UseMemoryForTests(true);
         AccessPolicy.UsePolicyReaderForTests(_ => false);
         ProcessRunner.ForTests = (_, _) => new ProcessResult(0, "", "");
+        var previousHandler = HttpClients.HandlerForTests;
+        HttpClients.HandlerForTests = new SampleRepositories.Hoster();
         return new Restore(() =>
         {
+            HttpClients.HandlerForTests = previousHandler;
             ProcessRunner.ForTests = null;
             AccessPolicy.UsePolicyReaderForTests(null);
             TokenStore.UseMemoryForTests(false);
@@ -513,231 +580,4 @@ internal enum SetupSnapshotPage
     Finish,
     Update,
     Uninstall,
-}
-
-/// <summary>The sample data of the shell's pictures (B1): real repositories made with git, the list, profiles and accounts.</summary>
-internal static partial class Snapshot
-{
-    /// <summary>
-    /// The data the pictures of the shell show, in the snapshot's own data folder: real git repositories made with fixed names and dates
-    /// (thixgit: main, feature/login and fix/header, a merge, the tags v0.1 and v0.2, a stash, an origin as a bare repository next to it, a
-    /// change not committed yet; matcloud and dotfiles small ones), the list with two repositories that live only on another computer, two
-    /// profiles and three accounts (one without its token on this computer). The folders show as C:\Users\Anna\Git\… (<see cref="Display"/>).
-    /// Without git only the records are made. Disposing deletes the repositories and gives git its environment back.
-    /// </summary>
-    private sealed class ShellSample : IDisposable
-    {
-        private readonly Func<IReadOnlyDictionary<string, string>>? _previousEnvironment;
-        private DateTimeOffset _clock = Moment.AddDays(-12).AddHours(-5);
-
-        private ShellSample(string folder)
-        {
-            Base = Path.Combine(folder, "Git");
-            Home = Path.Combine(folder, "home");
-            _previousEnvironment = GitCli.EnvironmentForTests;
-        }
-
-        /// <summary>The folder of the repositories (shown as C:\Users\Anna\Git).</summary>
-        public string Base { get; }
-
-        private string Home { get; }
-
-        public RepositoryRecord? Main { get; private set; }
-
-        public IReadOnlyList<RepositoryRecord> OpenTabs { get; private set; } = [];
-
-        public GitProfile Profile { get; private set; } = null!;
-
-        public HostingAccount GitHub { get; private set; } = null!;
-
-        public HostingAccount Gitea { get; private set; } = null!;
-
-        /// <summary>A folder of the sample as the pictures show it.</summary>
-        public string Display(string path)
-        {
-            var shown = OperatingSystem.IsMacOS() ? "/Users/anna/Git" : @"C:\Users\Anna\Git";
-            return path.StartsWith(Base, StringComparison.OrdinalIgnoreCase) ? shown + path[Base.Length..] : path;
-        }
-
-        public static ShellSample Build()
-        {
-            var sample = new ShellSample(Path.Combine(AppPaths.DataDirectory, "sample"));
-            sample.Make();
-            return sample;
-        }
-
-        public void Dispose()
-        {
-            GitCli.EnvironmentForTests = _previousEnvironment;
-            foreach (var root in new[] { Base, Home })
-            {
-                try
-                {
-                    if (Directory.Exists(root))
-                    {
-                        foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
-                        {
-                            File.SetAttributes(file, FileAttributes.Normal);
-                        }
-
-                        Directory.Delete(root, recursive: true);
-                    }
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                }
-            }
-        }
-
-        private void Make()
-        {
-            SettingsService.Update(settings => settings with { CloneFolder = OperatingSystem.IsMacOS() ? "/Users/anna/Git" : @"C:\Users\Anna\Git" });
-            Profile = ProfileService.Create(new ProfileInput
-            {
-                DisplayName = "Privat", UserName = "Anna Berger", Email = "anna@example.com", IsDefault = true,
-                SigningFormat = SigningFormat.Ssh, SigningKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOk7h2Gx9q anna@example.com",
-            });
-            var work = ProfileService.Create(new ProfileInput
-            {
-                DisplayName = "Arbeit", UserName = "Anna Berger", Email = "anna.berger@firma.example", SigningFormat = SigningFormat.OpenPgp, SigningKey = "3AA5C34371567BD2",
-            });
-            ProfileService.Create(new ProfileInput { DisplayName = "Open Source", UserName = "anna-b", Email = "anna-b@users.noreply.github.com" });
-            GitHub = AccountService.Create(new AccountInput { Name = "GitHub", Kind = HostingKind.GitHub, UserName = "anna-berger", Token = "snapshot-token-github" });
-            Gitea = AccountService.Create(new AccountInput { Name = "MatGit Familie", Kind = HostingKind.MatGit, BaseUrl = "https://git.example.com", UserName = "anna", Token = "snapshot-token-matgit" });
-            AccountService.Create(new AccountInput { Name = "GitLab Firma", Kind = HostingKind.GitLab, BaseUrl = "https://gitlab.firma.example", UserName = "aberger" });
-
-            var records = new List<RepositoryRecord>();
-            if (GitService.Installation is not null)
-            {
-                Directory.CreateDirectory(Base);
-                Directory.CreateDirectory(Home);
-                var config = Path.Combine(Home, ".gitconfig");
-                File.WriteAllText(config, "[user]\n\tname = Anna Berger\n\temail = anna@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n" +
-                                          "[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n[protocol \"file\"]\n\tallow = always\n[safe]\n\tdirectory = *\n");
-                GitCli.EnvironmentForTests = () =>
-                {
-                    var date = _clock.ToString("yyyy-MM-ddTHH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture);
-                    return new Dictionary<string, string>
-                    {
-                        ["GIT_CONFIG_GLOBAL"] = config,
-                        ["GIT_CONFIG_NOSYSTEM"] = "1",
-                        ["HOME"] = Home,
-                        ["XDG_CONFIG_HOME"] = Path.Combine(Home, ".config"),
-                        ["GIT_AUTHOR_NAME"] = "Anna Berger",
-                        ["GIT_AUTHOR_EMAIL"] = "anna@example.com",
-                        ["GIT_AUTHOR_DATE"] = date,
-                        ["GIT_COMMITTER_NAME"] = "Anna Berger",
-                        ["GIT_COMMITTER_EMAIL"] = "anna@example.com",
-                        ["GIT_COMMITTER_DATE"] = date,
-                    };
-                };
-
-                var thixgit = Wait(MakeMainAsync());
-                var matcloud = Wait(MakeSmallAsync("matcloud", "Die Cloud der Mat-Apps", ["README.md", "src/Program.cs"]));
-                var dotfiles = Wait(MakeSmallAsync("dotfiles", "", [".bashrc", ".gitconfig.sample"]));
-                Main = Wait(RepositoryService.UpdateAsync(thixgit.Id, RepositoryService.ToInput(thixgit) with
-                {
-                    Name = "ThixGit", Description = "Der Git-Client im Stil von GitKraken", Group = "Thix", Color = "2", IsFavorite = true,
-                    RemoteUrl = "https://github.com/anna-berger/thixgit.git", ProfileId = Profile.Id,
-                }));
-                var cloud = Wait(RepositoryService.UpdateAsync(matcloud.Id, RepositoryService.ToInput(matcloud) with
-                {
-                    Name = "MatCloud", Group = "Mat", Color = "0", RemoteUrl = "https://github.com/anna-berger/matcloud.git", DefaultBranch = "main", ProfileId = work.Id,
-                }));
-                var dots = Wait(RepositoryService.UpdateAsync(dotfiles.Id, RepositoryService.ToInput(dotfiles) with
-                {
-                    Description = "Shell, Editor und Git-Konfiguration", Color = "6", RemoteUrl = "git@github.com:anna-berger/dotfiles.git", DefaultBranch = "main",
-                }));
-                records.AddRange([Main, cloud, dots]);
-                OpenTabs = [Main, cloud];
-            }
-
-            records.Add(Wait(RepositoryService.CreateAsync(new RepositoryInput
-            {
-                Name = "Website", Description = "anna-berger.example", Group = "Privat", Color = "1", RemoteUrl = "https://github.com/anna-berger/website.git", DefaultBranch = "main",
-            })));
-            records.Add(Wait(RepositoryService.CreateAsync(new RepositoryInput
-            {
-                Name = "MatDesign", Description = "Tokens, MatUi und MatDesktop", Group = "Mat", Color = "4", RemoteUrl = "https://git.example.com/anna/matdesign.git", DefaultBranch = "dev",
-            })));
-
-            // opened at different times (the column "Zuletzt geöffnet" and the tray's recent repositories)
-            var hoursAgo = new[] { 2.0, 26, 5 * 24, 0.5, 9 * 24 };
-            for (var index = 0; index < records.Count; index++)
-            {
-                AppClock.Pin(Moment.AddHours(-hoursAgo[index % hoursAgo.Length]));
-                RepositoryService.MarkOpened(records[index].Id);
-            }
-
-            AppClock.Pin(Moment);
-        }
-
-        /// <summary>Waits for a task of the UI thread while the dispatcher runs, and returns its result.</summary>
-        private static T Wait<T>(Task<T> task)
-        {
-            Snapshot.Wait(task);
-            return task.Result;
-        }
-
-        private void Tick(double hours = 3) => _clock = _clock.AddHours(hours);
-
-        private async Task<string> CommitAsync(string root, string message, params (string Path, string Content)[] files)
-        {
-            foreach (var (path, content) in files)
-            {
-                var full = Path.Combine(root, path);
-                Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-                await File.WriteAllTextAsync(full, content.Replace("\r\n", "\n", StringComparison.Ordinal));
-            }
-
-            Tick();
-            await GitService.StageAllAsync(root);
-            return await GitService.CreateCommitAsync(root, new Core.Git.CommitRequest(message));
-        }
-
-        /// <summary>thixgit: a history with two branches, a merge, tags, an origin, a stash and a change not committed yet.</summary>
-        private async Task<RepositoryRecord> MakeMainAsync()
-        {
-            var root = await GitService.InitAsync(Path.Combine(Base, "thixgit"));
-            await CommitAsync(root, "Erste Version", ("README.md", "# ThixGit\n\nEin Git-Client.\n"), ("src/App.cs", "class App { }\n"));
-            await CommitAsync(root, "Graph zeichnen", ("src/Graph.cs", "class Graph { }\n"));
-            var first = await CommitAsync(root, "Lanes und Farben", ("src/Graph.cs", "class Graph { int Lanes; }\n"));
-            await GitService.CreateTagAsync(root, "v0.1", first, "Erste Vorschau");
-            await GitService.CreateBranchAsync(root, "feature/login", "main", checkout: true);
-            await CommitAsync(root, "Anmeldung: Formular", ("src/Login.cs", "class Login { }\n"));
-            await CommitAsync(root, "Anmeldung: Token prüfen", ("src/Login.cs", "class Login { bool Check() => true; }\n"));
-            await GitService.CheckoutAsync(root, "main");
-            await CommitAsync(root, "Kopfzeile: mehr Abstand", ("src/Header.cs", "class Header { int Gap = 12; }\n"));
-            await GitService.CreateBranchAsync(root, "fix/header", "main", checkout: true);
-            await CommitAsync(root, "Kopfzeile: Logo kleiner", ("src/Header.cs", "class Header { int Gap = 12; int Logo = 24; }\n"));
-            await GitService.CheckoutAsync(root, "main");
-            Tick();
-            await GitService.MergeAsync(root, new Core.Git.MergeRequest("feature/login", Core.Git.FastForwardMode.Never, Message: "Merge branch 'feature/login'"));
-            var second = await CommitAsync(root, "Version 0.2", ("README.md", "# ThixGit\n\nEin Git-Client im Stil von GitKraken.\n"));
-            await GitService.CreateTagAsync(root, "v0.2", second, null);
-
-            var bare = Path.Combine(Base, "origin", "thixgit.git");
-            Directory.CreateDirectory(bare);
-            await GitCli.RunAsync(bare, ["init", "--bare", "-b", "main"]);
-            await GitService.AddRemoteAsync(root, "origin", new Uri(bare).AbsoluteUri);
-            await GitService.PushAsync(root, new Core.Git.PushRequest("origin", "main", SetUpstream: true), null);
-            await GitService.PushAsync(root, new Core.Git.PushRequest("origin", "feature/login", SetUpstream: true), null);
-            await CommitAsync(root, "Einstellungen: Darstellung", ("src/Settings.cs", "class Settings { bool AbsoluteDates; }\n"));
-
-            Tick(1);
-            await File.WriteAllTextAsync(Path.Combine(root, "src", "Header.cs"), "class Header { int Gap = 16; }\n");
-            await GitService.StashAsync(root, "Zwischenstand Kopfzeile", includeUntracked: false);
-            await File.WriteAllTextAsync(Path.Combine(root, "README.md"), "# ThixGit\n\nEin Git-Client im Stil von GitKraken – für Windows und macOS.\n");
-            await File.WriteAllTextAsync(Path.Combine(root, "src", "Tray.cs"), "class Tray { }\n");
-            return await RepositoryService.AddExistingAsync(root);
-        }
-
-        private async Task<RepositoryRecord> MakeSmallAsync(string name, string description, string[] files)
-        {
-            var root = await GitService.InitAsync(Path.Combine(Base, name));
-            await CommitAsync(root, "Erste Version", files.Select(file => (file, $"{description}\n")).ToArray());
-            await CommitAsync(root, "Aufgeräumt", (files[0], $"{description}\n\n{name}\n"));
-            return await RepositoryService.AddExistingAsync(root);
-        }
-    }
 }

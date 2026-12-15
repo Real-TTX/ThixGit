@@ -16,12 +16,13 @@ Gitea, MatGit) with pull requests. The git engine is the **git CLI** (machine-re
 sync**) keeps the repository list (with a folder per computer), the profiles and the accounts the same on every computer of the account –
 never the content of a repository, never a token. UI language German; code, comments and identifiers English.
 
-**Status: scaffolding.** Setup, updates (OTA + full auto update), autostart, tray, MatCloud sync of the generic data layer, settings, About,
+**Status: in development (nightly).** Setup, updates (OTA + full auto update), autostart, tray, MatCloud sync of the generic data layer, settings, About,
 self test, snapshots and CI are done. Wave A (15.12.2026, docs/API.md) is merged into dev: the git engine in ThixGit.Core (GitService,
 undo, conflicts, credentials, watcher, auto fetch), the commit graph (GraphLayout + the control CommitGraphView), the data services
-(RepositoryService, ProfileService, AccountService) and the hosters (HostingService: GitHub, GitLab, Gitea/MatGit). The UI on top of it
-(wave B) is not there yet: the pages Repositories, Profile, Konten and the settings tabs Git / Darstellung are still placeholders
-("Kommt gleich"). The scaffolding comes from ThixGlide (14.12.2026).
+(RepositoryService, ProfileService, AccountService) and the hosters (HostingService: GitHub, GitLab, Gitea/MatGit). Wave B (15.12.2026,
+docs/UI.md) is merged too: the shell with repository tabs and the pages (B1), the repository view – graph, sidebar, details, staging,
+toolbar, menus, dialogs (B2) – and diff, blame, file history, conflict editor, interactive rebase (B3). Not checked on a Mac yet. The
+scaffolding comes from ThixGlide (14.12.2026).
 
 Tray standard (decided 13.12.2026): "Anwendung ins Tray minimieren" on and the autostart on; a settings.json without the value keeps the
 default (no migration).
@@ -72,9 +73,17 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   folder, a token store in memory and no policies. `CoreTests` (store round trip with the folders per computer, kinds, the token in the
   secrets not in the record, settings, policies and protected branches), `SyncTests` (two computers against `FakeCloud`: repositories,
   profiles and accounts shared, the folder per computer, the token stays; JSON items, the newer change wins, tombstones; browser sign-in,
-  MatLauncher hand-over, DisableCloud), `UiTests` (tray option, placeholder pages, settings tabs, every page light/dark with the keys,
-  snapshot, word mark, version, tray menu, colours only from the theme, the copies), `PlatformTests` (setup, autostart, updates),
-  `UpdateChannelTests`. The git engine runs real git in temp folders (`TestRepo`: isolated config, fixed names and dates, file:// origins –
+  MatLauncher hand-over, DisableCloud), `UiTests` (tray option, settings tabs, every page light/dark with the keys, the whole
+  snapshot, word mark, version, tray menu, colours only from the theme, the copies), `PagesUiTests` (tabs kept alive / closed / restored,
+  auto-fetch watch, the repository list, a real clone from a file:// origin, clone/init/credential dialogs, repository/profile/account
+  forms, settings Git and Darstellung, "Git einrichten", tray items), `RepositoryViewTests` (load, WIP and staging, amend, discard asks,
+  menus and dialogs, reset + undo/redo, merge conflict banner, git errors with Details, sidebar, search, watcher, paging with 2150
+  commits, drag-and-drop merge, force-push policy, pull requests via FakeHoster, two views side by side), `DiffUiTests` (line/hunk
+  selection → PatchSelection, side by side, word marks, stage/unstage/discard through the DiffPane with real git, ignore whitespace,
+  blame, history, conflict editor, interactive rebase), `SeamUiTests` (settings reach open views and new diffs, a worktree opens as a tab,
+  the snapshot sample builds without the network). Avalonia tests must not block on git on the UI thread (TestRepo's helpers wait
+  synchronously): they build repositories through `Task.Run` / a helper that clears the synchronization context. `PlatformTests` (setup,
+  autostart, updates), `UpdateChannelTests`. The git engine runs real git in temp folders (`TestRepo`: isolated config, fixed names and dates, file:// origins –
   never the network): `GitEngine*Tests`, `UndoTests` (every undo kind, redo, reasons, 20 entries, protected branches), `ConflictTests`
   (diff3/merge style, CRLF, no newline at the end, BOM, a real merge), `CredentialTests` (prompts, accounts, pipe, askpass client, and
   `git credential fill` asking the built `ThixGit.exe`), `WatcherTests`, `AutoFetchTests`. The graph: `GraphLayoutTests` (linear, merges,
@@ -82,15 +91,25 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   the rows join up), `GraphViewTests` (light/dark, two views side by side, keyboard, NearEnd, chips, pointer, drag, column resize, 100k rows).
   The data: `RepositoryServiceTests`, `ProfileServiceTests`, `AccountServiceTests`, `HostingTests` (25 remote URLs, GitHub/GitLab/Gitea
   against `FakeHoster` – a HttpMessageHandler with canned JSON that records every request –, errors, no token in URL, log or record),
-  `SyncTests` also with the services on two computers. `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots. The whole suite takes ~4 minutes
-  on Windows (real git).
-- **Snapshots:** `dotnet run --project src/ThixGit -- --snapshot docs/images` draws every window headless (light, dark, 1x):
-  `setup-*`, `main-{repositories,profiles,accounts,settings,git,appearance,cloud,cloud-code,updates,advanced,about,folded}`, `dialog-confirm`,
-  `toast`, `graph-demo` (the commit graph alone: demo history, HEAD selected, "Graph" searched), `tray-icon-{windows,macos}`. A new page: add
-  it to `Snapshot.cs` – and look at the pictures.
+  `SyncTests` also with the services on two computers. `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots. The whole suite takes ~8 minutes
+  on Windows (real git; the snapshot test alone ~3).
+- **Snapshots:** `dotnet run --project src/ThixGit -- --snapshot docs/images` draws every window headless (light, dark, 1x, ~3 minutes,
+  102 files) from ONE sample, `SampleRepositories` (real git repositories with fixed authors and dates in the snapshot's data folder:
+  atlas-web, begruesser, konflikt, dotfiles; the list, profiles and accounts that point at them; a made-up GitHub answering atlas-web's pull
+  requests – never the network): `setup-*`; the main window `main-repositories` (two tabs open), **`main-repository`** (the hero: atlas-web
+  as a tab at 1600×960 – graph, sidebar with pull requests, a commit's details), `main-repository-wip` (WIP row, staging, a message),
+  `main-repository-{general,remote,profile}`, `main-{profiles,profile-form,profile-signing,accounts,account-github,account-github-access,
+  account-gitea}`, `main-{settings,git,appearance,cloud,cloud-code,updates,advanced,about,git-setup,folded}`; `dialog-{clone,clone-account,
+  init,credential,confirm}`, `toast`, `graph-demo` (the graph alone); `Snapshot.RepositoryView.cs`: `repo-merge-conflict`,
+  `dialog-{branch,tag,push,reset,stash,pull-request}`; `Snapshot.Diff.cs`: `diff-{unified,split,binary}`, `blame`, `file-history`,
+  `conflict-editor`, `interactive-rebase`; `tray-icon-{windows,macos}`. The order matters: the repository view part ends with a merge
+  conflict in atlas-web, so it runs after the main window. A new page: add it to `Snapshot*.cs` (its data to `SampleRepositories`) – and
+  look at the pictures. docs/images holds a copy of the whole set (README shows some).
 - `ThixGit.exe --self-test <report>` checks the published (trimmed) program: JSON (settings, update manifest, contract), the SQLite store with
   its sync items, install options, token store, COM shortcut, git (when installed), the askpass round trip (the exe started as git's askpass),
-  every window. CI runs it.
+  every window: the pages, settings tabs, shell dialogs and – with git – a small repository with a stopped merge as a tab (graph, details,
+  diff, blame, history, staging + banner) and every dialog of the repository view (Branch, Umbenennen, Tag, Push, Reset, Stash, Pull Request,
+  interactive rebase, conflict editor). CI runs it.
 
 ## The git engine (git CLI)
 
@@ -209,6 +228,42 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
 - macOS cannot be run here: `docs/MACOS-CHECKS.md` lists what the owner checks on a Mac.
 - Never launch Edge or Chrome on the owner's PC (Playwright: its own headless shell); never load Docker Desktop.
 
+## The UI (wave B, docs/UI.md)
+
+- **Shell** (`MainWindow` + `MainWindow.Repositories`): MatNav Repositories, then one entry per **open repository** (its own template with
+  the branch under the name and a close ×; middle click and Ctrl/Cmd+W close; Ctrl+Tab switches; the template binds the frame at template
+  priority so MatDesktop's `:current` / `:pointerover` tints apply), Profile, Konten; foot: cloud state, Einstellungen, version → About.
+  Each tab hosts one `RepositoryView`, kept alive while open; opening calls `AutoFetchService.Watch`, closing `Unwatch` + `view.Detach()`;
+  the tabs come back at the next start (`RepositoryService.RememberOpenRepositories`). "Öffnen" on a worktree / submodule
+  (`RepositoryView.OpenRepositoryRequested`) opens a tab. Git missing → `GitSetupPage` instead of everything (`ApplyGitInstallation`).
+  Settings the views read as static hooks (`ApplyViewSettings`): `CommitGraphView.UseAbsoluteDates`, `DiffPane.DefaultLayout` /
+  `DefaultTabWidth`; a settings change rebuilds the chips of every open view (`ApplyGraphSettings`: remote branches / tags / stashes).
+  App wires `CredentialService.PromptRequested = CredentialDialog.AskAsync` and the notification of `AutoFetchService.NewCommitsOnUpstream`
+  (a click opens the tab).
+- **Pages** (`Pages/`): RepositoriesPage + RepositoryForm (Allgemein | Remote | Profil), ProfilesPage + ProfileForm (Allgemein | Signieren),
+  AccountsPage + AccountForm (Allgemein | Zugang), GitSetupPage, SettingsPage (+ `.Git`: tabs Git and Darstellung). Every list: ListToolbar
+  above, DataTable + Pager, actions below left with `PageLayout.Delete()`'s gap. Per-instance test hooks (`PickFolder`, `PathDisplay`,
+  `DialogOpening`, …), no static UI state.
+- **RepositoryView** (`Views/RepositoryView{,.Data,.Message,.Ui}.cs`): `RepositoryToolbar` on top (name + branch picker, Rückgängig,
+  Wiederholen, Pull split button – the main click uses `AppSettings.PullMode` –, Push, Branch, Stash, Pop, search, panel toggle), the
+  operation banner (`StagingPanel.Banner`: merge/rebase/cherry-pick with Fortsetzen / Abbrechen), `RefsSidebar` left (Lokal with ↑/↓,
+  Remote, Pull Requests via HostingService, Tags, Stashes, Submodule, Worktrees; filter, collapse), the `CommitGraphView` in the middle
+  (the WIP row, paging of 2000, search dims and highlights), right `CommitDetailsPanel` (a commit, a stash or a comparison; files as
+  list or tree) or `StagingPanel` (unstaged / staged / conflicted, message with 72-character counter, amend, Ctrl/Cmd+Enter); the diff
+  replaces the graph (`DiffPane`, Escape / × closes). Context menus and drag-and-drop live in `RepositoryMenus{,.Actions}` (per-instance
+  hooks for tests). The view watches the folder (`RepositoryWatcher`) and `GitService.RepositoryChanged` / `UndoService.Changed`; column
+  widths are remembered (`AppSettings.RepositorySidebarWidth` / `RepositoryPanelWidth` / `IsRepositoryPanelCollapsed`). Diffs open with
+  the settings' context lines and "Leerzeichen ignorieren".
+- **Diff** (`Controls/DiffView*`: one Control, unified or side by side, word marks, selection of lines / hunks → `PatchSelection`, its own
+  scrolling; `Views/DiffPane` (header, layout switch, whitespace, context, Dateiverlauf, Blame; the diff tools hide for binary / too large
+  files), `BlameView`, `FileHistoryView`, `DiffPane.ErrorBar` (`GitErrorBar`: InfoBar + "Details").
+- **Dialogs** (`Dialogs/`): ShellDialog (+ ShellMessage, Pickers), CloneDialog, InitDialog, CredentialDialog; RepositoryDialog base in
+  BranchDialog.cs (+ RenameBranchDialog), TagDialog, PushDialog, ResetDialog, StashDialog, PullRequestDialog; ConflictEditorDialog
+  (`ConflictEditorWindow`), InteractiveRebaseDialog (`InteractiveRebaseWindow`); ConfirmDialog, ProblemReportDialog.
+- **Errors:** BusinessException → at the field (FormErrors / `PageLayout.ShowError`) or an InfoBar; GitException → InfoBar with the German
+  message and a "Details" expander (git's stderr). Long actions run async with progress and cancel where the API allows; an exception of an
+  action never crashes the window.
+
 ## Map
 
 ```
@@ -236,18 +291,27 @@ src/ThixGit              (Avalonia app)
                          `--minimize-to-tray=yes|no`, Einstellungen › Allgemein): on – the tray icon, the X hides the window, a start in the
                          background stays hidden, macOS: in the Dock only while the window is open –; off – no tray icon, closing ends ThixGit
                          (MainWindow.ExitRequested → App.ExitApplication), every start shows the window. The same option in every Thix app.
-  MainWindow             MatTitleBar (logo, word mark Thix + Git), MatNav: Repositories, Profile, Konten; foot: cloud state, version = About;
-                         IThixGitPage.Refresh (F5); Ctrl/Cmd+1…3, +, settings, +B fold; closing goes through CloseToTrayOrExit
-  Pages/                 PlaceholderPage (Repositories, Profile, Konten for now), SettingsPage (Allgemein | Git | Darstellung | Cloud | Updates |
-                         Erweitert), AboutPage
+  MainWindow             MatTitleBar (logo, word mark Thix + Git), MatNav: Repositories, the open repositories (.Repositories: tabs), Profile,
+                         Konten; foot: cloud state, version = About; IThixGitPage.Refresh (F5); Ctrl/Cmd+1…3, +, settings, +B fold, +W,
+                         Ctrl+Tab, Ctrl/Cmd+F; closing goes through CloseToTrayOrExit
+  Pages/                 RepositoriesPage, RepositoryForm (+ FormResult), ProfilesPage (+ ProfileForm), AccountsPage (+ AccountForm),
+                         GitSetupPage, SettingsPage (+ .Git; Allgemein | Git | Darstellung | Cloud | Updates | Erweitert), AboutPage
+  Views/                 RepositoryView (+ .Data/.Message/.Ui), RepositoryToolbar, RefsSidebar, CommitDetailsPanel (+ .Files: ChangeList),
+                         StagingPanel (+ .Banner: OperationBanner), RepositoryMenus (+ .Actions), DiffPane (+ .ErrorBar), BlameView,
+                         FileHistoryView
   Controls/              ListToolbar, DataTable (+ Pager), PageLayout + FormFields, ActionBar, IconLabel, InfoBar, FormErrors, StatTile,
-                         TilePanel, ChartPaint, DataColors, CommitGraphView (+ .Render/.Input; GraphEntry, GraphRefLabel, GraphColumn(s))
+                         TilePanel, ChartPaint, DataColors, CommitGraphView (+ .Render/.Input; GraphEntry, GraphRefLabel, GraphColumn(s)),
+                         DiffView (+ .Rows/.Render/.Input/.Paint/.Scroll)
     Graph/               GraphPainter, GraphChips, GraphColumnLayout, GraphText, GraphSampleData (demo history, long histories)
-  Dialogs/               ConfirmDialog, ProblemReportDialog
-  Tray/ Setup/           TrayIcon (state, Open, Settings, log folder, update, Beenden), ThixGitSetup (the setup assistant on Windows)
-  UiWatchdog, UpdateCoordinator, SelfTest, Snapshot, Texts (German words of model values), Ui
-tests/ThixGit.Tests      CoreTests, SyncTests, UiTests, PlatformTests, UpdateChannelTests, GitEngine*Tests, UndoTests, ConflictTests,
-                         CredentialTests, WatcherTests, AutoFetchTests, GraphLayoutTests, GraphViewTests, RepositoryServiceTests,
+  Dialogs/               ShellDialog, CloneDialog, InitDialog, CredentialDialog, BranchDialog (+ RepositoryDialog, RenameBranchDialog),
+                         TagDialog, PushDialog, ResetDialog, StashDialog, PullRequestDialog, ConflictEditorDialog, InteractiveRebaseDialog,
+                         ConfirmDialog, ProblemReportDialog
+  Tray/ Setup/           TrayIcon (state, Open, recent repositories, Alle abrufen, Auto-Fetch pausieren, log folder, update, Beenden),
+                         ThixGitSetup (the setup assistant on Windows)
+  UiWatchdog, UpdateCoordinator, SelfTest, Snapshot (+ .RepositoryView/.Diff), SampleRepositories (the one sample of the snapshots),
+  Texts (German words of model values), Ui
+tests/ThixGit.Tests      CoreTests, SyncTests, UiTests, PagesUiTests, RepositoryViewTests, DiffUiTests, SeamUiTests, PlatformTests,
+                         UpdateChannelTests, GitEngine*Tests, UndoTests, ConflictTests, CredentialTests, WatcherTests, AutoFetchTests, GraphLayoutTests, GraphViewTests, RepositoryServiceTests,
                          ProfileServiceTests, AccountServiceTests, HostingTests; TestData, TestRepo, FakeCloud = MatCloud's general sync
                          in memory, FakeHoster = a hoster API in memory
 ```

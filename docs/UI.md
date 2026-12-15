@@ -1,5 +1,9 @@
 # ThixGit – UI seams (wave B)
 
+> **Merged into dev on 15.12.2026** (feature/ui-diff, feature/ui-repo, feature/ui-shell). What was built is described in CLAUDE.md
+> ("The UI"); the snapshot sample of all three parts is now one builder, `src/ThixGit/SampleRepositories.cs`, and
+> `Snapshot.DrawRepositoryViewAsync` / `DrawDiffAsync` take it as a parameter. The text below is the plan the three agents worked from.
+
 Three UI agents work in parallel, each in its own git worktree/branch, on DISJOINT files. These are the seams between them.
 Everything visual: MatDesktop theme only (`Mat.*` resources, `Themed(...)`), Lucide icons from MatDesktop, German texts, the owner's
 UI rules (docs/CONCEPT.md section 6), "Apple-like" calm layout (MatDesktop look `airy`), several instances of every control per window.

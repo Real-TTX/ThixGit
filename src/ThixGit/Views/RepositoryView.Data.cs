@@ -284,6 +284,9 @@ public sealed partial class RepositoryView
         ApplyRows();
     }
 
+    /// <summary>The graph settings changed (remote branches, tags, stashes shown): the chips are built again, the layout stays.</summary>
+    public void ApplyGraphSettings() => ApplyRows();
+
     /// <summary>Builds the entries from the rows (again after a search change – the layout stays).</summary>
     private void ApplyRows()
     {
@@ -331,11 +334,16 @@ public sealed partial class RepositoryView
             list.Add(label);
         }
 
+        // Einstellungen › Git: remote branches, tags and stashes can be hidden in the graph (the sidebar keeps them)
+        var settings = SettingsService.Get();
         var locals = Refs.Where(item => item.Kind == RefKind.LocalBranch).ToList();
         foreach (var item in Refs)
         {
             switch (item.Kind)
             {
+                case RefKind.RemoteBranch when !settings.GraphShowRemoteBranches:
+                case RefKind.Tag when !settings.GraphShowTags:
+                    break;
                 case RefKind.LocalBranch:
                     Add(item.TargetSha, new GraphRefLabel(item.Name, RefKind.LocalBranch, item.IsCurrent, false));
                     break;
@@ -352,7 +360,7 @@ public sealed partial class RepositoryView
             }
         }
 
-        foreach (var stash in Stashes)
+        foreach (var stash in settings.GraphShowStashes ? Stashes : [])
         {
             Add(stash.BaseSha, new GraphRefLabel($"stash@{{{stash.Index}}}", RefKind.Stash, false, false));
         }
