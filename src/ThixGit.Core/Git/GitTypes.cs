@@ -173,11 +173,23 @@ public sealed record GitInstallation(string Path, Version Version, string Source
 public sealed record CredentialPrompt(string Prompt, string? Host, bool IsSecret, bool IsPassphrase);
 
 /// <summary>A conflicted file split into common parts and conflict regions.</summary>
-public sealed record ConflictFile(IReadOnlyList<ConflictBlock> Blocks, string LineEnding);
+public sealed record ConflictFile(IReadOnlyList<ConflictBlock> Blocks, string LineEnding)
+{
+    /// <summary>The last line ended with <see cref="LineEnding"/> (false: "no newline at end of file" – Compose keeps it so).</summary>
+    public bool EndsWithLineEnding { get; init; } = true;
+
+    /// <summary>The conflict regions in order (one choice each for Compose).</summary>
+    public IReadOnlyList<ConflictRegion> Regions => Blocks.OfType<ConflictRegion>().ToList();
+}
+
 public abstract record ConflictBlock;
 public sealed record CommonBlock(IReadOnlyList<string> Lines) : ConflictBlock;
 public sealed record ConflictRegion(IReadOnlyList<string> Ours, IReadOnlyList<string>? Base, IReadOnlyList<string> Theirs,
-    string OursLabel, string TheirsLabel) : ConflictBlock;
+    string OursLabel, string TheirsLabel) : ConflictBlock
+{
+    /// <summary>The label after "|||||||" (diff3 style); empty without a base.</summary>
+    public string BaseLabel { get; init; } = "";
+}
 public enum ConflictChoice { Unresolved, Ours, Theirs, OursThenTheirs, TheirsThenOurs, Base }
 
 public enum RepositoryChangeKind { Status, Refs, Head, Stashes, Remotes, Config, All }
@@ -186,4 +198,8 @@ public enum RepositoryChangeKind { Status, Refs, Head, Stashes, Remotes, Config,
 public enum UndoKind { Commit, Amend, Checkout, CreateBranch, DeleteBranch, RenameBranch, CreateTag, DeleteTag, Reset, Merge, Rebase, CherryPick, Revert, Stash }
 public sealed record UndoAction(UndoKind Kind, string Description, string? HeadBefore, string? HeadAfter,
     string? BranchBefore = null, string? RefName = null, string? RefSha = null, string? OtherName = null, string? TagMessage = null);
-public sealed record UndoEntry(string Description, DateTimeOffset When);
+public sealed record UndoEntry(string Description, DateTimeOffset When)
+{
+    /// <summary>What kind of action it was (the icon of the toolbar's tooltip).</summary>
+    public UndoKind Kind { get; init; }
+}

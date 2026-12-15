@@ -145,6 +145,8 @@ internal static class SelfTest
             await Check($"git {git.Version} ({git.Source}): init, commit, status, log, diff, partial staging, interactive rebase", CheckGitAsync);
         }
 
+        await Check("askpass (pipe, this program as git's askpass)", CheckAskpassAsync);
+
         await Check("windows and bindings", async () =>
         {
             var window = new MainWindow();
@@ -188,6 +190,38 @@ internal static class SelfTest
         }
 
         return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// The askpass round trip as git runs it: this executable started with only the prompt as argument and the pipe in its environment must
+    /// print the answer of the pipe (and nothing else) and end with 0 – without starting any UI.
+    /// </summary>
+    private static async Task<string> CheckAskpassAsync()
+    {
+        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("no process path");
+        if (!Path.GetFileNameWithoutExtension(executable).Equals(AppInfo.ProductName, StringComparison.OrdinalIgnoreCase))
+        {
+            return "skipped (not the ThixGit executable)";
+        }
+
+        const string prompt = "Password for 'https://selbsttest.invalid': ";
+        using var pipe = AskpassPipe.Start((question, _, _) => Task.FromResult<string?>(question == prompt ? "geheim-✓" : null));
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            StandardOutputEncoding = new UTF8Encoding(false),
+            CreateNoWindow = true,
+        };
+        start.ArgumentList.Add(prompt);
+        start.Environment[AskpassPipe.PipeVariable] = pipe.Name;
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("askpass did not start");
+        var output = await process.StandardOutput.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await process.WaitForExitAsync(timeout.Token);
+        Ensure(process.ExitCode == 0, $"askpass ended with {process.ExitCode}");
+        Ensure(output == "geheim-✓\n", "askpass printed something else than the answer");
+        return "";
     }
 
     /// <summary>The git engine in a temporary repository with an isolated configuration (never the person's): every parser once.</summary>

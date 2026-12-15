@@ -492,6 +492,9 @@ public static partial class GitService
 
     private static void RaiseChanged(string root, RepositoryChangeKind kind) => RepositoryChanged?.Invoke(null, (root, kind));
 
+    /// <summary>For the other engine services that write through git themselves (UndoService): tells the pages like a write of GitService.</summary>
+    internal static void NotifyChanged(string root, RepositoryChangeKind kind) => RaiseChanged(root, kind);
+
     private static async Task<GitResult> WriteAsync(string root, IReadOnlyList<string> arguments, CancellationToken cancellationToken, GitRunOptions? options = null) =>
         await GitCli.RunAsync(root, arguments, options ?? new GitRunOptions(), cancellationToken);
 

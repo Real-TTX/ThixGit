@@ -18,7 +18,8 @@ never the content of a repository, never a token. UI language German; code, comm
 
 **Status: scaffolding.** Setup, updates (OTA + full auto update), autostart, tray, MatCloud sync of the generic data layer, settings, About,
 self test, snapshots and CI are done. The pages Repositories, Profile, Konten and the settings tabs Git / Darstellung are placeholders
-("Kommt gleich"); no git code yet. The scaffolding comes from ThixGlide (14.12.2026).
+("Kommt gleich"). The git engine in ThixGit.Core (GitService, undo, conflicts, credentials, watcher, auto fetch – docs/API.md) is done
+(15.12.2026), the UI on top of it not yet. The scaffolding comes from ThixGlide (14.12.2026).
 
 Tray standard (decided 13.12.2026): "Anwendung ins Tray minimieren" on and the autostart on; a settings.json without the value keeps the
 default (no migration).
@@ -70,12 +71,44 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   profiles and accounts shared, the folder per computer, the token stays; JSON items, the newer change wins, tombstones; browser sign-in,
   MatLauncher hand-over, DisableCloud), `UiTests` (tray option, placeholder pages, settings tabs, every page light/dark with the keys,
   snapshot, word mark, version, tray menu, colours only from the theme, the copies), `PlatformTests` (setup, autostart, updates),
-  `UpdateChannelTests`. `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots.
+  `UpdateChannelTests`. The git engine runs real git in temp folders (`TestRepo`: isolated config, fixed names and dates, file:// origins –
+  never the network): `GitEngine*Tests`, `UndoTests` (every undo kind, redo, reasons, 20 entries, protected branches), `ConflictTests`
+  (diff3/merge style, CRLF, no newline at the end, BOM, a real merge), `CredentialTests` (prompts, accounts, pipe, askpass client, and
+  `git credential fill` asking the built `ThixGit.exe`), `WatcherTests`, `AutoFetchTests`. `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots.
 - **Snapshots:** `dotnet run --project src/ThixGit -- --snapshot docs/images` draws every window headless (light, dark, 1x):
   `setup-*`, `main-{repositories,profiles,accounts,settings,git,appearance,cloud,cloud-code,updates,advanced,about,folded}`, `dialog-confirm`,
   `toast`, `tray-icon-{windows,macos}`. A new page: add it to `Snapshot.cs` – and look at the pictures.
 - `ThixGit.exe --self-test <report>` checks the published (trimmed) program: JSON (settings, update manifest, contract), the SQLite store with
-  its sync items, install options, token store, COM shortcut, every window. CI runs it.
+  its sync items, install options, token store, COM shortcut, git (when installed), the askpass round trip (the exe started as git's askpass),
+  every window. CI runs it.
+
+## The git engine extras (undo, conflicts, credentials, watcher, auto fetch)
+
+- **UndoService**: GitService records every write that worked (`UndoService.Record(root, UndoAction)`); per repository the last 20 in memory,
+  undo + redo stacks, a new action clears redo. Undo/redo run git themselves (never GitService, so they record nothing; `Suppress()` guards
+  anyway) and check first that HEAD, the branch and the refs are as left and that no local change would be lost (`WhyNotUndo`, German).
+  Commit/Amend → `reset --soft`, Reset → same mode (hard/keep → `--keep`), Merge/Rebase/Cherry-Pick/Revert → `reset --keep`, Stash → `stash
+  pop --index`, branches/tags recreated with `update-ref` (annotated tags keep their tag object). Protected branches apply.
+- **ConflictService**: markers line by line with exactly seven characters (`ConflictFile.EndsWithLineEnding`, `ConflictRegion.BaseLabel`);
+  Load/Save keep a UTF-8 BOM and Latin-1 files; Save = write + `GitService.MarkResolvedAsync`.
+- **Credentials (askpass)** – decided 15.12.2026: GIT_ASKPASS = SSH_ASKPASS = **ThixGit's own executable**, no wrapper script. git and ssh
+  run askpass as a program (no shell) with the prompt as the only argument; a `.cmd` is not reliably runnable by Git for Windows /
+  Win32-OpenSSH, a script in the data folder would need the exec bit and quarantine handling on macOS. `Program.Main` recognises the call
+  first thing (`AskpassPipe.IsInvocation`: `THIXGIT_ASKPASS_PIPE` set and the first argument not a `--…` option; `--askpass <prompt>` works
+  too), asks the running app through the pipe, prints the answer + newline (UTF-8) and ends with 0 – else prints nothing and ends with 1, so
+  git fails at once. No UI, no log, ~150 ms in the trimmed build. The pipe (`Infrastructure/AskpassPipe`): random name per start, Windows
+  named pipe with `CurrentUserOnly`, macOS/Linux a Unix socket `$TMPDIR/thixgit-<id>` (0600, peer user checked); one request per connection,
+  frames = int32 length + UTF-8 (`-1` = no answer), hand-written for the trimmer. `CredentialService.Start(exe)` (App start-up, only when the
+  process is ThixGit itself – never a test host) sets `GitCli.AskpassEnvironment` (+ `SSH_ASKPASS_REQUIRE=force`, `THIXGIT_ASKPASS_MODE`).
+  Answers: an account matching the host (github.com for GitHub, gitlab.com for GitLab, else the BaseUrl's host/port) with a token here →
+  user name = account user or `x-access-token` / `oauth2`, password = token; else `PromptRequested` (the dialog). In
+  `CredentialService.BeginBackground()` (AsyncLocal; the auto fetch) only accounts answer, `GCM_INTERACTIVE=never`. Answers are never logged.
+- **RepositoryWatcher** (Infrastructure, IDisposable): FileSystemWatcher (FSEvents on macOS) on the root; in the git dir only HEAD, index,
+  refs/**, packed-refs, MERGE_HEAD, rebase-*, CHERRY_PICK_HEAD, REVERT_HEAD, FETCH_HEAD, config; 300 ms debounce; a check every second lets go
+  of a deleted folder and picks it up again.
+- **AutoFetchService**: `Watch/Unwatch(root)`, `Start/Stop` (App), interval `AppSettings.AutoFetchMinutes` (10, 0 = off), `IsPaused`,
+  DisableNetwork → nothing; per root `fetch --all --prune` in the background (5 min at most), `NewCommitsOnUpstream(root, "origin/main", n)`
+  when the upstream moved forward; a failure is logged once per root until it works again. `FetchNowAsync` runs one round.
 - **The MatCloud contract** (`src/ThixGit.Core/MatCloud/`) is a COPY (currently 1.34.0, which registered the app id `git`): never edit it here. Copy it again with
   `node ../MatCloud/tools/contract-copy.js src/ThixGit.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it. After the copy
   of 1.34.0: `AppInfo.CloudAppId` → `CloudApps.Git`, drop the guard in `SyncService.ConnectFromLauncherAsync` and the branch in
@@ -99,13 +132,17 @@ src/ThixGit.Core         (no UI) models, business layer (static classes), infras
   Models/                ThixGitEntity (+ RepositoryRecord, GitProfile, SigningFormat, HostingAccount, HostingKind, SyncState), AppSettings
                          (+ CloudSettings), DataPalette (the data colours: lanes of the graph), InstallerConfig, BusinessException
   Business/              SyncService (+ ThixGitSyncItems), SettingsService, SecretService, AccessPolicy, DataEvents, AutostartService,
-                         InstallService, InstallerOptions, UpdateService, MacAppBundle
-                         (next: GitService, RepositoryService, ProfileService, AccountService, HostingService, UndoService … – concept §5)
+                         InstallService, InstallerOptions, UpdateService, MacAppBundle, GitService (+ .WorkingTree/.History/.Remotes/
+                         .Validation), InteractiveRebase, UndoService, ConflictService, CredentialService, AutoFetchService
+                         (next: RepositoryService, ProfileService, AccountService, HostingService – concept §5)
+  Git/                   GitTypes (the engine's records, docs/API.md §1)
   Infrastructure/        ThixGitStore (SQLite thixgit.db) + EntityKinds, SettingsStore, TokenStore (DPAPI / Keychain), CloudClient, HttpClients,
-                         ProcessRunner, AppPaths, AppInfo (+ CloudAppId), AppClock, Log, ProblemReports
+                         ProcessRunner, AppPaths, AppInfo (+ CloudAppId), AppClock, Log, ProblemReports, GitCli, GitErrors, GitLocator,
+                         MinGitInstaller, GitParsers, GitDiffParser, GitPatchBuilder, AskpassPipe, RepositoryWatcher
   Platform/              FileSystemActions, WindowActivation, Windows/ShellLink
 src/ThixGit              (Avalonia app)
-  App / Program          start-up, setup mode, single instance, tray, sync, updates, MatLauncher hand-over
+  App / Program          start-up, setup mode, single instance, tray, sync, updates, MatLauncher hand-over, askpass + auto fetch start;
+                         Program: the modes askpass and `--sequence-editor` come first (no UI)
   TrayBehavior           "Anwendung ins Tray minimieren" (AppSettings.MinimizeToTray, installer.json `minimizeToTray` – on by default –,
                          `--minimize-to-tray=yes|no`, Einstellungen › Allgemein): on – the tray icon, the X hides the window, a start in the
                          background stays hidden, macOS: in the Dock only while the window is open –; off – no tray icon, closing ends ThixGit
@@ -119,7 +156,8 @@ src/ThixGit              (Avalonia app)
   Dialogs/               ConfirmDialog, ProblemReportDialog
   Tray/ Setup/           TrayIcon (state, Open, Settings, log folder, update, Beenden), ThixGitSetup (the setup assistant on Windows)
   UiWatchdog, UpdateCoordinator, SelfTest, Snapshot, Texts (German words of model values), Ui
-tests/ThixGit.Tests      CoreTests, SyncTests, UiTests, PlatformTests, UpdateChannelTests; TestData, FakeCloud = MatCloud's general sync in memory
+tests/ThixGit.Tests      CoreTests, SyncTests, UiTests, PlatformTests, UpdateChannelTests, GitEngine*Tests, UndoTests, ConflictTests,
+                         CredentialTests, WatcherTests, AutoFetchTests; TestData, TestRepo, FakeCloud = MatCloud's general sync in memory
 ```
 
 ## Conventions
