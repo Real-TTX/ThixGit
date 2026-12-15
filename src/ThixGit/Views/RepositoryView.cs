@@ -4,7 +4,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
-using Avalonia.Threading;
 using MatDesktop;
 using ThixGit.Controls;
 using ThixGit.Core.Business;
@@ -15,24 +14,31 @@ using ThixGit.Core.Models;
 namespace ThixGit.Views;
 
 /// <summary>
-/// One open repository – the main screen of ThixGit, like GitKraken's: the toolbar on top (undo/redo, pull, push, branch, stash, pop, the
-/// search, a progress line), the refs sidebar at the left, the commit graph in the middle (a diff takes its place while one is open), and at
-/// the right the commit details or – for the WIP row – the staging panel. The columns are resizable (widths remembered) and the right one
-/// folds away. Every action goes through <see cref="RepositoryActions"/> (business layer only); the view reads the repository again when
-/// GitService reports a change for its root or the RepositoryWatcher sees one (selection and scroll position stay). Several views live at
-/// once (one per open repository): nothing is static. <see cref="Detach"/> stops watching.
+/// One open repository – the main screen of ThixGit, layout 2 (SourceTree's workspace with GitKraken's graph): the toolbar on top (undo/redo,
+/// fetch, pull, push, branch, merge, stash, pop, tag, folder, terminal, the search, a progress line), the message, then tabs
+/// (<see cref="ContentTabs"/>): <b>Verlauf</b> – the commit graph over the full width and below it (a splitter, height remembered) the
+/// selected commit like SourceTree (<see cref="CommitInspector"/>: header and files at the left, the diff of the chosen file at the right) –,
+/// <b>Änderungen</b> – SourceTree's File Status (<see cref="ChangesView"/>: banner, conflicts / staged / unstaged, the diff with hunk and line
+/// staging, the commit area) – and closable tabs for what is opened: a commit, a stash, a comparison, a file's history or blame, a pull
+/// request. The repository's groups (branches, remotes, tags, stashes …) are the window's menu (<see cref="Nav"/>, placed by MainWindow).
+/// Every action goes through <see cref="RepositoryActions"/> (business layer only); the view reads the repository again when GitService
+/// reports a change for its root or the RepositoryWatcher sees one (selection and scroll position stay). Several views live at once: nothing
+/// is static. <see cref="Detach"/> stops watching.
 /// </summary>
 public sealed partial class RepositoryView : UserControl, IThixGitPage
 {
-    private readonly Grid _body;
-    private readonly Panel _center = new();
-    private readonly Panel _right = new();
-    private readonly TextBlock _emptyGraph = RepoUi.Muted("Noch keine Commits – committe rechts die ersten Dateien.", small: false);
-    private readonly TextBlock _emptyPanel = RepoUi.Muted("Wähle einen Commit.");
-    private readonly GridSplitter _leftSplitter;
-    private readonly GridSplitter _rightSplitter;
+    public const string HistoryTabKey = "history";
+    public const string ChangesTabKey = "changes";
+
+    private readonly Panel _graphHost = new();
+    private readonly Grid _historyGrid;
+    private readonly Panel _detailsHost = new();
+    private readonly TextBlock _emptyGraph = RepoUi.Muted("Noch keine Commits – committe im Tab „Änderungen“ die ersten Dateien.", small: false);
+    private readonly StackPanel _wipDetails;
+    private readonly TextBlock _wipText = RepoUi.Muted("", small: false);
+    private readonly ContentTab _historyTab;
+    private readonly ContentTab _changesTab;
     private RepositoryWatcher? _watcher;
-    private DiffPane? _diffPane;
     private bool _detached;
 
     public RepositoryView(string root, RepositoryRecord? record)
@@ -41,60 +47,94 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         Record = record;
         Title = record?.Name is { Length: > 0 } name ? name : Path.GetFileName(root.TrimEnd('/', '\\'));
         Actions = new RepositoryActions(this);
-        Toolbar = new RepositoryToolbar(Title);
-        DetailsPanel = new CommitDetailsPanel(root);
+        Toolbar = new RepositoryToolbar();
+        Nav = new RepositoryNav(root);
+        HistoryInspector = new CommitInspector(root);
+        HistoryInspector.Details.OpenInTabButton.IsVisible = true;
         StagingPanel = new StagingPanel(root);
+        Changes = new ChangesView(StagingPanel, Banner, new DiffPane(root) { RunWrite = work => Actions.SerializeAsync(work) });
         this.Use(BackgroundProperty, "Mat.Surface");
         AutomationProperties.SetName(this, Title);
         Focusable = true;
 
-        // ---- layout: toolbar, banner, message, the three columns
-        var settings = SettingsService.Get();
-        IsPanelCollapsed = settings.IsRepositoryPanelCollapsed;
-        _body = new Grid
-        {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition(settings.RepositorySidebarWidth, GridUnitType.Pixel) { MinWidth = SettingsService.MinRepositorySidebarWidth },
-                new ColumnDefinition(5, GridUnitType.Pixel),
-                new ColumnDefinition(1, GridUnitType.Star) { MinWidth = 320 },
-                new ColumnDefinition(5, GridUnitType.Pixel),
-                new ColumnDefinition(settings.RepositoryPanelWidth, GridUnitType.Pixel) { MinWidth = SettingsService.MinRepositoryPanelWidth },
-            },
-        };
-        _body.Children.Add(Sidebar);
-        _leftSplitter = Splitter(1, "Mat.Surface2");
-        _rightSplitter = Splitter(3, "Mat.Surface2");
+        // ---- Verlauf: the graph over the full width, the selected commit below it
         Graph.Focusable = true;
-        // the message gets the room: narrower author and date columns than the graph's defaults (the person can still drag them)
-        Graph.Columns = GraphColumns.Default with { RefsWidth = 180, AuthorWidth = 120, DateWidth = 96 };
-        _center.Children.Add(Graph);
+        Graph.Columns = GraphColumns.Default with { RefsWidth = 200, AuthorWidth = 140, DateWidth = 110 };
+        _graphHost.Children.Add(Graph);
         _emptyGraph.HorizontalAlignment = HorizontalAlignment.Center;
         _emptyGraph.VerticalAlignment = VerticalAlignment.Center;
         _emptyGraph.IsVisible = false;
-        _center.Children.Add(_emptyGraph);
-        Grid.SetColumn(_center, 2);
-        _body.Children.Add(_center);
-        _right.Use(Panel.BackgroundProperty, "Mat.Surface2");
-        _right.Children.Add(DetailsPanel);
-        _right.Children.Add(StagingPanel);
-        _emptyPanel.HorizontalAlignment = HorizontalAlignment.Center;
-        _emptyPanel.VerticalAlignment = VerticalAlignment.Center;
-        _right.Children.Add(_emptyPanel);
-        DetailsPanel.IsVisible = StagingPanel.IsVisible = false;
-        Grid.SetColumn(_right, 4);
-        _body.Children.Add(_right);
-        ApplyPanelCollapsed();
+        _graphHost.Children.Add(_emptyGraph);
 
-        Message.Margin = new Thickness(16, 10, 16, 0);
-        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*") };
+        var toChanges = PageLayout.Button("edit", "Zu den Änderungen");
+        toChanges.HorizontalAlignment = HorizontalAlignment.Center;
+        toChanges.Click += (_, _) => ShowChanges();
+        _wipText.HorizontalAlignment = HorizontalAlignment.Center;
+        _wipDetails = new StackPanel
+        {
+            Spacing = 12,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsVisible = false,
+            Children =
+            {
+                new TextBlock { Text = "Nicht committete Änderungen", HorizontalAlignment = HorizontalAlignment.Center, FontWeight = Avalonia.Media.FontWeight.SemiBold }
+                    .Use(TextBlock.FontSizeProperty, "Mat.FontSizeLg"),
+                _wipText,
+                toChanges,
+            },
+        };
+        _detailsHost.Children.Add(HistoryInspector);
+        _detailsHost.Children.Add(_wipDetails);
+        _detailsHost.Use(Panel.BackgroundProperty, "Mat.Surface");
+
+        // the details take a share of the height (40 % by default): a laptop window keeps the graph's rows, a tall one gives the details more
+        var share = SettingsService.Get().HistoryDetailsShare;
+        _historyGrid = new Grid
+        {
+            RowDefinitions =
+            {
+                new RowDefinition(1 - share, GridUnitType.Star) { MinHeight = MinGraphHeight },
+                new RowDefinition(5, GridUnitType.Pixel),
+                new RowDefinition(share, GridUnitType.Star) { MinHeight = MinDetailsHeight },
+            },
+        };
+        _historyGrid.Children.Add(_graphHost);
+        var splitter = new GridSplitter
+        {
+            ResizeDirection = GridResizeDirection.Rows,
+            ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+            Height = 5,
+            MinHeight = 5,
+        }.Use(GridSplitter.BackgroundProperty, "Mat.Surface2");
+        AutomationProperties.SetName(splitter, "Höhe der Commit-Details");
+        splitter.DragCompleted += (_, _) => RememberDetailsShare();
+        Grid.SetRow(splitter, 1);
+        _historyGrid.Children.Add(splitter);
+        var line = RepoUi.Line();
+        line.VerticalAlignment = VerticalAlignment.Top;
+        Grid.SetRow(line, 1);
+        _historyGrid.Children.Add(line);
+        Grid.SetRow(_detailsHost, 2);
+        _historyGrid.Children.Add(_detailsHost);
+
+        // ---- the tabs
+        _historyTab = Tabs.Add(new ContentTab(HistoryTabKey, "clock", "Verlauf", _historyGrid, isClosable: false));
+        _changesTab = Tabs.Add(new ContentTab(ChangesTabKey, "edit", "Änderungen", Changes, isClosable: false), select: false);
+        _historyTab.Tip = "Der Commit-Graph und der gewählte Commit";
+        _changesTab.Tip = "Die Arbeitskopie: stagen, committen";
+        _historyTab.FocusTarget = () => Graph;
+        _changesTab.FocusTarget = () => StagingPanel.ActiveFile is { Kind: var kind }
+            ? kind switch { ChangeListKind.Staged => StagingPanel.Staged.List, ChangeListKind.Conflicted => StagingPanel.Conflicts.List, _ => StagingPanel.Unstaged.List }
+            : StagingPanel.Unstaged.List;
+
+        Message.Margin = new Thickness(16, 10, 16, 6);
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
         layout.Children.Add(Toolbar);
-        Grid.SetRow(Banner, 1);
-        layout.Children.Add(Banner);
-        Grid.SetRow(Message, 2);
+        Grid.SetRow(Message, 1);
         layout.Children.Add(Message);
-        Grid.SetRow(_body, 3);
-        layout.Children.Add(_body);
+        Grid.SetRow(Tabs, 2);
+        layout.Children.Add(Tabs);
         Content = layout;
 
         Wire();
@@ -124,13 +164,16 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
     /// <summary>The repository's name.</summary>
     public string Title { get; private set; }
 
-    /// <summary>The checked-out branch (null: detached or not loaded yet) – the subtitle in the menu.</summary>
+    /// <summary>The checked-out branch (null: detached or not loaded yet) – shown in the title bar's picker.</summary>
     public string? CurrentBranch { get; private set; }
 
-    /// <summary>The current branch changed (the menu shows it under the name).</summary>
+    /// <summary>The name or the current branch changed (the title bar shows both).</summary>
     public event EventHandler? TitleChanged;
 
-    /// <summary>A worktree or submodule should open as its own repository (the window opens a tab; without a listener the folder opens).</summary>
+    /// <summary>The repository was read again (status, refs): the title bar's state dot follows.</summary>
+    public event EventHandler? StateChanged;
+
+    /// <summary>A worktree or submodule should open as its own repository (the window switches to it; without a listener the folder opens).</summary>
     public event EventHandler<string>? OpenRepositoryRequested;
 
     /// <summary>The first load (tests and snapshots wait for it).</summary>
@@ -138,11 +181,22 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
 
     public RepositoryToolbar Toolbar { get; }
 
-    public RefsSidebar Sidebar { get; } = new();
+    /// <summary>The repository's part of the window's menu (MainWindow shows the one of the open repository).</summary>
+    public RepositoryNav Nav { get; }
+
+    /// <summary>The tabs: Verlauf, Änderungen and what was opened.</summary>
+    public ContentTabs Tabs { get; } = new();
 
     public CommitGraphView Graph { get; } = new();
 
-    public CommitDetailsPanel DetailsPanel { get; }
+    /// <summary>The selected commit below the graph.</summary>
+    public CommitInspector HistoryInspector { get; }
+
+    /// <summary>The header and files of the selected commit (below the graph).</summary>
+    public CommitDetailsPanel DetailsPanel => HistoryInspector.Details;
+
+    /// <summary>The tab Änderungen.</summary>
+    public ChangesView Changes { get; }
 
     public StagingPanel StagingPanel { get; }
 
@@ -150,15 +204,23 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
 
     public RepositoryMessage Message { get; } = new();
 
-    /// <summary>The diff in the centre (made at the first file click).</summary>
-    public DiffPane DiffPane => _diffPane ??= CreateDiffPane();
+    /// <summary>The diff of the tab shown: Änderungen (with staging), the commit below the graph, or the one of a tab opened later.</summary>
+    public DiffPane DiffPane => Tabs.Selected?.Content switch
+    {
+        ChangesView changes => changes.Diff,
+        CommitInspector inspector => inspector.Diff,
+        DiffPane pane => pane,
+        _ => HistoryInspector.Diff,
+    };
 
-    public bool IsDiffShown => _diffPane?.IsVisible == true;
+    /// <summary>The diff of the tab shown has a file (not the empty pane).</summary>
+    public bool IsDiffShown => DiffPane.Mode != DiffPaneMode.Empty;
 
-    public bool IsPanelCollapsed { get; private set; }
+    /// <summary>The tab Änderungen is shown.</summary>
+    public bool IsStagingShown => Tabs.Selected == _changesTab;
 
-    /// <summary>The staging panel is shown (WIP row selected, or no commit yet).</summary>
-    public bool IsStagingShown => StagingPanel.IsVisible;
+    /// <summary>The tab Verlauf is shown.</summary>
+    public bool IsHistoryShown => Tabs.Selected == _historyTab;
 
     internal RepositoryActions Actions { get; }
 
@@ -168,7 +230,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
     void IThixGitPage.Refresh() => _ = RefreshAsync();
 
     /// <summary>
-    /// The record was changed (name, default branch … in Repositories): the tab's name, the toolbar and what the actions read (the target of
+    /// The record was changed (name, default branch … in Repositories): the title, the picker and what the actions read (the target of
     /// a new pull request) follow. Raises <see cref="TitleChanged"/> when the name changed.
     /// </summary>
     public void UpdateRecord(RepositoryRecord record)
@@ -182,18 +244,34 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         }
 
         Title = title;
-        Toolbar.RepositoryName.Text = title;
         AutomationProperties.SetName(this, title);
         TitleChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void FocusSearch()
     {
+        ShowHistory();
         Toolbar.SearchBox.Focus();
         Toolbar.SearchBox.SelectAll();
     }
 
-    /// <summary>Stops watching (the tab was closed): the static events, the file watcher, the background fetch.</summary>
+    /// <summary>The view is the page again: its part of the menu marks the tab shown.</summary>
+    public void SyncNav()
+    {
+        if (Tabs.Selected is { } tab)
+        {
+            OnTabSelected(tab);
+            Nav.Activate(tab == _changesTab ? RepositoryNav.ChangesKey : tab == _historyTab ? RepositoryNav.HistoryKey : null);
+        }
+    }
+
+    /// <summary>Shows the tab Verlauf.</summary>
+    public void ShowHistory() => Tabs.Select(_historyTab);
+
+    /// <summary>Shows the tab Änderungen.</summary>
+    public void ShowChanges() => Tabs.Select(_changesTab);
+
+    /// <summary>Stops watching (the window let go of the view): the static events, the file watcher, the background fetch.</summary>
     public void Detach()
     {
         if (_detached)
@@ -214,10 +292,14 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         }
 
         TitleChanged = null;
+        StateChanged = null;
         OpenRepositoryRequested = null;
     }
 
-    /// <summary>Opens a worktree or submodule (a tab when the window listens, else the folder).</summary>
+    /// <summary>The view was let go of (<see cref="Detach"/>).</summary>
+    public bool IsDetached => _detached;
+
+    /// <summary>Opens a worktree or submodule (the window switches to it when it listens, else the folder opens).</summary>
     public void OpenRepository(string path)
     {
         if (OpenRepositoryRequested is { } open)
@@ -229,25 +311,16 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         Ui.OpenExternal(path);
     }
 
-    /// <summary>Folds the right panel away or shows it again (remembered).</summary>
-    public void TogglePanel()
-    {
-        IsPanelCollapsed = !IsPanelCollapsed;
-        ApplyPanelCollapsed();
-        SettingsService.Remember(settings => settings with { IsRepositoryPanelCollapsed = IsPanelCollapsed });
-    }
+    /// <summary>The graph keeps at least this height, the details below it too.</summary>
+    public const double MinGraphHeight = 160, MinDetailsHeight = 180;
 
-    /// <summary>The widths of the side columns now (tests).</summary>
-    public (double Sidebar, double Panel) ColumnWidths => (_body.ColumnDefinitions[0].Width.Value, _body.ColumnDefinitions[4].Width.Value);
+    /// <summary>The share of the tab Verlauf the commit details take now (tests).</summary>
+    public double DetailsShare => _historyGrid.RowDefinitions[2].Height.Value;
 
-    /// <summary>Sets the widths of the side columns as dragging the splitters does, and remembers them.</summary>
-    public void SetColumnWidths(double sidebar, double panel)
+    /// <summary>Sets the share of the commit details as dragging the splitter does, and remembers it.</summary>
+    public void SetDetailsShare(double share)
     {
-        var width = Math.Clamp(sidebar, SettingsService.MinRepositorySidebarWidth, SettingsService.MaxRepositoryColumnWidth);
-        var panelWidth = Math.Clamp(panel, SettingsService.MinRepositoryPanelWidth, SettingsService.MaxRepositoryColumnWidth);
-        _body.ColumnDefinitions[0].Width = new GridLength(width);
-        _body.ColumnDefinitions[4].Width = new GridLength(panelWidth);
-        RememberWidths(width, panelWidth);
+        RememberDetailsShare(Math.Clamp(share, SettingsService.MinHistoryDetailsShare, SettingsService.MaxHistoryDetailsShare));
     }
 
     // ---- wiring -------------------------------------------------------------------------------------------------------
@@ -260,29 +333,48 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         Toolbar.PullRequested += (_, mode) => _ = Actions.PullAsync(mode);
         Toolbar.PushRequested += (_, _) => _ = Actions.PushCurrentAsync();
         Toolbar.BranchRequested += (_, _) => _ = CreateBranchFromSelectionAsync();
+        Toolbar.MergeRequested += (_, _) => _ = Actions.MergeWithDialogAsync(SelectedBranchName());
         Toolbar.StashRequested += (_, _) => _ = Actions.StashAsync();
         Toolbar.PopRequested += (_, _) => _ = Actions.PopLatestStashAsync();
-        Toolbar.PanelToggled += (_, _) => TogglePanel();
+        Toolbar.TagRequested += (_, _) => _ = CreateTagAtSelectionAsync();
+        Toolbar.RevealRequested += (_, _) => Actions.RevealFolder();
+        Toolbar.TerminalRequested += (_, _) => Actions.OpenTerminal();
         Toolbar.CancelRequested += (_, _) => Actions.Cancel();
-        Toolbar.CheckoutRequested += (_, branch) => _ = Actions.CheckoutAsync(branch);
         Toolbar.SearchChanged += (_, text) => ApplySearch(text);
         Toolbar.SearchNext += (_, backwards) => SelectNextMatch(backwards);
 
         Graph.SelectionChanged += (_, _) => _ = ShowSelectionAsync();
-        Graph.ItemClicked += (_, _) => OnGraphClicked();
+        Graph.ItemClicked += (_, entry) => OnGraphClicked(entry);
         Graph.ItemActivated += (_, entry) => OnGraphActivated(entry);
         Graph.ContextRequested += (_, request) => ShowContextMenu(request.Entry, request.Label, request.Where);
         Graph.RefDropped += (_, drop) => ShowDropMenu(drop.Dragged, drop.Target, drop.TargetLabel);
         Graph.NearEnd += (_, _) => _ = LoadMoreAsync();
 
-        Sidebar.ItemSelected += (_, item) => OnSidebarSelected(item);
-        Sidebar.ItemActivated += (_, item) => OnSidebarActivated(item);
-        Sidebar.ItemContextRequested += (_, request) => OnSidebarContext(request.Item, request.Anchor);
+        Nav.WorkspaceRequested += (_, key) =>
+        {
+            if (key == RepositoryNav.ChangesKey)
+            {
+                ShowChanges();
+            }
+            else
+            {
+                ShowHistory();
+            }
+        };
+        Nav.ItemSelected += (_, item) => OnNavSelected(item);
+        Nav.ItemActivated += (_, item) => OnNavActivated(item);
+        Nav.ItemContextRequested += (_, request) => OnNavContext(request.Item, request.Anchor);
 
-        DetailsPanel.FileActivated += (_, file) => _ = ShowFileDiffAsync(file, ChangeListKind.Commit, DetailsPanel.Sha);
-        DetailsPanel.ParentActivated += (_, sha) => SelectCommit(sha);
-        DetailsPanel.Failed += (_, exception) => Message.ShowError(exception);
-        DetailsPanel.Files.FileContextRequested += (_, request) => OpenMenu(RepositoryMenus.File(this, request.File, ChangeListKind.Commit, DetailsPanel.Sha), request.Anchor);
+        Tabs.SelectionChanged += (_, tab) => OnTabSelected(tab);
+
+        WireInspector(HistoryInspector);
+        DetailsPanel.OpenInTabRequested += (_, _) =>
+        {
+            if (DetailsPanel.Sha is { } sha)
+            {
+                _ = OpenCommitTabAsync(sha);
+            }
+        };
 
         StagingPanel.StageRequested += (_, paths) => _ = Actions.StageAsync(paths);
         StagingPanel.UnstageRequested += (_, paths) => _ = Actions.UnstageAsync(paths);
@@ -294,14 +386,33 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         StagingPanel.MarkResolvedRequested += (_, file) => _ = Actions.MarkResolvedAsync(file.Path);
         StagingPanel.FileActivated += (_, request) => _ = ShowFileDiffAsync(request.File, request.Kind, null);
         StagingPanel.FileContextRequested += (_, request) => OpenMenu(RepositoryMenus.File(this, request.File, request.Kind, null), request.Anchor);
-        StagingPanel.CommitRequested += (_, request) => _ = Actions.CommitAsync(request);
+        StagingPanel.CommitRequested += (_, request) => _ = CommitAsync(request);
         StagingPanel.Failed += (_, exception) => Message.ShowError(exception);
+        Changes.Diff.Closed += (_, _) =>
+        {
+            Changes.Diff.Clear();
+            StagingPanel.ClearActive();
+        };
+        Changes.Diff.CommitActivated += (_, sha) => SelectCommit(sha);
+        Changes.Conflict.ResolveRequested += (_, file) => _ = Actions.ResolveInEditorAsync(file.Path);
+        Changes.Conflict.SideRequested += (_, request) => _ = Actions.ResolveWithAsync(request.File.Path, request.Side);
+        Changes.Conflict.MarkResolvedRequested += (_, file) => _ = Actions.MarkResolvedAsync(file.Path);
 
         Banner.ContinueRequested += (_, _) => _ = Actions.ContinueAsync();
         Banner.SkipRequested += (_, _) => _ = Actions.SkipAsync();
         Banner.AbortRequested += (_, _) => _ = Actions.AbortAsync();
 
         KeyDown += OnKeyDown;
+    }
+
+    /// <summary>The wiring of a commit's header, files and diff – below the graph and in a tab of its own.</summary>
+    private void WireInspector(CommitInspector inspector)
+    {
+        inspector.Details.ParentActivated += (_, sha) => SelectCommit(sha);
+        inspector.Details.Failed += (_, exception) => Message.ShowError(exception);
+        inspector.Details.Files.FileContextRequested += (_, request) =>
+            OpenMenu(RepositoryMenus.CommitFile(this, inspector, request.File), request.Anchor);
+        inspector.Diff.CommitActivated += (_, sha) => SelectCommit(sha);
     }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
@@ -316,10 +427,24 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
             e.Handled = true;
             FocusSearch();
         }
-        else if (e.Key == Key.Escape && IsDiffShown)
+        else if (Tabs.HandleKey(e))
         {
             e.Handled = true;
-            CloseDiff();
+        }
+    }
+
+    private void OnTabSelected(ContentTab tab)
+    {
+        Nav.SetWorkspace(tab == _changesTab ? RepositoryNav.ChangesKey : tab == _historyTab ? RepositoryNav.HistoryKey : null);
+        Toolbar.SetSearchEnabled(tab == _historyTab);
+        if (tab == _changesTab)
+        {
+            StagingPanel.SyncPushAfterCommit();
+            if (Status is { } status)
+            {
+                StagingPanel.Update(status);
+                Changes.Update(status);
+            }
         }
     }
 
@@ -349,24 +474,38 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
     /// <summary>One folder however it is spelt (symbolic links resolved on macOS, GitParsers.SamePath).</summary>
     internal static bool SamePath(string left, string right) => GitParsers.SamePath(left, right);
 
-    // ---- graph, sidebar, panels -------------------------------------------------------------------------------------------
+    // ---- graph and menu ---------------------------------------------------------------------------------------------------
 
-    private void OnGraphActivated(GraphEntry entry)
+    private void OnGraphClicked(GraphEntry entry)
     {
-        // a double click on a row with one branch that is not checked out: check it out (like the sidebar)
-        var branches = entry.Refs.Where(label => label.Kind == RefKind.LocalBranch).ToList();
-        if (branches.Count == 1 && !branches[0].IsCurrent)
+        // the WIP row leads to the tab Änderungen (SourceTree's "Uncommitted changes")
+        if (entry.IsWorkInProgress)
         {
-            _ = Actions.CheckoutAsync(branches[0].Name);
+            ShowChanges();
         }
     }
 
-    /// <summary>A click on a row: a comparison in the panel gives way to the row's own details again (also when the row stayed selected).</summary>
-    private void OnGraphClicked()
+    /// <summary>
+    /// A double click (or Enter): on a branch chip that is not checked out – checkout; on the WIP row – the tab Änderungen; on a commit – the
+    /// commit in a tab of its own.
+    /// </summary>
+    private void OnGraphActivated(GraphEntry entry)
     {
-        if (DetailsPanel.IsVisible && DetailsPanel.Comparison is not null)
+        if (Graph.ActivatedLabel is { Kind: RefKind.LocalBranch, IsCurrent: false } branch)
         {
-            _ = ShowSelectionAsync();
+            _ = Actions.CheckoutAsync(branch.Name);
+            return;
+        }
+
+        if (entry.IsWorkInProgress)
+        {
+            ShowChanges();
+            return;
+        }
+
+        if (entry.Commit is { } commit)
+        {
+            _ = OpenCommitTabAsync(commit.Sha, entry.Row.Color);
         }
     }
 
@@ -402,7 +541,8 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         }
     }
 
-    private void OnSidebarSelected(SidebarItem item)
+    /// <summary>A click on an entry of the menu: a branch, tag or remote branch shows its commit in Verlauf; a stash and a pull request open a tab.</summary>
+    private void OnNavSelected(SidebarItem item)
     {
         switch (item.Kind)
         {
@@ -410,16 +550,14 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
                 _ = ShowStashAsync(stash);
                 break;
             case SidebarItemKind.PullRequest when item.PullRequest is { } pull:
-                var source = Refs.FirstOrDefault(entry => entry.Name == pull.SourceBranch || entry.Name == $"origin/{pull.SourceBranch}");
-                if (source is not null)
-                {
-                    SelectCommit(source.TargetSha);
-                }
-
+                OpenPullRequestTab(pull);
+                break;
+            case SidebarItemKind.Submodule:
                 break;
             default:
                 if (item.Sha is { } sha)
                 {
+                    ShowHistory();
                     SelectCommit(sha);
                 }
 
@@ -427,7 +565,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         }
     }
 
-    private void OnSidebarActivated(SidebarItem item)
+    private void OnNavActivated(SidebarItem item)
     {
         switch (item.Kind)
         {
@@ -452,7 +590,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         }
     }
 
-    private void OnSidebarContext(SidebarItem item, Control anchor)
+    private void OnNavContext(SidebarItem item, Control anchor)
     {
         ContextMenu? menu = item.Kind switch
         {
@@ -475,7 +613,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
     private void OpenMenu(ContextMenu menu, Control anchor, Point? where = null)
     {
         LastMenu = menu;
-        if (TopLevel.GetTopLevel(this) is null)
+        if (TopLevel.GetTopLevel(anchor) is null)
         {
             return;
         }
@@ -494,9 +632,13 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         menu.Open(anchor);
     }
 
-    /// <summary>Selects a commit in the graph (scrolls to it); a commit not loaded yet is shown in the panel at least.</summary>
+    /// <summary>
+    /// Shows the tab Verlauf and selects a commit in the graph (scrolls to it); a commit not loaded yet is shown below the graph at least. Every
+    /// jump to a commit goes through here – from a file's history or blame tab, a parent, the menu – so the graph is always what shows.
+    /// </summary>
     public void SelectCommit(string sha)
     {
+        ShowHistory();
         var entry = Graph.Items.FirstOrDefault(item => item.Sha == sha || (sha.Length >= 7 && item.Sha.StartsWith(sha, StringComparison.Ordinal)));
         if (entry is null)
         {
@@ -508,8 +650,12 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         Graph.ScrollIntoView(entry.Sha);
     }
 
-    /// <summary>Selects the WIP row (after a conflict, the next refresh brings it).</summary>
-    public void SelectWorkInProgress() => Graph.SelectedSha = GraphLayoutWip;
+    /// <summary>Selects the WIP row and shows the tab Änderungen.</summary>
+    public void SelectWorkInProgress()
+    {
+        Graph.SelectedSha = GraphLayoutWip;
+        ShowChanges();
+    }
 
     private async Task CreateBranchFromSelectionAsync()
     {
@@ -522,89 +668,273 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         await Actions.CreateBranchAsync("HEAD", CurrentBranch is null ? "HEAD" : $"„{CurrentBranch}“");
     }
 
+    /// <summary>"Tag …" of the toolbar: at the commit selected in the graph, else at HEAD.</summary>
+    private async Task CreateTagAtSelectionAsync()
+    {
+        if (Graph.SelectedEntry is { Commit: { } commit })
+        {
+            await Actions.CreateTagAsync(commit.Sha, $"{commit.ShortSha} „{commit.Subject}“");
+            return;
+        }
+
+        if (Status?.HeadSha is { } head)
+        {
+            await Actions.CreateTagAsync(head, CurrentBranch is null ? "HEAD" : $"„{CurrentBranch}“");
+        }
+    }
+
+    /// <summary>The branch of the selected row that is not checked out (offered first by "Merge …").</summary>
+    private string? SelectedBranchName() =>
+        Graph.SelectedEntry?.Refs.FirstOrDefault(label => label.Kind is RefKind.LocalBranch or RefKind.RemoteBranch && !label.IsCurrent)?.Name;
+
     private async Task FetchAndReloadAsync()
     {
         await Actions.FetchAsync();
         await ReloadPullRequestsAsync();
     }
 
-    // ---- right panel and centre ---------------------------------------------------------------------------------------------
+    /// <summary>
+    /// Commits; with "Sofort pushen" (the setting, read now – another open repository may have changed it) the branch is pushed right after.
+    /// Never after an Amend: the amended commit replaces one that may be pushed already – a plain push would be refused.
+    /// </summary>
+    private async Task CommitAsync(CommitRequest request)
+    {
+        var push = SettingsService.Get().PushAfterCommit;
+        if (!await Actions.CommitAsync(request) || !push)
+        {
+            return;
+        }
 
-    /// <summary>Shows what belongs to the selected row: the staging panel for WIP (or an empty repository), the details of a commit.</summary>
+        if (request.Amend)
+        {
+            Message.Show("Amend committet – nicht automatisch gepusht: der geänderte Commit ersetzt einen, der vielleicht schon gepusht ist. Push bei Bedarf selbst (mit Force).", InfoSeverity.Info);
+            return;
+        }
+
+        if (!AccessPolicy.IsNetworkDisabled && Remotes.Count > 0)
+        {
+            await Actions.PushCurrentAsync();
+        }
+    }
+
+    // ---- what shows ------------------------------------------------------------------------------------------------------
+
+    /// <summary>Shows what belongs to the selected row below the graph: the commit, or for the WIP row a pointer to the tab Änderungen.</summary>
     private async Task ShowSelectionAsync()
     {
         var entry = Graph.SelectedEntry;
-        if (Commits.Count == 0 || entry?.IsWorkInProgress == true)
+        if (entry?.IsWorkInProgress == true)
         {
-            ShowPanel(StagingPanel);
-            if (Status is { } status)
-            {
-                StagingPanel.Update(status);
-            }
-
+            ShowWorkInProgressDetails();
             return;
         }
 
         if (entry?.Commit is { } commit)
         {
             await ShowDetailsAsync(commit.Sha, entry.Row.Color);
-            return;
         }
+    }
 
-        ShowPanel(null);
+    private void ShowWorkInProgressDetails()
+    {
+        HistoryInspector.IsVisible = false;
+        _wipDetails.IsVisible = true;
+        var files = Status is { } status ? status.Staged.Concat(status.Unstaged).Concat(status.Conflicted).Select(file => file.Path).Distinct().Count() : 0;
+        _wipText.Text = files == 0 ? "Die Arbeitskopie ist sauber." : $"{Texts.Count(files, "Datei ist", "Dateien sind")} geändert – stagen und committen im Tab „Änderungen“.";
     }
 
     private async Task ShowDetailsAsync(string sha, int color, bool force = false)
     {
-        ShowPanel(DetailsPanel);
-        await DetailsPanel.ShowAsync(sha, color, force);
+        _wipDetails.IsVisible = false;
+        HistoryInspector.IsVisible = true;
+        await HistoryInspector.ShowAsync(sha, color, force);
     }
 
-    /// <summary>The changes of a stash in the right panel (a stash is a commit on top of its base).</summary>
-    public Task ShowStashAsync(StashInfo stash) => ShowDetailsAsync(stash.Sha, 0);
-
-    /// <summary>The files that differ between a commit and HEAD, in the right panel.</summary>
-    internal void ShowComparison(string from, string to, IReadOnlyList<FileChange> files)
+    /// <summary>A stash in a tab of its own (a stash is a commit on top of its base).</summary>
+    public Task ShowStashAsync(StashInfo stash)
     {
-        ShowPanel(DetailsPanel);
-        DetailsPanel.ShowComparison(from, to, files);
+        ArgumentNullException.ThrowIfNull(stash);
+        var (inspector, isNew) = InspectorTab($"stash:{stash.Sha}", "archive", $"stash@{{{stash.Index}}}", RepositoryNav.StashText(stash.Message));
+        return isNew ? inspector.ShowAsync(stash.Sha, 0) : Task.CompletedTask;
     }
 
-    private void ShowPanel(Control? panel)
+    /// <summary>
+    /// The stash tabs follow the stashes (after a refresh): a new stash moves the numbers – the title follows; a stash that was popped or
+    /// dropped is gone – its tab closes.
+    /// </summary>
+    private void SyncStashTabs()
     {
-        DetailsPanel.IsVisible = panel == DetailsPanel;
-        StagingPanel.IsVisible = panel == StagingPanel;
-        _emptyPanel.IsVisible = panel is null;
+        foreach (var tab in Tabs.Tabs.Where(tab => tab.Key.StartsWith("stash:", StringComparison.Ordinal)).ToList())
+        {
+            var sha = tab.Key["stash:".Length..];
+            if (Stashes.FirstOrDefault(stash => stash.Sha == sha) is { } stash)
+            {
+                tab.Title = $"stash@{{{stash.Index}}}";
+                tab.Tip = RepositoryNav.StashText(stash.Message);
+            }
+            else
+            {
+                Tabs.Close(tab);
+            }
+        }
     }
 
-    /// <summary>Opens the diff of a file in the centre (the graph hides until the diff closes).</summary>
+    /// <summary>A commit in a tab of its own (a double click in the graph, "In neuem Tab öffnen").</summary>
+    public Task OpenCommitTabAsync(string sha, int laneColor = 0)
+    {
+        var commit = Commits.FirstOrDefault(item => item.Sha == sha);
+        var title = $"Commit {sha[..Math.Min(7, sha.Length)]}";
+        var (inspector, isNew) = InspectorTab($"commit:{sha}", "circle", title, commit?.Subject);
+        return isNew ? inspector.ShowAsync(sha, laneColor) : Task.CompletedTask;
+    }
+
+    /// <summary>The files that differ between a commit and another ("Mit HEAD vergleichen"), in a tab of their own.</summary>
+    internal Task ShowComparisonAsync(string from, string to, IReadOnlyList<FileChange> files)
+    {
+        var title = $"{Short(from)} ↔ {Short(to)}";
+        var (inspector, _) = InspectorTab($"compare:{from}:{to}", "columns", title, $"Vergleich {title}");
+        return inspector.ShowComparisonAsync(from, to, files);
+    }
+
+    /// <summary>A pull request in a tab of its own ("PR #14").</summary>
+    public void OpenPullRequestTab(PullRequestInfo pull)
+    {
+        ArgumentNullException.ThrowIfNull(pull);
+        var source = PullRequestSource(pull);
+        var content = new PullRequestView(pull, source is not null);
+        content.OpenRequested += (_, _) => Actions.OpenPullRequest(pull);
+        content.CheckoutRequested += (_, _) =>
+        {
+            if (PullRequestSource(pull) is { } branch)
+            {
+                _ = Actions.CheckoutAsync(branch.Name);
+            }
+        };
+        content.ShowRequested += (_, _) =>
+        {
+            if (PullRequestSource(pull) is { } branch)
+            {
+                ShowHistory();
+                SelectCommit(branch.TargetSha);
+            }
+        };
+        content.CopyRequested += (_, _) => _ = Actions.CopyAsync(pull.WebUrl);
+        var tab = Tabs.Add(new ContentTab($"pull:{pull.Number}", "share", $"PR #{pull.Number}", content, isClosable: true));
+        tab.Tip = $"#{pull.Number} {pull.Title}";
+    }
+
+    private GitRef? PullRequestSource(PullRequestInfo pull) =>
+        Refs.FirstOrDefault(entry => entry.Kind == RefKind.LocalBranch && entry.Name == pull.SourceBranch)
+        ?? Refs.FirstOrDefault(entry => entry.Kind == RefKind.RemoteBranch && entry.Name == $"origin/{pull.SourceBranch}");
+
+    /// <summary>A tab with a commit inspector (opened before: that tab is selected – false).</summary>
+    private (CommitInspector Inspector, bool IsNew) InspectorTab(string key, string icon, string title, string? tip)
+    {
+        if (Tabs.Find(key) is { Content: CommitInspector open } existing)
+        {
+            Tabs.Select(existing);
+            return (open, false);
+        }
+
+        var inspector = new CommitInspector(Root);
+        WireInspector(inspector);
+        var tab = Tabs.Add(new ContentTab(key, icon, title, inspector, isClosable: true));
+        tab.Tip = tip;
+        tab.FocusTarget = () => inspector.Details.Files.List;
+        return (inspector, true);
+    }
+
+    /// <summary>
+    /// The diff of a file: a working-tree / index / conflicted file in the tab Änderungen (with staging), a file of a commit below the graph (or in
+    /// the tab of that commit when one is open).
+    /// </summary>
     public async Task ShowFileDiffAsync(FileChange file, ChangeListKind kind, string? sha)
     {
+        ArgumentNullException.ThrowIfNull(file);
+        if (kind == ChangeListKind.Commit)
+        {
+            await ShowCommitFileAsync(file, sha);
+            return;
+        }
+
+        if (kind == ChangeListKind.Conflicted)
+        {
+            // never git's combined diff ("@@@", two "+" columns): the blocks and the ways to solve them
+            ShowChanges();
+            StagingPanel.MarkActive(file, kind);
+            await Changes.ShowConflictAsync(file);
+            return;
+        }
+
+        Changes.HideConflict();
         var (request, actions) = kind switch
         {
             ChangeListKind.Unstaged => (new DiffRequest(DiffSource.WorkingTree, file.Path, file.OldPath), DiffActions.Stage | DiffActions.Discard),
             ChangeListKind.Staged => (new DiffRequest(DiffSource.Index, file.Path, file.OldPath), DiffActions.Unstage),
-            ChangeListKind.Conflicted => (new DiffRequest(DiffSource.WorkingTree, file.Path), DiffActions.None),
-            _ when DetailsPanel.Comparison is { } comparison => (new DiffRequest(DiffSource.Range, file.Path, file.OldPath, Sha: comparison.To, FromSha: comparison.From), DiffActions.None),
-            _ => (new DiffRequest(DiffSource.Commit, file.Path, file.OldPath, Sha: sha), DiffActions.None),
+            _ => (new DiffRequest(DiffSource.WorkingTree, file.Path), DiffActions.None),
         };
 
         // Einstellungen › Git: context lines and "Leerzeichen ignorieren" of a new diff (the pane can change both for the file it shows)
         var settings = SettingsService.Get();
         request = request with { ContextLines = settings.DiffContextLines, IgnoreWhitespace = settings.DiffIgnoreWhitespace };
-        await ShowInDiffPaneAsync(pane => pane.ShowAsync(request, actions));
+        ShowChanges();
+        StagingPanel.MarkActive(file, kind);
+        try
+        {
+            await Changes.Diff.ShowAsync(request, actions);
+        }
+        catch (Exception exception)
+        {
+            Message.ShowError(exception);
+        }
     }
 
-    public Task ShowFileHistoryAsync(string path) => ShowInDiffPaneAsync(pane => pane.ShowHistoryAsync(path));
-
-    public Task ShowBlameAsync(string path, string? sha) => ShowInDiffPaneAsync(pane => pane.ShowBlameAsync(path, sha));
-
-    private async Task ShowInDiffPaneAsync(Func<DiffPane, Task> show)
+    private async Task ShowCommitFileAsync(FileChange file, string? sha)
     {
-        var pane = DiffPane;
-        pane.IsVisible = true;
-        Graph.IsVisible = false;
-        _emptyGraph.IsVisible = false;
+        var inspector = Tabs.Selected?.Content is CommitInspector open && (sha is null || open.Details.Sha == sha || open.Details.Comparison is not null)
+            ? open
+            : HistoryInspector;
+        try
+        {
+            if (inspector == HistoryInspector)
+            {
+                ShowHistory();
+                if (sha is not null && HistoryInspector.Details.Sha != sha)
+                {
+                    await ShowDetailsAsync(sha, 0);
+                }
+            }
+
+            await inspector.ShowFileAsync(file);
+        }
+        catch (Exception exception)
+        {
+            Message.ShowError(exception);
+        }
+    }
+
+    /// <summary>The commits that changed a file, in a tab of its own ("login.js – Verlauf").</summary>
+    public Task ShowFileHistoryAsync(string path) =>
+        ShowInPaneTabAsync($"history:{path}", "file-text", $"{RepoUi.SplitPath(path).Name} – Verlauf", path, pane => pane.ShowHistoryAsync(path));
+
+    /// <summary>Who wrote which line of a file, in a tab of its own ("login.js – Blame").</summary>
+    public Task ShowBlameAsync(string path, string? sha) =>
+        ShowInPaneTabAsync($"blame:{path}:{sha}", "user", $"{RepoUi.SplitPath(path).Name} – Blame", sha is null ? path : $"{path} bei {Short(sha)}", pane => pane.ShowBlameAsync(path, sha));
+
+    private async Task ShowInPaneTabAsync(string key, string icon, string title, string tip, Func<DiffPane, Task> show)
+    {
+        if (Tabs.Find(key) is { } open)
+        {
+            Tabs.Select(open);
+            return;
+        }
+
+        // the tab's × and Ctrl/Cmd+W close it: the pane needs no × of its own
+        var pane = new DiffPane(Root) { RunWrite = work => Actions.SerializeAsync(work), CanClose = false };
+        var tab = Tabs.Add(new ContentTab(key, icon, title, pane, isClosable: true));
+        tab.Tip = tip;
+        pane.Closed += (_, _) => Tabs.Close(tab);
+        pane.CommitActivated += (_, sha) => SelectCommit(sha);
         try
         {
             await show(pane);
@@ -615,94 +945,37 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         }
     }
 
-    /// <summary>Closes the diff: the graph is back (with its selection).</summary>
+    /// <summary>Clears the diff of the tab shown (a tab opened for a file's history or blame closes).</summary>
     public void CloseDiff()
     {
-        if (_diffPane is { } pane)
+        if (Tabs.Selected is { IsClosable: true, Content: ThixGit.Views.DiffPane })
         {
-            pane.IsVisible = false;
+            Tabs.CloseSelected();
+            return;
         }
 
-        Graph.IsVisible = true;
-        _emptyGraph.IsVisible = Commits.Count == 0;
-        Graph.Focus();
-    }
-
-    private DiffPane CreateDiffPane()
-    {
-        var pane = new DiffPane(Root) { IsVisible = false, RunWrite = work => Actions.SerializeAsync(work) };
-        pane.Closed += (_, _) => CloseDiff();
-        pane.CommitActivated += (_, sha) =>
+        DiffPane.Clear();
+        if (IsStagingShown)
         {
-            CloseDiff();
-            SelectCommit(sha);
-        };
-        _center.Children.Add(pane);
-        return pane;
-    }
-
-    // ---- columns ------------------------------------------------------------------------------------------------------------
-
-    private GridSplitter Splitter(int column, string background)
-    {
-        var splitter = new GridSplitter
-        {
-            ResizeDirection = GridResizeDirection.Columns,
-            ResizeBehavior = GridResizeBehavior.PreviousAndNext,
-            Width = 5,
-            MinWidth = 5,
-        }.Use(GridSplitter.BackgroundProperty, background);
-        AutomationProperties.SetName(splitter, "Spaltenbreite");
-        splitter.DragCompleted += (_, _) => RememberWidths();
-        Grid.SetColumn(splitter, column);
-        _body.Children.Add(splitter);
-        var line = RepoUi.Line(vertical: true);
-        line.HorizontalAlignment = column == 1 ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-        Grid.SetColumn(line, column);
-        _body.Children.Add(line);
-        return splitter;
-    }
-
-    private void RememberWidths(double? givenSidebar = null, double? givenPanel = null)
-    {
-        static double Measured(ColumnDefinition column) => column.ActualWidth > 0 ? column.ActualWidth : column.Width.Value;
-        var sidebar = givenSidebar ?? Measured(_body.ColumnDefinitions[0]);
-        var panel = givenPanel ?? Measured(_body.ColumnDefinitions[4]);
-        // keep fixed pixel widths (the splitter may turn them into stars)
-        _body.ColumnDefinitions[0].Width = new GridLength(sidebar);
-        _body.ColumnDefinitions[2].Width = new GridLength(1, GridUnitType.Star);
-        if (!IsPanelCollapsed)
-        {
-            _body.ColumnDefinitions[4].Width = new GridLength(panel);
+            Changes.HideConflict();
+            StagingPanel.ClearActive();
         }
-
-        SettingsService.Remember(settings => settings with
-        {
-            RepositorySidebarWidth = sidebar,
-            RepositoryPanelWidth = IsPanelCollapsed ? settings.RepositoryPanelWidth : panel,
-        });
     }
 
-    private void ApplyPanelCollapsed()
+    /// <summary>After the splitter was dragged (or a share given): both rows become shares again – the window may grow or shrink later.</summary>
+    private void RememberDetailsShare(double? given = null)
     {
-        var panelColumn = _body.ColumnDefinitions[4];
-        if (IsPanelCollapsed)
-        {
-            panelColumn.MinWidth = 0;
-            panelColumn.Width = new GridLength(0);
-            _body.ColumnDefinitions[3].Width = new GridLength(0);
-        }
-        else
-        {
-            panelColumn.MinWidth = SettingsService.MinRepositoryPanelWidth;
-            panelColumn.Width = new GridLength(SettingsService.Get().RepositoryPanelWidth);
-            _body.ColumnDefinitions[3].Width = new GridLength(5);
-        }
-
-        _right.IsVisible = !IsPanelCollapsed;
-        _rightSplitter.IsVisible = !IsPanelCollapsed;
-        Toolbar.PanelButton.Opacity = IsPanelCollapsed ? 0.55 : 1;
+        var graph = _historyGrid.RowDefinitions[0];
+        var details = _historyGrid.RowDefinitions[2];
+        var total = graph.ActualHeight + details.ActualHeight;
+        var share = given ?? (total > 0 ? details.ActualHeight / total : details.Height.Value);
+        share = Math.Clamp(share, SettingsService.MinHistoryDetailsShare, SettingsService.MaxHistoryDetailsShare);
+        graph.Height = new GridLength(1 - share, GridUnitType.Star);
+        details.Height = new GridLength(share, GridUnitType.Star);
+        SettingsService.Remember(settings => settings with { HistoryDetailsShare = share });
     }
+
+    private static string Short(string sha) => sha.Length > 7 && sha.All(Uri.IsHexDigit) ? sha[..7] : sha;
 
     internal void SetBusy(bool busy) => ApplyToolbarState(busy);
 

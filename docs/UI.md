@@ -1,5 +1,16 @@
 # ThixGit – UI seams (wave B)
 
+> **Replaced in parts by layout 2 (15.12.2026, the owner's feedback after 0.1.12):** the repository tabs in the menu (B1) and the own
+> `RefsSidebar` column and the right panel (B2) are gone. Now one repository is open at a time – chosen in the title bar's picker like
+> ThixPaper's library chooser (`AppSettings.CurrentRepository`, the views of the last three kept alive, Ctrl+Tab = the one before) –, its
+> groups (Änderungen, Verlauf, Pull Requests, Branches, Remotes, Tags, Stashes, Submodule, Worktrees) stand in the window's menu
+> (`Controls/MainNav` + `Views/RepositoryNav` from MatNavItems), and the view has a toolbar and tabs (`Controls/ContentTabs`): Verlauf
+> (graph, below it `CommitInspector` like SourceTree), Änderungen (`ChangesView`: SourceTree's File Status) and closable tabs for commits,
+> stashes, comparisons, file history, blame and pull requests. A visual and a code review the same day added: the details below the graph
+> as a share of the height with one diff header row, the `ConflictPreview` instead of git's combined diff, "Repository schließen"
+> (picker, Ctrl/Cmd+Shift+W), the upstream state in the menu's foot, empty groups hidden. CLAUDE.md ("The UI") describes what is built;
+> the plan below is history.
+
 > **Merged into dev on 15.12.2026** (feature/ui-diff, feature/ui-repo, feature/ui-shell). What was built is described in CLAUDE.md
 > ("The UI"); the snapshot sample of all three parts is now one builder, `src/ThixGit/SampleRepositories.cs`, and
 > `Snapshot.DrawRepositoryViewAsync` / `DrawDiffAsync` take it as a parameter. The text below is the plan the three agents worked from.

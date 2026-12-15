@@ -351,8 +351,9 @@ internal static class SelfTest
     }
 
     /// <summary>
-    /// The windows of an open repository in the trimmed program: a small repository (two branches, a merge stopped by a conflict) as a tab of
-    /// the main window – graph, sidebar, details, staging –, the diff pane with blame and history, and every dialog of the repository view.
+    /// The windows of an open repository in the trimmed program: a small repository (two branches, a merge stopped by a conflict) as the open repository of
+    /// the main window (layout 2) – the menu with the branches, Verlauf with the diff below the graph, blame, file history and a commit as tabs, the picker,
+    /// the folded menu, Änderungen with the banner and the conflicted file –, and every dialog of the repository view.
     /// </summary>
     private static async Task<string> CheckRepositoryWindowsAsync()
     {
@@ -387,12 +388,33 @@ internal static class SelfTest
             await Settle();
             await view.ShowFileDiffAsync(new Core.Git.FileChange { Path = "a.txt", Kind = Core.Git.FileChangeKind.Modified, Additions = 1, Deletions = 1 }, Views.ChangeListKind.Commit, head);
             await Settle();
-            Ensure(view.IsDiffShown && view.DiffPane.Mode == Views.DiffPaneMode.Diff, "the diff pane is not shown");
+            Ensure(view.IsHistoryShown && view.IsDiffShown && view.DiffPane.Mode == Views.DiffPaneMode.Diff, "the diff below the graph is not shown");
+            Ensure(view.Nav.Counts.GetValueOrDefault(Views.SidebarSection.Local) == 2, "the menu does not list the branches");
+
+            // the tabs: blame, a file's history and a commit open as closable tabs, Ctrl/Cmd+W's way closes them again
             await view.ShowBlameAsync("a.txt", head);
             await Settle();
             await view.ShowFileHistoryAsync("a.txt");
             await Settle();
-            view.CloseDiff();
+            await view.OpenCommitTabAsync(first);
+            await Settle();
+            Ensure(view.Tabs.Tabs.Count(tab => tab.IsClosable) == 3, "blame, file history and the commit did not open as tabs");
+            while (view.Tabs.CloseSelected())
+            {
+                await Settle();
+            }
+
+            Ensure(view.Tabs.Tabs.Count == 2, "the tabs did not close");
+
+            // the picker of the title bar
+            window.OpenPicker();
+            await Settle();
+            Ensure(window.IsPickerOpen, "the repository picker did not open");
+            window.ClosePicker();
+            window.ToggleSidebar();
+            await Settle();
+            window.ToggleSidebar();
+            await Settle();
 
             var rebase = Dialogs.InteractiveRebaseDialog.Create(root, first);
             await rebase.LoadAsync();
@@ -403,6 +425,7 @@ internal static class SelfTest
             opened.Add(new Dialogs.PushDialog(root, ["origin"], "main", null));
             opened.Add(new Dialogs.ResetDialog(root, first, "Erster Commit", "main"));
             opened.Add(new Dialogs.StashDialog(root, 1));
+            opened.Add(new Dialogs.MergeDialog(root, "main", ["seite"]));
             opened.Add(new Dialogs.PullRequestDialog(root, new HostedRepository(new HostingAccount { Name = "GitHub", Kind = HostingKind.GitHub }, "team", "demo"),
                 ["main", "seite"], "seite", "main", "Seite"));
 
@@ -421,7 +444,13 @@ internal static class SelfTest
             await view.RefreshAsync();
             view.SelectWorkInProgress();
             await Settle();
-            Ensure(view.IsStagingShown && view.Banner.IsVisible, "the staging panel or the banner of the merge is not shown");
+            Ensure(view.IsStagingShown && view.Banner.IsVisible, "the tab Änderungen or the banner of the merge is not shown");
+            if (view.Status?.Conflicted.FirstOrDefault() is { } conflicted)
+            {
+                await view.ShowFileDiffAsync(conflicted, Views.ChangeListKind.Conflicted, null);
+                await Settle();
+                Ensure(view.Changes.IsConflictShown && view.Changes.Conflict.BlockCount > 0, "the conflicted file's blocks are not shown beside the lists");
+            }
             window.CloseRepository(root);
             return $"{opened.Count} dialogs";
         }

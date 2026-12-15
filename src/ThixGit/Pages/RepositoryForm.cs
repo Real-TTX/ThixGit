@@ -80,7 +80,7 @@ public sealed class RepositoryForm : UserControl
             FormFields.Field("Name", _name, nameof(RepositoryInput.Name)),
             FormFields.Field("Beschreibung", _description, nameof(RepositoryInput.Description)),
             FormFields.Field("Gruppe", _group, nameof(RepositoryInput.Group), "Eine vorhandene wählen oder eine neue eintippen – die Liste filtert und sortiert danach."),
-            FormFields.Field("Farbe", _colors, nameof(RepositoryInput.Color), "Markiert das Repository in der Liste und in seinem Tab."),
+            FormFields.Field("Farbe", _colors, nameof(RepositoryInput.Color), "Markiert das Repository in der Liste und in der Auswahl oben in der Titelleiste."),
             _favorite,
             FormFields.Field("Ordner auf diesem Computer", folderRow, nameof(RepositoryInput.LocalPath),
                 "Jeder Computer hat seinen eigenen Ordner – die anderen behalten ihren. Leer: nicht auf diesem Computer."));

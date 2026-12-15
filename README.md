@@ -1,32 +1,42 @@
 # ThixGit
 
-**Git-Client für Windows und macOS** (C#, Avalonia mit MatDesktop) – eine Alternative zu GitKraken und SourceTree, mit dem Fokus auf
-GitKraken: mehrere Repositories als Tabs, in der Mitte der farbige **Commit-Graph** mit Branches und Tags, links die Seitenleiste (Lokal,
-Remote, Pull Requests, Tags, Stashes, Submodule, Worktrees), rechts Commit-Details bzw. das **Staging** (Dateien, Hunks und Zeilen),
-oben die Werkzeugleiste (Rückgängig, Wiederholen, Pull, Push, Branch, Stash, Pop). Dazu Diff-Ansicht, Konflikt-Editor, interaktives Rebase,
-Blame, Dateiverlauf, **Profile** (Git-Identitäten) und **Konten** bei GitHub, GitLab, Gitea und MatGit mit Pull Requests.
+**Git-Client für Windows und macOS** (C#, Avalonia mit MatDesktop) – eine Alternative zu GitKraken und SourceTree: der farbige
+**Commit-Graph** von GitKraken mit dem Arbeitsbereich von SourceTree. Oben in der Titelleiste das offene Repository mit seinem Branch (ein
+Klick wechselt, wie die Bibliothek in den anderen Thix-Programmen), links im Menü **Änderungen**, **Verlauf**, Pull Requests, Branches,
+Remotes, Tags und Stashes, rechts die Werkzeugleiste und **Tabs**: Verlauf (Graph, darunter der gewählte Commit mit seinem Diff),
+Änderungen (gestagte und nicht gestagte Dateien, Diff mit Hunk- und Zeilen-Staging, Commit-Nachricht) und was du öffnest – Commits,
+Stashes, Vergleiche, Dateiverlauf, Blame, Pull Requests. Dazu Konflikt-Editor, interaktives Rebase, **Profile** (Git-Identitäten) und
+**Konten** bei GitHub, GitLab, Gitea und MatGit mit Pull Requests.
 
 Mit der **MatCloud** hat jeder deiner Computer dieselbe Repository-Liste, dieselben Profile und Konten – Inhalte der Repositories und Tokens
 bleiben auf dem Computer.
 
-![Ein Repository als Tab: Graph mit Branches und Tags, links Lokal, Remote, Pull Requests, Tags und Stashes, rechts der Commit](docs/images/main-repository-light.png)
+![Verlauf: oben der Graph mit Branches und Tags, darunter der gewählte Commit mit Dateien und Diff; links im Menü Änderungen, Verlauf, Pull Requests, Branches, Remotes, Tags](docs/images/main-repository-light.png)
 
 ## Was ThixGit kann
 
-- **Repositories als Tabs:** jedes offene Repository steht im Menü links (Name, aktueller Branch, ×), bleibt beim Umschalten geladen und kommt
-  beim nächsten Start wieder. Schließen mit ×, mittlerer Maustaste oder Strg/⌘+W, wechseln mit Strg+Tab, neu laden mit F5.
+- **Ein Repository, schnell gewechselt:** oben in der Titelleiste steht das offene Repository mit Status-Punkt und Branch; ein Klick (oder
+  Strg/⌘+O) zeigt die anderen – Favoriten zuerst, dann zuletzt geöffnet, mit Suche bei vielen –, dazu Hinzufügen, Klonen, Neu. Strg+Tab
+  springt zum vorigen zurück; die letzten drei bleiben geladen. Das offene Repository kommt beim nächsten Start wieder, F5 lädt neu.
+- **Tabs wie in einem Editor:** „Verlauf“ und „Änderungen“ stehen fest, dazu öffnest du Commits (Doppelklick im Graph), Stashes, Vergleiche,
+  Dateiverlauf, Blame und Pull Requests in eigenen Tabs – Schließen mit ×, mittlerer Maustaste oder Strg/⌘+W, wechseln mit Strg+Bild auf/ab.
 - **Commit-Graph wie in GitKraken:** farbige Lanes, Branch- und Tag-Chips (lokal gefüllt, Remote mit Wolke, der aktuelle mit Haken), die
-  **WIP-Zeile** oben, Suche (Strg/⌘+F) mit Hervorhebung, Spalten zum Ein- und Ausblenden, flüssig auch bei 100 000 Commits. Ziehe einen Branch
-  auf einen Commit oder Branch: Merge, Rebase oder Reset.
-- **Seitenleiste:** Lokal (mit ↑/↓ gegenüber dem Upstream), Remote, **Pull Requests**, Tags, Stashes, Submodule, Worktrees – filterbar, jeder
-  Eintrag mit Kontextmenü; Doppelklick checkt einen Branch aus.
-- **Staging:** Dateien, **Hunks und einzelne Zeilen** stagen, zurücknehmen oder verwerfen (verwerfen fragt vorher), Commit-Nachricht mit
-  72-Zeichen-Zähler, Amend, Strg/⌘+Enter committet.
+  **WIP-Zeile** oben, Suche (Strg/⌘+F) mit Hervorhebung, Spalten zum Ein- und Ausblenden, flüssig auch bei 100 000 Commits. Darunter wie in
+  SourceTree der gewählte Commit: Nachricht, Autor, Eltern, Dateien und der Diff der gewählten Datei. Ziehe einen Branch auf einen Commit
+  oder Branch: Merge, Rebase oder Reset.
+- **Alles im Menü statt einer zweiten Leiste:** Branches (mit ↑/↓ gegenüber dem Upstream), Remotes, **Pull Requests**, Tags, Stashes,
+  Submodule, Worktrees – mit Zahlen, auf- und zuklappbar (je Repository gemerkt), große Gruppen filterbar, jeder Eintrag mit Kontextmenü;
+  ein Klick zeigt den Commit im Verlauf, ein Doppelklick checkt einen Branch aus.
+- **Änderungen wie in SourceTree:** gestagte und nicht gestagte Dateien links, rechts der Diff – **Hunks und einzelne Zeilen** stagen,
+  zurücknehmen oder verwerfen (verwerfen fragt vorher) –, unten die Commit-Nachricht mit 72-Zeichen-Zähler, Amend, „Sofort pushen“;
+  Strg/⌘+Enter committet.
+- **Werkzeugleiste:** Rückgängig, Wiederholen, Abrufen, Pull, Push, Branch, Merge …, Stash, Pop, Tag …, Im Ordner zeigen und Terminal.
 - **Rückgängig und Wiederholen** für Commits, Checkout, Branches, Tags, Reset, Merge, Rebase, Cherry-Pick, Revert und Stash.
 - **Pull, Push, Fetch** mit Fortschritt; Erzwingen nur „mit Lease“; geschützte Branches per Richtlinie.
 - **Diff** einheitlich oder nebeneinander, mit markierten Wörtern, Kontextzeilen, „Leerzeichen ignorieren“; **Blame** und **Dateiverlauf**.
-- **Konflikte:** Banner während Merge, Rebase oder Cherry-Pick, Konflikt-Editor mit Ours / Basis / Theirs je Konflikt und frei bearbeitbarem
-  Ergebnis.
+- **Konflikte:** Banner während Merge, Rebase oder Cherry-Pick; im Tab „Änderungen“ die Konfliktblöcke einer Datei (unsere / ihre Seite
+  farbig getrennt) mit „Konflikt lösen …“, „Unsere Seite nehmen“, „Ihre Seite nehmen“; Konflikt-Editor mit Ours / Basis / Theirs je
+  Konflikt und frei bearbeitbarem Ergebnis.
 - **Interaktives Rebase:** Reihenfolge ändern, Übernehmen, Umformulieren, Zusammenfassen, Verwerfen – mit Vorschau, was bleibt.
 - **Klonen, Neues Repository, Hinzufügen:** klonen aus einer Adresse oder direkt aus deinem Konto, neue Repositories mit .gitignore und README.
 - **Profile** (Name, E-Mail, Signieren mit SSH oder OpenPGP) je Repository und **Konten** bei GitHub, GitLab, Gitea und MatGit: Tokens für
@@ -37,9 +47,13 @@ bleiben auf dem Computer.
 
 ## Screenshots
 
-| Staging | Konflikt beim Merge |
+| Änderungen | Konflikt beim Merge |
 |---|---|
-| ![WIP-Zeile, nicht gestagte und gestagte Dateien, Commit-Nachricht](docs/images/main-repository-wip-light.png) | ![Banner, Konflikte, Merge committen](docs/images/repo-merge-conflict-dark.png) |
+| ![Gestagte und nicht gestagte Dateien, der Diff mit Hunk-Staging, die Commit-Nachricht](docs/images/main-repository-changes-light.png) | ![Banner, die Konfliktblöcke der Datei, Konflikt lösen, Merge committen](docs/images/repo-merge-conflict-dark.png) |
+
+| Tabs für Geöffnetes | Repository wechseln |
+|---|---|
+| ![Ein Commit, ein Dateiverlauf und ein Pull Request als Tabs](docs/images/main-repository-tabs-dark.png) | ![Die Auswahl in der Titelleiste: Favoriten, zuletzt geöffnet, Klonen](docs/images/main-repository-picker-light.png) |
 
 | Diff mit markierten Wörtern | Nebeneinander |
 |---|---|
@@ -69,7 +83,8 @@ Alle Bilder (hell und dunkel) liegen in [docs/images](docs/images); `ThixGit --s
 
 ## Stand
 
-**In Arbeit (Nightly).** Fertig: Git-Engine (git-CLI), Commit-Graph, Repository-Ansicht mit Seitenleiste, Details und Staging, Diff, Blame,
+**In Arbeit (Nightly).** Fertig: Git-Engine (git-CLI), Commit-Graph, Repository-Ansicht (Layout 2: Auswahl in der Titelleiste, Gruppen im
+Menü, Tabs Verlauf / Änderungen), Diff, Blame,
 Dateiverlauf, Konflikt-Editor, interaktives Rebase, Rückgängig/Wiederholen, Klonen/Neu/Hinzufügen, Profile, Konten mit Pull Requests,
 MatCloud-Abgleich, Setup, Updates. Auf dem Mac noch nicht von Hand geprüft ([docs/MACOS-CHECKS.md](docs/MACOS-CHECKS.md)). Das Konzept steht in
 [docs/CONCEPT.md](docs/CONCEPT.md).

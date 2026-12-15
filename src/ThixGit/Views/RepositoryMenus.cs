@@ -69,6 +69,7 @@ internal static class RepositoryMenus
                 RepoUi.Separator(),
                 RepoUi.Item("Erklärt …", "help-circle", () => _ = actions.ResetWithDialogAsync(commit.Sha, label))),
             RepoUi.Item("Mit HEAD vergleichen", "columns", () => _ = actions.CompareWithHeadAsync(commit.Sha), !isHead),
+            RepoUi.Item("In neuem Tab öffnen", "external", () => _ = view.OpenCommitTabAsync(commit.Sha)),
             RepoUi.Separator(),
             RepoUi.Item("SHA kopieren", "copy", () => _ = actions.CopyAsync(commit.Sha)),
             RepoUi.Item("Nachricht kopieren", "clipboard", () => _ = actions.CopyAsync(string.IsNullOrWhiteSpace(commit.Body) ? commit.Subject : $"{commit.Subject}\n\n{commit.Body.Trim()}")),
@@ -183,7 +184,7 @@ internal static class RepositoryMenus
         [
             RepoUi.Item("Anwenden", "check", () => _ = actions.ApplyStashAsync(stash, pop: false)),
             RepoUi.Item("Pop (anwenden und löschen)", "folder-open", () => _ = actions.ApplyStashAsync(stash, pop: true)),
-            RepoUi.Item("Diff anzeigen", "file-text", () => _ = view.ShowStashAsync(stash)),
+            RepoUi.Item("In neuem Tab öffnen", "external", () => _ = view.ShowStashAsync(stash)),
             RepoUi.Separator(),
             RepoUi.Item("Löschen …", "trash", () => _ = actions.DropStashAsync(stash)),
         ]);
@@ -250,6 +251,23 @@ internal static class RepositoryMenus
             RepoUi.Item("Pfad kopieren", "copy", () => _ = actions.CopyAsync(file.Path)),
             kind == ChangeListKind.Unstaged ? RepoUi.Separator() : null,
             kind == ChangeListKind.Unstaged ? RepoUi.Item("Änderungen verwerfen …", "trash", () => _ = actions.DiscardAsync([file])) : null,
+        ]);
+    }
+
+    /// <summary>A file of a commit, a stash or a comparison (below the graph or in its own tab): its diff beside, history, blame, folder, path.</summary>
+    public static ContextMenu CommitFile(RepositoryView view, CommitInspector inspector, FileChange file)
+    {
+        var actions = view.Actions;
+        var sha = inspector.Details.Sha ?? inspector.Details.Comparison?.To;
+        var folder = Path.GetDirectoryName(Path.Combine(view.Root, file.Path.Replace('/', Path.DirectorySeparatorChar))) ?? view.Root;
+        return Menu(
+        [
+            RepoUi.Item("Diff anzeigen", "file-text", () => _ = inspector.ShowFileAsync(file)),
+            RepoUi.Separator(),
+            RepoUi.Item("Dateiverlauf", "clock", () => _ = view.ShowFileHistoryAsync(file.Path)),
+            RepoUi.Item("Blame", "user", () => _ = view.ShowBlameAsync(file.Path, sha), file.Kind != FileChangeKind.Deleted),
+            RepoUi.Item("Im Ordner zeigen", "folder", () => Ui.OpenExternal(folder)),
+            RepoUi.Item("Pfad kopieren", "copy", () => _ = actions.CopyAsync(file.Path)),
         ]);
     }
 

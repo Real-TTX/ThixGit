@@ -1,14 +1,8 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Templates;
-using Avalonia.Data;
-using Avalonia.Input;
-using Avalonia.Interactivity;
-using Avalonia.Layout;
-using Avalonia.Media;
+using Avalonia.Controls.Shapes;
 using MatDesktop;
-using ThixGit.Controls;
 using ThixGit.Core.Business;
 using ThixGit.Core.Git;
 using ThixGit.Core.Infrastructure;
@@ -18,35 +12,52 @@ using ThixGit.Views;
 namespace ThixGit;
 
 /// <summary>
-/// The open repositories of the main window: one menu entry each below "Repositories" (its name, the branch under it, a close "×"; a middle
-/// click or Ctrl/Cmd+W closes it), one <see cref="RepositoryView"/> each – kept alive while the tab is open, so switching does not reload it.
-/// Opening watches the repository for the auto fetch, closing lets go of it; the tabs and the one shown last are remembered
-/// (RepositoryService.RememberOpenRepositories) and come back at the next start.
+/// The open repository of the main window (layout 2): exactly one at a time, like a library in ThixPaper – the title bar's picker switches,
+/// Ctrl+Tab goes back to the one used before. The views of the last <see cref="KeptAlive"/> repositories stay alive (switching back does not
+/// reload them); an older one is let go of (<see cref="RepositoryView.Detach"/>: no watcher, no auto fetch). The open repository is remembered
+/// (<c>AppSettings.CurrentRepository</c>) and comes back at the next start. Its part of the menu (<see cref="RepositoryView.Nav"/>) stands at
+/// the top of the menu.
 /// </summary>
 public partial class MainWindow
 {
-    private readonly List<RepositoryTab> _tabs = [];
+    /// <summary>How many repository views stay alive (the open one and the ones used just before).</summary>
+    public const int KeptAlive = 3;
+
+    /// <summary>The views alive, the one used last first.</summary>
+    private readonly List<OpenRepositoryEntry> _recent = [];
     private bool _restored;
-    private bool _restoring;
 
-    /// <summary>The open repositories in tab order (their roots).</summary>
-    public IReadOnlyList<string> OpenRepositories => _tabs.Select(tab => tab.Root).ToList();
+    /// <summary>The first of the recent views is the open repository (false after it was closed: the others stay alive, none is open).</summary>
+    private bool _hasCurrent;
 
-    /// <summary>The view of an open repository (null: not open).</summary>
+    /// <summary>The repositories whose views are alive (the open one first, then the ones used before).</summary>
+    public IReadOnlyList<string> OpenRepositories => _recent.Select(entry => entry.Root).ToList();
+
+    /// <summary>The open repository's view (null: none open).</summary>
+    public RepositoryView? CurrentView => _hasCurrent ? _recent.FirstOrDefault()?.View : null;
+
+    /// <summary>The root of the open repository (null: none).</summary>
+    public string? CurrentRepository => _hasCurrent ? _recent.FirstOrDefault()?.Root : null;
+
+    /// <summary>The picker lies over the window.</summary>
+    public bool IsPickerOpen => PickerLayer.IsVisible;
+
+    /// <summary>The picker of the title bar (tests).</summary>
+    public RepositoryPicker RepositoryPicker => Picker;
+
+    /// <summary>The button of the title bar that opens the picker.</summary>
+    public Button RepositoryPickerButton => RepositoryButton;
+
+    /// <summary>The name and the branch the title bar shows ("Atlas Web", "main").</summary>
+    public (string Name, string? Branch) RepositoryHeader => (RepositoryText.Text ?? "", RepositoryBranch.IsVisible ? RepositoryBranchText.Text : null);
+
+    /// <summary>The theme key of the title bar's dot (Mat.Success clean, Mat.Accent changes, Mat.Warning an operation or a missing folder, Mat.TextFaint none).</summary>
+    public string RepositoryDotState { get; private set; } = "Mat.TextFaint";
+
+    /// <summary>The view of a repository that is alive (null: not).</summary>
     public RepositoryView? ViewOf(string root) => Find(root)?.View;
 
-    /// <summary>The menu entry of an open repository (null: not open).</summary>
-    public MatNavItem? NavItemOf(string root) => Find(root)?.Item;
-
-    /// <summary>The branch line under the name of an open repository's entry.</summary>
-    public string? BranchTextOf(string root) => Find(root)?.BranchLine;
-
-    /// <summary>The close button of an open repository's entry (tests).</summary>
-    public Button? CloseButtonOf(string root) => Find(root)?.CloseButton;
-
-    private RepositoryTab? CurrentTab => _tabs.FirstOrDefault(tab => tab.Item.IsCurrent && PageHost.Content == tab.View);
-
-    /// <summary>Opens the repository of the list as a tab (or shows its tab when it is open already).</summary>
+    /// <summary>Opens the repository of the list (it becomes the open one).</summary>
     public RepositoryView? OpenRepository(RepositoryRecord record)
     {
         if (RepositoryService.LocalPath(record) is not { } root)
@@ -58,33 +69,28 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Opens the repository in <paramref name="root"/> as a tab (or shows its tab when it is open already) and – with <paramref name="select"/> –
-    /// shows it. Marks it opened and watches it for the auto fetch.
+    /// Opens the repository in <paramref name="root"/>: its view (alive, or a new one) becomes the open repository and – with
+    /// <paramref name="select"/> – the page. Marks it opened; the oldest view beyond <see cref="KeptAlive"/> is let go of.
     /// </summary>
     public RepositoryView OpenRepository(string root, RepositoryRecord? record = null, bool select = true)
     {
         if (Find(root) is { } open)
         {
-            if (select)
-            {
-                ShowTab(open);
-            }
-
+            MakeCurrent(open, select);
             return open.View;
         }
 
         record ??= RepositoryService.FindByPath(root);
         var view = new RepositoryView(root, record);
-        var tab = new RepositoryTab(root, view, record?.Id);
-        tab.Item = CreateNavItem(tab);
-        tab.Item.IsEnabled = !IsGitMissing;
-        tab.Item.Opacity = IsGitMissing ? 0.4 : 1;
-        view.TitleChanged += (_, _) => Ui.Post(() => RefreshTab(tab));
-        // "Öffnen" on a worktree or submodule of the sidebar: a tab of its own
+        var entry = new OpenRepositoryEntry(root, view, record?.Id);
+        view.TitleChanged += (_, _) => Ui.Post(RefreshRepositoryHeader);
+        view.StateChanged += (_, _) => Ui.Post(RefreshRepositoryHeader);
+        // "Öffnen" on a worktree or submodule of the menu: it becomes the open repository
         view.OpenRepositoryRequested += (_, path) => Ui.Post(() => OpenRepository(path));
-        _tabs.Add(tab);
-        RebuildNav();
-        AutoFetchService.Watch(root);
+        // a click in the repository's part of the menu while another page shows: the repository comes back
+        view.Nav.WorkspaceRequested += (_, _) => BringToFront(entry);
+        view.Nav.ItemSelected += (_, _) => BringToFront(entry);
+        view.Nav.IsFolded = IsSidebarCollapsed;
         if (record is not null)
         {
             try
@@ -97,311 +103,408 @@ public partial class MainWindow
             }
         }
 
-        RefreshTab(tab);
-        _ = LoadBranchAsync(tab);
-        if (select)
-        {
-            ShowTab(tab);
-        }
-        else
-        {
-            RememberTabs();
-        }
-
+        MakeCurrent(entry, select);
         return view;
     }
 
-    /// <summary>Shows the tab of an open repository (false: it is not open).</summary>
+    /// <summary>Shows a repository whose view is alive (false: it is not).</summary>
     public bool ShowRepository(string root)
     {
-        if (Find(root) is not { } tab)
+        if (Find(root) is not { } entry)
         {
             return false;
         }
 
-        ShowTab(tab);
+        MakeCurrent(entry, select: true);
         return true;
     }
 
-    /// <summary>Closes the tab of a repository: the view stops watching, the auto fetch lets go; the neighbour tab (or the list) shows.</summary>
-    public void CloseRepository(string root)
+    /// <summary>Ctrl+Tab: the repository used before the open one (its view is alive).</summary>
+    public void ShowPreviousRepository()
     {
-        if (Find(root) is not { } tab)
+        if (IsGitMissing || _recent.Count == 0)
         {
             return;
         }
 
-        var index = _tabs.IndexOf(tab);
-        var wasShown = PageHost.Content == tab.View;
-        tab.View.Detach();
-        AutoFetchService.Unwatch(tab.Root);
-        _tabs.Remove(tab);
-        RebuildNav();
-        if (wasShown)
-        {
-            if (_tabs.Count > 0)
-            {
-                ShowTab(_tabs[Math.Min(index, _tabs.Count - 1)]);
-                return;
-            }
-
-            ShowRepositories();
-            return;
-        }
-
-        RememberTabs();
+        // with none open (closed), the one used last comes back
+        MakeCurrent(_hasCurrent ? _recent.ElementAtOrDefault(1) ?? _recent[0] : _recent[0], select: true);
     }
 
-    private void ShowTab(RepositoryTab tab)
+    /// <summary>Lets go of a repository's view (no watcher, no auto fetch); when it was the open one, none is open and the list shows.</summary>
+    public void CloseRepository(string root)
+    {
+        if (Find(root) is not { } entry)
+        {
+            return;
+        }
+
+        var wasCurrent = _hasCurrent && _recent[0] == entry;
+        var wasShown = PageHost.Content == entry.View;
+        entry.View.Detach();
+        _recent.Remove(entry);
+        if (!wasCurrent)
+        {
+            return;
+        }
+
+        _hasCurrent = false;
+        Sidebar.RepositoryContent = null;
+        RepositoryService.RememberCurrentRepository(null);
+        RefreshRepositoryHeader();
+        if (wasShown)
+        {
+            ShowRepositories();
+        }
+
+        // the next one used before is still alive: it is not the open one until it is chosen again
+        if (_recent.Count > 0)
+        {
+            _recent[0].View.Nav.ClearCurrent();
+        }
+    }
+
+    /// <summary>
+    /// "Repository schließen" (the picker, Ctrl/Cmd+Shift+W): the open repository is let go of – no watcher, no auto fetch, not back at the next
+    /// start; the list shows.
+    /// </summary>
+    public void CloseCurrentRepository()
+    {
+        if (CurrentRepository is { } root)
+        {
+            CloseRepository(root);
+        }
+    }
+
+    // ---- the picker -------------------------------------------------------------------------------------------------------
+
+    /// <summary>Opens the picker under the title bar's button (Ctrl/Cmd+O).</summary>
+    public void OpenPicker()
     {
         if (IsGitMissing)
         {
             return;
         }
 
-        Sidebar.Select(tab.Item);
-        PageHost.Content = tab.View;
-        RefreshTab(tab);
-        RememberTabs();
+        Picker.PathDisplay = RepositoriesPage.PathDisplay;
+        Picker.Load(CurrentRepository, CurrentView?.CurrentBranch);
+        PlacePicker();
+        PickerLayer.IsVisible = true;
+        Ui.Post(Picker.FocusFirst);
     }
 
-    private void ShowNeighbourTab(int step)
+    /// <summary>The card right under the title bar's button, centred on it (kept inside the window) – a menu, not a dialog.</summary>
+    private void PlacePicker()
     {
-        var index = CurrentTab is { } current ? _tabs.IndexOf(current) : step > 0 ? -1 : 0;
-        ShowTab(_tabs[((index + step) % _tabs.Count + _tabs.Count) % _tabs.Count]);
+        var top = Math.Max(40, TitleBar.Bounds.Height - 6);
+        var width = RepositoryPicker.CardWidth + 2 * RepositoryPicker.ShadowRoom;
+        var windowWidth = RootGrid.Bounds.Width > 0 ? RootGrid.Bounds.Width : Width;
+        var left = (windowWidth - width) / 2;
+        if (RepositoryButton.TranslatePoint(new Point(RepositoryButton.Bounds.Width / 2, RepositoryButton.Bounds.Height), RootGrid) is { } anchor)
+        {
+            left = anchor.X - width / 2;
+            top = Math.Max(top, anchor.Y + 2);
+        }
+
+        left = Math.Clamp(left, 0, Math.Max(0, windowWidth - width));
+        Picker.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+        Picker.Margin = new Thickness(left, top, 0, 0);
     }
 
-    /// <summary>A folder as the tabs compare it: full, without a trailing separator, symbolic links resolved on macOS (as git prints it).</summary>
-    private static string NormalizeRoot(string root) => GitParsers.NormalizePath(root.Trim());
-
-    private RepositoryTab? Find(string root)
+    public void ClosePicker()
     {
-        var key = NormalizeRoot(root);
-        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        return _tabs.FirstOrDefault(tab => string.Equals(NormalizeRoot(tab.Root), key, comparison));
+        PickerLayer.IsVisible = false;
+        if (PageHost.Content is RepositoryView view)
+        {
+            view.Focus();
+        }
     }
 
-    /// <summary>The tabs of the last session (only folders that are still repositories here) and the one shown last.</summary>
-    private void RestoreTabs()
+    private void WirePicker()
+    {
+        RepositoryButton.Click += (_, _) =>
+        {
+            if (IsPickerOpen)
+            {
+                ClosePicker();
+            }
+            else
+            {
+                OpenPicker();
+            }
+        };
+        PickerLayer.PointerPressed += (_, e) =>
+        {
+            if (e.Source == PickerLayer)
+            {
+                e.Handled = true;
+                ClosePicker();
+            }
+        };
+        Picker.Dismissed += (_, _) => ClosePicker();
+        Picker.RepositoryChosen += (_, record) =>
+        {
+            ClosePicker();
+            OpenRepository(record);
+        };
+        Picker.CloneRequested += (_, record) =>
+        {
+            ClosePicker();
+            ShowRepositories();
+            _ = record is null ? RepositoriesPage.CloneAsync() : RepositoriesPage.OpenOrCloneAsync(record);
+        };
+        Picker.AddRequested += (_, _) =>
+        {
+            ClosePicker();
+            ShowRepositories();
+            _ = RepositoriesPage.AddFolderAsync();
+        };
+        Picker.InitRequested += (_, _) =>
+        {
+            ClosePicker();
+            ShowRepositories();
+            _ = RepositoriesPage.InitAsync();
+        };
+        Picker.ManageRequested += (_, _) =>
+        {
+            ClosePicker();
+            ShowRepositories();
+        };
+        Picker.CloseRequested += (_, _) =>
+        {
+            ClosePicker();
+            CloseCurrentRepository();
+        };
+        RefreshRepositoryHeader();
+    }
+
+    // ---- the open repository ----------------------------------------------------------------------------------------------
+
+    /// <summary>Makes a view the open repository: first of the recent ones, its part in the menu, remembered; the oldest beyond the limit goes.</summary>
+    private void MakeCurrent(OpenRepositoryEntry entry, bool select)
+    {
+        var changed = !_hasCurrent || _recent.FirstOrDefault() != entry;
+        _hasCurrent = true;
+        _recent.Remove(entry);
+        _recent.Insert(0, entry);
+        while (_recent.Count > KeptAlive)
+        {
+            var oldest = _recent[^1];
+            _recent.RemoveAt(_recent.Count - 1);
+            oldest.View.Detach();
+        }
+
+        if (changed || Sidebar.RepositoryContent != entry.View.Nav)
+        {
+            Sidebar.RepositoryContent = entry.View.Nav;
+            entry.View.Nav.IsEnabled = !IsGitMissing;
+        }
+
+        if (select)
+        {
+            ShowRepositoryView(entry.View);
+        }
+        else
+        {
+            entry.View.Nav.ClearCurrent();
+        }
+
+        if (!_restoring)
+        {
+            RepositoryService.RememberCurrentRepository(entry.Root);
+        }
+
+        RefreshRepositoryHeader();
+    }
+
+    private void BringToFront(OpenRepositoryEntry entry)
+    {
+        if (!_hasCurrent || _recent.FirstOrDefault() != entry)
+        {
+            MakeCurrent(entry, select: true);
+            return;
+        }
+
+        if (PageHost.Content != entry.View)
+        {
+            ShowRepositoryView(entry.View);
+        }
+    }
+
+    /// <summary>The view of the open repository as the page (the menu's page items are not current; its own part marks its tab).</summary>
+    private void ShowRepositoryView(RepositoryView view)
+    {
+        if (IsGitMissing)
+        {
+            return;
+        }
+
+        Sidebar.Select(null);
+        PageHost.Content = view;
+        view.SyncNav();
+        RefreshRepositoryHeader();
+    }
+
+    private bool _restoring;
+
+    /// <summary>The repository of the last session (only a folder that is still a repository here), else the list.</summary>
+    private void RestoreRepository()
     {
         _restored = true;
-        _restoring = true;
-        var settings = SettingsService.Get();
-        try
+        var root = SettingsService.Get().CurrentRepository;
+        if (root.Length > 0 && RepositoryService.FindByPath(root) is { } record && RepositoryService.ExistsHere(record))
         {
-            foreach (var root in settings.OpenRepositories)
+            _restoring = true;
+            try
             {
-                if (RepositoryService.FindByPath(root) is { } record && RepositoryService.ExistsHere(record))
-                {
-                    OpenRepository(root, record, select: false);
-                }
+                OpenRepository(root, record);
             }
-        }
-        finally
-        {
-            _restoring = false;
-        }
+            finally
+            {
+                _restoring = false;
+            }
 
-        if (settings.LastSelectedRepository.Length > 0 && Find(settings.LastSelectedRepository) is { } last)
-        {
-            ShowTab(last);
             return;
         }
 
         ShowRepositories();
     }
 
-    /// <summary>Remembers the open tabs and the one shown (not while the last session's tabs come back).</summary>
-    private void RememberTabs()
+    /// <summary>A folder as the window compares it: full, without a trailing separator, symbolic links resolved on macOS (as git prints it).</summary>
+    private static string NormalizeRoot(string root) => GitParsers.NormalizePath(root.Trim());
+
+    private OpenRepositoryEntry? Find(string root)
     {
-        if (_restoring || !_restored)
-        {
-            return;
-        }
-
-        var roots = _tabs.Select(tab => tab.Root).ToList();
-        var shown = CurrentTab?.Root;
-        var remembered = SettingsService.Get();
-        if (remembered.OpenRepositories.SequenceEqual(roots.Select(NormalizeRoot)) &&
-            remembered.LastSelectedRepository == (shown is null ? "" : NormalizeRoot(shown)))
-        {
-            return;
-        }
-
-        RepositoryService.RememberOpenRepositories(roots, shown);
+        var key = NormalizeRoot(root);
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return _recent.FirstOrDefault(entry => string.Equals(NormalizeRoot(entry.Root), key, comparison));
     }
 
-    /// <summary>The branch before the view knows it (one status read when the tab opens).</summary>
-    private async Task LoadBranchAsync(RepositoryTab tab)
+    /// <summary>A record changed (renamed here or by the sync): the views follow, the title bar too.</summary>
+    private void RefreshRecords()
     {
-        try
+        foreach (var entry in _recent)
         {
-            var status = await GitService.StatusAsync(tab.Root);
-            tab.FallbackBranch = status.Branch ?? (status.HeadSha is { Length: >= 7 } sha ? $"({sha[..7]})" : null);
-        }
-        catch (Exception exception) when (exception is BusinessException or GitException or IOException or InvalidOperationException)
-        {
-            tab.FallbackBranch = null;
-        }
-
-        RefreshTab(tab);
-    }
-
-    private void RefreshTabs()
-    {
-        foreach (var tab in _tabs)
-        {
-            RefreshTab(tab);
-        }
-    }
-
-    /// <summary>Name, branch, colour and the close button of a tab's entry (folded: only the icon, the name as its tooltip).</summary>
-    private void RefreshTab(RepositoryTab tab)
-    {
-        var record = tab.RecordId is { } id ? RepositoryService.Get(id) : null;
-        if (record is not null && !Equals(record, tab.View.Record))
-        {
-            tab.View.UpdateRecord(record); // renamed, another default branch …: the tab, the toolbar and the actions follow
-        }
-
-        tab.Item.Label = tab.View.Title;
-        tab.BranchLine = tab.View.CurrentBranch ?? tab.FallbackBranch;
-        var folded = Sidebar.IsFolded;
-        if (tab.BranchText is { } branch)
-        {
-            branch.Text = tab.BranchLine ?? "";
-            branch.IsVisible = !folded && !string.IsNullOrEmpty(tab.BranchLine);
-        }
-
-        if (tab.Icon is { } icon)
-        {
-            if (record is not null && int.TryParse(record.Color, out var color))
+            if (entry.RecordId is { } id && RepositoryService.Get(id) is { } record && !Equals(record, entry.View.Record))
             {
-                icon.Foreground = DataColors.Brush(color);
-            }
-            else
-            {
-                icon.ClearValue(MatIcon.ForegroundProperty);
+                entry.View.UpdateRecord(record);
             }
         }
 
-        if (tab.CloseButton is { } close)
+        RefreshRepositoryHeader();
+        if (IsPickerOpen)
         {
-            var show = !folded && (tab.Item.IsCurrent || tab.Item.IsPointerOver);
-            close.IsVisible = !folded;
-            AutomationProperties.SetName(close, $"{tab.View.Title} schließen");
-            close.Opacity = show ? 1 : 0;
-            close.IsHitTestVisible = show;
+            Picker.Load(CurrentRepository, CurrentView?.CurrentBranch);
         }
-
-        tab.Item.Padding = folded ? new Thickness(11, 0) : new Thickness(11, 4, 4, 4);
-        tab.Item.Margin = folded ? default : new Thickness(10, 0, 0, 0);
-        if (folded)
-        {
-            tab.Item.ClearValue(MinHeightProperty);
-        }
-        else
-        {
-            tab.Item.MinHeight = 46;
-        }
-
-        AutomationProperties.SetHelpText(tab.Item, tab.Root);
     }
 
     /// <summary>
-    /// The entry of an open repository: MatDesktop's menu item with a template of its own (the parts keep the names of MatDesktop's template –
-    /// Frame, Icon, Label – so its looks for hover, current, folded and focus apply), with the branch under the name and the close button.
+    /// The title bar's button (state dot, name, branch) and the state at the foot of the menu: green clean, the accent with changes, a warning
+    /// while a merge / rebase runs or the folder is gone, faint without a repository.
     /// </summary>
-    private MatNavItem CreateNavItem(RepositoryTab tab)
+    private void RefreshRepositoryHeader()
     {
-        var item = new MatNavItem("git", tab.View.Title);
-        item.Template = new FuncControlTemplate<MatNavItem>((owner, scope) =>
+        if (RepositoryText is null || RepositoryStateText is null)
         {
-            var icon = new MatIcon { Name = "Icon", Size = 18, VerticalAlignment = VerticalAlignment.Center };
-            icon.Bind(MatIcon.IconProperty, owner.GetObservable(MatNavItem.IconProperty));
-            icon.Bind(MatIcon.ForegroundProperty, icon.GetResourceObservable("Mat.TextMuted"), BindingPriority.Template);
-            icon.RegisterInNameScope(scope);
-            var label = new TextBlock { Name = "Label", TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-            label.Bind(TextBlock.TextProperty, owner.GetObservable(MatNavItem.LabelProperty));
-            label.RegisterInNameScope(scope);
-            var branch = new TextBlock { FontSize = MatTokens.Type.FsXs, FontWeight = FontWeight.Normal, TextTrimming = TextTrimming.CharacterEllipsis };
-            branch.Themed("MatText.Muted");
-            var text = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center, Children = { label, branch } };
-            var close = new Button
-            {
-                Content = new MatIcon { Icon = "x", Size = 14 },
-                Width = 26,
-                Height = 26,
-                Padding = new Thickness(0),
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalContentAlignment = HorizontalAlignment.Center,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                Focusable = false,
-            }.Themed("MatButton.Icon");
-            ToolTip.SetTip(close, $"Schließen ({Ui.CommandKey.Name}+W)");
-            AutomationProperties.SetName(close, $"{tab.View.Title} schließen");
-            close.Click += (_, e) =>
-            {
-                e.Handled = true;
-                CloseRepository(tab.Root);
-            };
-            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12, VerticalAlignment = VerticalAlignment.Center };
-            grid.Children.Add(icon);
-            Grid.SetColumn(text, 1);
-            grid.Children.Add(text);
-            Grid.SetColumn(close, 2);
-            grid.Children.Add(close);
-            var frame = new Border { Name = "Frame", BorderThickness = new Thickness(2), Child = grid };
-            // template priority (like MatDesktop's TemplateBinding): the theme's styles for :current and :pointerover tint the frame
-            frame.Bind(Border.BackgroundProperty, owner.GetObservable(BackgroundProperty), BindingPriority.Template);
-            frame.Bind(Border.CornerRadiusProperty, owner.GetObservable(CornerRadiusProperty), BindingPriority.Template);
-            frame.Bind(Decorator.PaddingProperty, owner.GetObservable(PaddingProperty), BindingPriority.Template);
-            frame.Bind(MinHeightProperty, owner.GetObservable(MinHeightProperty), BindingPriority.Template);            frame.RegisterInNameScope(scope);
-            tab.Icon = icon;
-            tab.BranchText = branch;
-            tab.CloseButton = close;
-            return frame;
-        });
-        item.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == IsPointerOverProperty || e.Property == MatNavItem.IsCurrentProperty || e.Property == MatNavItem.IsFoldedProperty)
-            {
-                RefreshTab(tab);
-            }
-        };
-        item.TemplateApplied += (_, _) => RefreshTab(tab);
+            return;
+        }
 
-        // a middle click closes the tab (like a browser)
-        item.AddHandler(PointerPressedEvent, (_, e) =>
+        var view = CurrentView;
+        string dot;
+        string state;
+        if (view is null)
         {
-            if (e.GetCurrentPoint(item).Properties.IsMiddleButtonPressed)
+            RepositoryText.Text = "Repository wählen";
+            RepositoryBranch.IsVisible = false;
+            dot = "Mat.TextFaint";
+            state = "Kein Repository geöffnet";
+        }
+        else
+        {
+            RepositoryText.Text = view.Title;
+            var branch = view.CurrentBranch ?? (view.Status?.HeadSha is { Length: >= 7 } sha ? $"({sha[..7]})" : null);
+            RepositoryBranchText.Text = branch ?? "";
+            RepositoryBranch.IsVisible = branch is not null;
+            var status = view.Status;
+            var files = view.ChangedFileCount;
+            var operation = status is { Operation: not RepositoryOperation.None and not RepositoryOperation.Bisect };
+            if (view.HasLoadError || !Directory.Exists(view.Root))
             {
-                e.Handled = true;
-                CloseRepository(tab.Root);
+                dot = "Mat.Warning";
+                state = "Ordner nicht lesbar";
             }
-        }, RoutingStrategies.Tunnel);
-        return item;
+            else if (operation)
+            {
+                dot = "Mat.Warning";
+                state = status!.Operation switch
+                {
+                    RepositoryOperation.Merge => "Merge läuft",
+                    RepositoryOperation.Rebase or RepositoryOperation.RebaseInteractive => "Rebase läuft",
+                    RepositoryOperation.CherryPick => "Cherry-Pick läuft",
+                    RepositoryOperation.Revert => "Revert läuft",
+                    _ => "Ein Vorgang läuft",
+                };
+            }
+            else if (status is null)
+            {
+                dot = "Mat.TextFaint";
+                state = "Lädt …";
+            }
+            else
+            {
+                // the foot says what nothing else says: where the branch stands to its upstream (the number of changes is the menu's and the tab's)
+                dot = files > 0 ? "Mat.Accent" : "Mat.Success";
+                state = UpstreamText(status);
+            }
+        }
+
+        RepositoryDotState = dot;
+        RepositoryDot.Use(Shape.FillProperty, dot);
+        RepositoryStateDot.Use(Shape.FillProperty, dot);
+        RepositoryStateText.Text = state;
+        var command = Ui.CommandKey.Name;
+        ToolTip.SetTip(RepositoryButton, view is null ? $"Repository wählen ({command}+O)" : $"{view.Title} · {view.Root}\n{state}\nWechseln: {command}+O");
+        AutomationProperties.SetName(RepositoryButton, view is null ? "Repository wählen" : $"Repository {view.Title} – wechseln");
+        ToolTip.SetTip(RepositoryState, IsSidebarCollapsed ? state : view is null ? "Repository wählen" : $"{state}\nZum Repository");
+        AutomationProperties.SetName(RepositoryState, state);
+        if (_repositories.IsValueCreated)
+        {
+            _repositories.Value.OpenRoot = CurrentRepository;
+        }
     }
 
-    /// <summary>One open repository: its folder, its view, its menu entry.</summary>
-    private sealed class RepositoryTab(string root, RepositoryView view, Guid? recordId)
+    /// <summary>"↑1 ↓2 zu origin/main", "Aktuell mit origin/main", "Kein Upstream", "Losgelöster HEAD" – the branch against its upstream.</summary>
+    internal static string UpstreamText(WorkingTreeStatus status)
     {
-        public string Root { get; } = root;
+        if (status.Branch is null)
+        {
+            return "Losgelöster HEAD";
+        }
 
-        public RepositoryView View { get; } = view;
+        if (status.Upstream is not { } upstream)
+        {
+            return $"{status.Branch} · kein Upstream";
+        }
 
-        public Guid? RecordId { get; } = recordId;
+        if (status.Ahead == 0 && status.Behind == 0)
+        {
+            return $"Aktuell mit {upstream}";
+        }
 
-        public MatNavItem Item { get; set; } = null!;
+        var parts = new List<string>();
+        if (status.Ahead > 0)
+        {
+            parts.Add($"↑{status.Ahead}");
+        }
 
-        public MatIcon? Icon { get; set; }
+        if (status.Behind > 0)
+        {
+            parts.Add($"↓{status.Behind}");
+        }
 
-        public TextBlock? BranchText { get; set; }
-
-        public Button? CloseButton { get; set; }
-
-        public string? FallbackBranch { get; set; }
-
-        public string? BranchLine { get; set; }
+        return $"{string.Join(' ', parts)} zu {upstream}";
     }
+
+    /// <summary>A repository whose view is alive: its folder, its view, its record.</summary>
+    private sealed record OpenRepositoryEntry(string Root, RepositoryView View, Guid? RecordId);
 }

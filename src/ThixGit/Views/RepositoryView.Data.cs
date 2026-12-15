@@ -257,7 +257,8 @@ public sealed partial class RepositoryView
         await UpdateUndoAsync();
     }
 
-    /// <summary>Puts what was read into the toolbar, sidebar, graph, banner and panel.</summary>
+
+    /// <summary>Puts what was read into the toolbar, the menu, the graph, the tab Änderungen and the commit below the graph.</summary>
     private void Apply()
     {
         var status = Status!;
@@ -268,8 +269,6 @@ public sealed partial class RepositoryView
             TitleChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        var locals = Refs.Where(item => item.Kind == RefKind.LocalBranch).OrderByDescending(item => item.IsCurrent).ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        Toolbar.SetBranches(locals, branch, branch is null ? status.HeadSha : null);
         Toolbar.SetAheadBehind(status.Ahead, status.Behind, status.Upstream is not null);
         ApplyToolbarState(Actions.IsBusy);
 
@@ -282,8 +281,12 @@ public sealed partial class RepositoryView
             _pullRequestsLoaded = false;
         }
 
-        UpdateSidebar();
+        UpdateNav();
+        SyncStashTabs();
         Banner.Update(status);
+        StagingPanel.Update(status);
+        Changes.Update(status);
+        ApplyChangesCount(status);
         ApplyRows();
 
         var selected = Graph.SelectedSha;
@@ -292,6 +295,7 @@ public sealed partial class RepositoryView
         {
             _selectWipAfterRefresh = false;
             Graph.SelectedSha = GraphLayoutWip;
+            ShowChanges();
         }
         else if (!keep)
         {
@@ -303,34 +307,76 @@ public sealed partial class RepositoryView
             }
         }
 
-        _shownBefore = true;
-        _emptyGraph.IsVisible = Commits.Count == 0 && !IsDiffShown;
-
-        // the panel shows the new state even when the selection stayed (SelectionChanged did not fire)
-        var entry = Graph.SelectedEntry;
-        if (Commits.Count == 0 || entry?.IsWorkInProgress == true)
+        // the first look: a repository with changes (or without commits) opens on Änderungen – like the staging panel of before
+        if (!_shownBefore && (Commits.Count == 0 || Graph.SelectedSha == GraphLayoutWip))
         {
-            ShowPanel(StagingPanel);
-            StagingPanel.Update(status);
+            ShowChanges();
         }
-        else if (StagingPanel.IsVisible || (entry is null && !DetailsPanel.IsVisible))
+
+        _shownBefore = true;
+        _emptyGraph.IsVisible = Commits.Count == 0;
+
+        // below the graph: the new state even when the selection stayed (SelectionChanged did not fire)
+        var entry = Graph.SelectedEntry;
+        if (entry?.IsWorkInProgress == true || (entry is null && Commits.Count == 0))
+        {
+            ShowWorkInProgressDetails();
+        }
+        else if (_wipDetails.IsVisible || (entry is not null && HistoryInspector.Details.Sha is null && HistoryInspector.Details.Comparison is null))
         {
             _ = ShowSelectionAsync();
         }
 
         // an open working-tree / index diff follows the repository (its Stage / Discard must never work on what is no longer there)
-        if (IsDiffShown && _diffPane is { } pane)
+        if (Changes.Diff.Mode == DiffPaneMode.Diff)
         {
-            _ = pane.RefreshForRepositoryAsync(status);
+            _ = Changes.Diff.RefreshForRepositoryAsync(status);
         }
+
+        // a conflicted file shown: read again (it may have been edited), gone when it is no longer conflicted
+        if (Changes.Conflict.File is { } conflicted)
+        {
+            if (status.Conflicted.FirstOrDefault(file => file.Path == conflicted.Path) is { } still)
+            {
+                _ = Changes.Conflict.ShowAsync(still);
+            }
+            else
+            {
+                Changes.HideConflict();
+                if (StagingPanel.ActiveFile is { Kind: ChangeListKind.Conflicted })
+                {
+                    StagingPanel.ClearActive();
+                }
+            }
+        }
+
+        StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private bool _shownBefore;
 
-    /// <summary>After an action with conflicts: select the WIP row at the next refresh.</summary>
+    private string? _pullRequestProblem;
+
+    /// <summary>The number of the tab Änderungen and of the menu's "Änderungen" (files changed; a warning with conflicts or an operation).</summary>
+    private void ApplyChangesCount(WorkingTreeStatus status)
+    {
+        var files = status.Staged.Concat(status.Unstaged).Concat(status.Conflicted).Select(file => file.Path).Distinct().Count();
+        var operation = status.Operation is not RepositoryOperation.None and not RepositoryOperation.Bisect;
+        Nav.SetChanges(files, status.Conflicted.Count, operation);
+        _changesTab.Badge = files > 0 ? files.ToString(System.Globalization.CultureInfo.InvariantCulture) : operation ? "!" : null;
+        _changesTab.BadgeState = status.Conflicted.Count > 0 || operation ? TabBadgeState.Warning : TabBadgeState.Accent;
+        _changesTab.Tip = status.Conflicted.Count > 0
+            ? $"{Texts.Count(status.Conflicted.Count, "Konflikt", "Konflikte")} zu lösen"
+            : files > 0 ? $"{Texts.Count(files, "Datei", "Dateien")} geändert" : "Die Arbeitskopie ist sauber";
+    }
+
+    /// <summary>The changed files of the working tree and the index (the picker's dot, tests).</summary>
+    public int ChangedFileCount => Status is { } status ? status.Staged.Concat(status.Unstaged).Concat(status.Conflicted).Select(file => file.Path).Distinct().Count() : 0;
+
+    /// <summary>After an action with conflicts: select the WIP row and show the tab Änderungen at the next refresh.</summary>
     internal void SelectWorkInProgressAfterRefresh() => _selectWipAfterRefresh = true;
 
-    private void UpdateSidebar() => Sidebar.Update(new RefsSidebarData
+    private void UpdateNav() => Nav.Update(new RepositoryNavData
     {
         Refs = Refs,
         Stashes = Stashes,
@@ -341,7 +387,6 @@ public sealed partial class RepositoryView
         Worktrees = Worktrees,
     });
 
-    private string? _pullRequestProblem;
 
     /// <summary>The open pull requests at the hoster of origin (when an account matches) – in the background, errors in their section.</summary>
     internal async Task ReloadPullRequestsAsync()
@@ -349,7 +394,7 @@ public sealed partial class RepositoryView
         if (Hosted is not { } hosted || AccessPolicy.IsNetworkDisabled)
         {
             _pullRequestProblem = Hosted is null ? null : "Netzwerk ist per Richtlinie aus";
-            UpdateSidebar();
+            UpdateNav();
             return;
         }
 
@@ -374,7 +419,7 @@ public sealed partial class RepositoryView
 
         if (!_detached)
         {
-            UpdateSidebar();
+            UpdateNav();
         }
     }
 
@@ -664,6 +709,7 @@ public sealed partial class RepositoryView
         Toolbar.SetBusy(busy);
         Toolbar.SetStashState(status is { IsClean: false } && status.Conflicted.Count == 0, Stashes.Count > 0, busy);
         var network = !AccessPolicy.IsNetworkDisabled && Remotes.Count > 0;
+        Toolbar.FetchButton.IsEnabled = !busy && network;
         Toolbar.PullButton.IsEnabled = Toolbar.PullMenuButton.IsEnabled = !busy && network;
         Toolbar.PushButton.IsEnabled = !busy && network && status?.Branch is not null;
     }

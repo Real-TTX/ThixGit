@@ -54,37 +54,46 @@ public sealed class CommitDetailsPanel : UserControl
         _tree.Click += (_, _) => SetTree(true);
         Files.FileActivated += (_, file) => FileActivated?.Invoke(this, file);
 
+        OpenInTabButton.IsVisible = false;
+        OpenInTabButton.Click += (_, _) => OpenInTabRequested?.Invoke(this, EventArgs.Empty);
+        // the parents beside the SHA, the author with the date on one line, the body last: the header stays short below the graph
         var shaRow = new DockPanel { Children = { _caption } };
         DockPanel.SetDock(_caption, Dock.Left);
         _caption.Margin = new Thickness(0, 0, 10, 0);
-        DockPanel.SetDock(_copy, Dock.Right);
-        shaRow.Children.Add(_copy);
-        shaRow.Children.Add(_sha);
-
-        var names = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { _author, _authored, _committed } };
-        _person = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _avatar, names } };
+        var shaButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { _copy, OpenInTabButton } };
+        DockPanel.SetDock(shaButtons, Dock.Right);
+        shaRow.Children.Add(shaButtons);
         _parentsRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 8,
+            Spacing = 6,
+            Margin = new Thickness(12, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
             Children = { RepoUi.Muted("Eltern"), _parents },
         };
+        shaRow.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { _sha, _parentsRow } });
+
+        var names = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { _author, _authored, _committed } };
+        _person = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _avatar, names } };
 
         var header = new StackPanel
         {
-            Spacing = 12,
-            Margin = new Thickness(18, 16, 18, 12),
-            Children = { shaRow, _subject, _body, _person, _parentsRow },
+            Spacing = 6,
+            Margin = new Thickness(18, 10, 14, 10),
+            Children = { shaRow, _subject, _person, _body },
         };
 
-        var filesHead = new DockPanel { Margin = new Thickness(18, 10, 12, 6) };
+        var filesHead = new DockPanel { Margin = new Thickness(18, 8, 12, 4) };
         var switches = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { _flat, _tree } };
         DockPanel.SetDock(switches, Dock.Right);
         filesHead.Children.Add(switches);
         filesHead.Children.Add(_filesSummary);
 
+        // the header takes at most half of the panel (a long message scrolls): the files keep their room below
+        var headerScroll = new ScrollViewer { Content = header, MaxHeight = 320, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        SizeChanged += (_, e) => headerScroll.MaxHeight = Math.Max(110, e.NewSize.Height * 0.55);
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*") };
-        layout.Children.Add(new ScrollViewer { Content = header, MaxHeight = 320, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        layout.Children.Add(headerScroll);
         var line = RepoUi.Line();
         Grid.SetRow(line, 1);
         layout.Children.Add(line);
@@ -111,6 +120,15 @@ public sealed class CommitDetailsPanel : UserControl
     public CommitDetails? Details { get; private set; }
 
     public ChangeList Files { get; } = new(ChangeListKind.Commit);
+
+    /// <summary>
+    /// "In neuem Tab öffnen" beside "SHA kopieren" (shown where the details stand below the graph) – a small text button: the diff beside
+    /// uses the "external" icon for "Mit Standardprogramm öffnen".
+    /// </summary>
+    public Button OpenInTabButton { get; } = OpenInTab();
+
+    /// <summary>"In neuem Tab öffnen" was clicked.</summary>
+    public event EventHandler? OpenInTabRequested;
 
     public string SubjectText => _subject.Text ?? "";
 
@@ -172,15 +190,17 @@ public sealed class CommitDetailsPanel : UserControl
         Sha = commit.Sha;
         Comparison = null;
         _caption.Text = commit.IsMerge ? "MERGE-COMMIT" : "COMMIT";
-        _sha.Text = commit.Sha[..Math.Min(10, commit.Sha.Length)];
+        // the short SHA as everywhere else (graph, tab, diff); the copy button copies all 40 characters
+        _sha.Text = Short(commit.Sha);
         ToolTip.SetTip(_sha, commit.Sha);
+        ToolTip.SetTip(_copy, $"SHA kopieren: {commit.Sha}");
         _subject.Text = commit.Subject;
         _body.Text = commit.Body.Trim();
         _body.IsVisible = _body.Text.Length > 0;
-        _avatar.Content = RepoUi.Avatar(commit.Author.Name, laneColor);
-        _author.Text = commit.Author.Name;
+        _avatar.Content = RepoUi.Avatar(commit.Author.Name, laneColor, 30);
+        _author.Text = $"{commit.Author.Name} · {Ui.FormatDateTime(commit.Author.When)}";
         ToolTip.SetTip(_author, commit.Author.Email);
-        _authored.Text = $"{commit.Author.Email} · {Ui.FormatDateTime(commit.Author.When)}";
+        _authored.Text = commit.Author.Email;
         var committedApart = commit.Committer.Name != commit.Author.Name || commit.Committer.When != commit.Author.When;
         _committed.Text = committedApart ? $"Committet von {commit.Committer.Name} · {Ui.FormatDateTime(commit.Committer.When)}" : "";
         _committed.IsVisible = committedApart;
@@ -249,4 +269,19 @@ public sealed class CommitDetailsPanel : UserControl
     }
 
     private static string Short(string sha) => sha.Length > 7 && sha.All(Uri.IsHexDigit) ? sha[..7] : sha;
+
+    private static Button OpenInTab()
+    {
+        var button = new Button
+        {
+            Content = new Controls.IconLabel { Icon = "plus", Text = "Als Tab", IconSize = 13, Spacing = 5 },
+            Padding = new Thickness(8, 0),
+            Height = 26,
+            MinHeight = 26,
+            VerticalAlignment = VerticalAlignment.Center,
+        }.Themed("MatButton.Ghost").Use(Button.FontSizeProperty, "Mat.FontSizeXs");
+        AutomationProperties.SetName(button, "In neuem Tab öffnen");
+        ToolTip.SetTip(button, "In neuem Tab öffnen (Doppelklick auf den Commit im Graph)");
+        return button;
+    }
 }

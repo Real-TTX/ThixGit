@@ -73,7 +73,7 @@ internal static class SettingsStore
         try
         {
             using var stream = File.OpenRead(path);
-            return JsonSerializer.Deserialize<AppSettings>(stream, SerializerOptions) ?? new AppSettings();
+            return Migrate(JsonSerializer.Deserialize<AppSettings>(stream, SerializerOptions) ?? new AppSettings());
         }
         catch (JsonException exception)
         {
@@ -82,6 +82,29 @@ internal static class SettingsStore
             File.Copy(path, path + $".broken-{DateTime.Now:yyyyMMdd-HHmmss}", overwrite: true);
             return new AppSettings();
         }
+    }
+
+    /// <summary>
+    /// The settings of version 0.1 kept the repository tabs (<c>OpenRepositories</c>, <c>LastSelectedRepository</c>); layout 2 opens one repository
+    /// at a time: the tab shown last – else the first tab – becomes <see cref="AppSettings.CurrentRepository"/>. The old fields are read this once
+    /// and never written again.
+    /// </summary>
+    internal static AppSettings Migrate(AppSettings settings)
+    {
+        if (settings.OpenRepositories is null && settings.LastSelectedRepository is null)
+        {
+            return settings;
+        }
+
+        var current = settings.CurrentRepository;
+        if (current.Length == 0)
+        {
+            current = settings.LastSelectedRepository is { Length: > 0 } last
+                ? last
+                : settings.OpenRepositories?.FirstOrDefault(root => !string.IsNullOrWhiteSpace(root)) ?? "";
+        }
+
+        return settings with { CurrentRepository = current.Trim(), OpenRepositories = null, LastSelectedRepository = null };
     }
 
     private static void Save(AppSettings settings)

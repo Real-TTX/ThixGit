@@ -20,7 +20,7 @@ internal static partial class Snapshot
     [
         .. new[]
         {
-            "repo-merge-conflict", "dialog-branch", "dialog-tag", "dialog-push", "dialog-reset", "dialog-stash", "dialog-pull-request",
+            "repo-merge-conflict", "dialog-branch", "dialog-tag", "dialog-push", "dialog-reset", "dialog-stash", "dialog-merge", "dialog-pull-request",
         }.SelectMany(name => new[] { $"{name}-light.png", $"{name}-dark.png" }),
     ];
 
@@ -52,6 +52,11 @@ internal static partial class Snapshot
             await sample.StartConflictingMergeAsync();
             await view.RefreshAsync();
             view.SelectWorkInProgress();
+            if (view.Status?.Conflicted.FirstOrDefault() is { } conflicted)
+            {
+                await view.ShowFileDiffAsync(conflicted, ChangeListKind.Conflicted, null);
+            }
+
             foreach (var theme in Themes)
             {
                 Application.Current.RequestedThemeVariant = theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
@@ -97,6 +102,9 @@ internal static partial class Snapshot
         var stash = new Dialogs.StashDialog(view.Root, 3);
         stash.MessageBox.Text = "Halbfertige Suche";
         yield return DrawDialog(stash, folder, $"dialog-stash-{theme}.png");
+
+        var merge = new Dialogs.MergeDialog(view.Root, view.CurrentBranch ?? "main", locals.Where(name => name != view.CurrentBranch).ToList());
+        yield return DrawDialog(merge, folder, $"dialog-merge-{theme}.png");
 
         var account = new HostingAccount { Name = "GitHub (Anna)", Kind = HostingKind.GitHub, UserName = "anna-berger" };
         var hosted = new HostedRepository(account, "anna-berger", "atlas-web");

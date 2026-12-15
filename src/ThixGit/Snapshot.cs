@@ -40,7 +40,8 @@ internal static partial class Snapshot
     private static readonly string[] ThemedPictures =
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
-        "main-repositories", "main-repository", "main-repository-wip", "main-profiles", "main-accounts", "main-settings", "main-git", "main-appearance", "main-cloud", "main-cloud-code",
+        "main-repositories", "main-no-repository", "main-repository", "main-repository-changes", "main-repository-wip", "main-repository-tabs",
+        "main-repository-pull", "main-repository-history", "main-repository-clean", "main-repository-picker", "main-repository-search", "main-profiles", "main-accounts", "main-settings", "main-git", "main-appearance", "main-cloud", "main-cloud-code",
         "main-updates", "main-advanced", "main-about", "main-folded", "dialog-confirm", "toast", "graph-demo",
         "main-repository-general", "main-repository-remote", "main-repository-profile", "main-profile-form", "main-profile-signing",
         "main-account-github", "main-account-github-access", "main-account-gitea", "main-git-setup",
@@ -230,8 +231,8 @@ internal static partial class Snapshot
             window.OpenRepository(record);
         }
 
+        // the list marks and selects the repository open in the title bar (the one opened last)
         window.ShowRepositories();
-        repositories.Table.SelectedItem = sample.Atlas;
         Settle(window, waitLonger: true);
         Save(window, folder, $"main-repositories-{theme}.png", report);
 
@@ -339,7 +340,17 @@ internal static partial class Snapshot
         Save(window, folder, $"main-git-setup-{theme}.png", report);
         window.ApplyGitInstallation(settingsPage.InstallationOverride);
 
-        window.ShowRepositories();
+        // folded to a rail: the open repository with its groups as icons
+        if (sample.Atlas is { } folded && window.OpenRepository(folded) is { } foldedView)
+        {
+            Wait(foldedView.Loading);
+            foldedView.ShowHistory();
+        }
+        else
+        {
+            window.ShowRepositories();
+        }
+
         window.ToggleSidebar();
         Settle(window, waitLonger: true);
         Save(window, folder, $"main-folded-{theme}.png", report);
@@ -351,39 +362,127 @@ internal static partial class Snapshot
             window.CloseRepository(root);
         }
 
+        // none open: "Repository wählen" in the title bar, the list
+        window.ShowRepositories();
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-no-repository-{theme}.png", report);
+
         window.IsExiting = true;
         window.Close();
     }
 
     /// <summary>
-    /// The hero pictures: atlas-web open as a tab of the main window (wider than the default window, like a typical desktop) – main-repository with
-    /// a commit selected (graph, sidebar with pull requests, details at the right), main-repository-wip with the WIP row and the staging panel.
+    /// The hero pictures: atlas-web as the open repository of the main window (wider than the default window, like a typical desktop) –
+    /// main-repository: tab Verlauf with a commit selected and the diff of its first file below the graph, the repository's groups in the menu;
+    /// main-repository-changes (and main-repository-wip, the name the launcher's catalog shows): tab Änderungen with staged and unstaged files,
+    /// the diff of a file and a message; main-repository-tabs: a commit, a file's history and a pull request opened as tabs;
+    /// main-repository-picker: the title bar's picker open.
     /// </summary>
     private static void RenderOpenRepository(MainWindow window, string folder, string theme, SnapshotReport report, SampleRepositories sample)
     {
+        string[] names =
+        [
+            "main-repository", "main-repository-changes", "main-repository-wip", "main-repository-tabs", "main-repository-pull", "main-repository-history",
+            "main-repository-clean", "main-repository-picker", "main-repository-search",
+        ];
         if (sample.Atlas is not { } atlas || window.OpenRepository(atlas) is not { } view)
         {
-            report.Skipped.Add(($"main-repository-{theme}.png", "git is missing on this computer: no sample repository"));
-            report.Skipped.Add(($"main-repository-wip-{theme}.png", "git is missing on this computer: no sample repository"));
+            foreach (var name in names)
+            {
+                report.Skipped.Add(($"{name}-{theme}.png", "git is missing on this computer: no sample repository"));
+            }
+
             return;
         }
 
         window.Width = 1600;
         window.Height = 960;
+        window.RepositoryPicker.PathDisplay = sample.Display;
         Wait(view.Loading);
+        view.ShowHistory();
+        view.Nav.SetCollapsed(Views.SidebarSection.Tags, false);
         view.SelectCommit(sample.DetailsSha);
         Wait(Settled(window, view));
         Save(window, folder, $"main-repository-{theme}.png", report);
 
-        view.SelectWorkInProgress();
+        // Änderungen: a changed file's diff beside the lists, a message typed
+        view.ShowChanges();
+        if ((view.Status?.Unstaged.FirstOrDefault(file => file.Kind != Core.Git.FileChangeKind.Untracked) ?? view.Status?.Unstaged.FirstOrDefault()) is { } changed)
+        {
+            Wait(view.ShowFileDiffAsync(changed, Views.ChangeListKind.Unstaged, null));
+        }
+
         view.StagingPanel.SummaryBox.Text = "Kopfzeile: Suche rechts ausrichten";
         view.StagingPanel.DescriptionBox.Text = "Auf schmalen Fenstern rutscht das Suchfeld unter das Logo.\nJetzt steht es rechts neben der Navigation.";
         Wait(Settled(window, view));
+        Save(window, folder, $"main-repository-changes-{theme}.png", report);
         Save(window, folder, $"main-repository-wip-{theme}.png", report);
         view.StagingPanel.ClearMessage();
+
+        // opened as tabs: a pull request, a file's history and a commit (shown) – then the pull request and the history shown
+        if (view.PullRequests?.FirstOrDefault() is { } pull)
+        {
+            view.OpenPullRequestTab(pull);
+        }
+
+        Wait(view.ShowFileHistoryAsync("src/login.js"));
+        var older = view.Commits.Skip(1).FirstOrDefault(commit => commit.Sha != sample.DetailsSha && !commit.IsMerge) ?? view.Commits[0];
+        Wait(view.OpenCommitTabAsync(older.Sha, 0));
+        Wait(Settled(window, view));
+        Save(window, folder, $"main-repository-tabs-{theme}.png", report);
+        foreach (var (name, prefix) in new[] { ("main-repository-pull", "pull:"), ("main-repository-history", "history:") })
+        {
+            if (view.Tabs.Tabs.FirstOrDefault(tab => tab.Key.StartsWith(prefix, StringComparison.Ordinal)) is { } tab)
+            {
+                view.Tabs.Select(tab);
+                Wait(Settled(window, view));
+                Save(window, folder, $"{name}-{theme}.png", report);
+            }
+            else
+            {
+                report.Skipped.Add(($"{name}-{theme}.png", "the sample has no such tab"));
+            }
+        }
+
+        while (view.Tabs.Tabs.Any(tab => tab.IsClosable))
+        {
+            view.Tabs.Close(view.Tabs.Tabs.Last(tab => tab.IsClosable));
+        }
+
+        // the picker of the title bar over Verlauf – and with its search box (shown from the first repository for the picture)
+        view.ShowHistory();
+        window.OpenPicker();
+        Wait(Settled(window, view));
+        Save(window, folder, $"main-repository-picker-{theme}.png", report);
+        window.ClosePicker();
+        window.RepositoryPicker.SearchThreshold = 0;
+        window.OpenPicker();
+        window.RepositoryPicker.SearchBox.Text = "at";
+        Wait(Settled(window, view));
+        Save(window, folder, $"main-repository-search-{theme}.png", report);
+        window.ClosePicker();
+        window.RepositoryPicker.SearchThreshold = Views.RepositoryPicker.DefaultSearchThreshold;
+        view.Nav.SetCollapsed(Views.SidebarSection.Tags, true);
+
+        // a clean working tree: Änderungen says so (dotfiles has nothing uncommitted)
+        if (RepositoryService.FindByPath(sample.DotfilesRoot) is { } dotfiles && window.OpenRepository(dotfiles) is { } clean)
+        {
+            Wait(clean.Loading);
+            clean.ShowChanges();
+            Wait(Settled(window, clean));
+            Save(window, folder, $"main-repository-clean-{theme}.png", report);
+            window.CloseRepository(clean.Root);
+            window.OpenRepository(atlas);
+        }
+        else
+        {
+            report.Skipped.Add(($"main-repository-clean-{theme}.png", "the sample has no dotfiles"));
+        }
+
         window.ShowRepositories();
         Settle(window);
     }
+
 
     /// <summary>The dialogs of the shell: Klonen (running, and from an account), Neues Repository, the sign-in git asks for.</summary>
     private static void RenderShellDialogs(string folder, string theme, SnapshotReport report, SampleRepositories sample)

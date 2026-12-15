@@ -211,8 +211,11 @@ public sealed partial class CommitGraphView : Control
     /// <summary>Raised when the selected row changes (by a click, the keyboard or <see cref="SelectedSha"/>); null = nothing selected.</summary>
     public event EventHandler<GraphEntry?>? SelectionChanged;
 
-    /// <summary>Double click or Enter on a row.</summary>
+    /// <summary>Double click or Enter on a row (<see cref="ActivatedLabel"/>: the chip the double click hit).</summary>
     public event EventHandler<GraphEntry>? ItemActivated;
+
+    /// <summary>The chip under the double click that raised <see cref="ItemActivated"/> (null: the row itself, or Enter).</summary>
+    public GraphRefLabel? ActivatedLabel { get; private set; }
 
     /// <summary>A left click on a row – also on the row already selected (SelectionChanged does not come then).</summary>
     public event EventHandler<GraphEntry>? ItemClicked;

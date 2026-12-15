@@ -198,7 +198,9 @@ public sealed class RepositoryViewFlowTests
         // everything staged in the panel beside it: no unstaged change of a.txt is left – the diff closes, its Discard cannot hit stale lines
         Run(view.Actions.StageAllAsync());
         Pump(window, () => !view.IsDiffShown);
-        Assert.True(view.Graph.IsVisible);
+        Assert.True(view.IsStagingShown);
+        Assert.Equal(DiffPaneMode.Empty, view.Changes.Diff.Mode);
+        Assert.Null(view.StagingPanel.ActiveFile);
         Close(view, window);
     }
 
@@ -228,7 +230,7 @@ public sealed class RepositoryViewFlowTests
     }
 
     [AvaloniaFact]
-    public void Clicking_the_compared_row_again_brings_its_details_back()
+    public void A_comparison_opens_in_a_tab_of_its_own_and_the_graph_keeps_the_commit_below_it()
     {
         using var repo = Sync(() => new TestRepo());
         var first = Sync(() => repo.Commit("Erster", ("a.txt", "eins\n")));
@@ -238,15 +240,30 @@ public sealed class RepositoryViewFlowTests
         Pump(window, () => view.DetailsPanel.SubjectText == "Erster");
 
         Run(view.Actions.CompareWithHeadAsync(first));
-        Assert.NotNull(view.DetailsPanel.Comparison);
-        Assert.Equal(first, view.Graph.SelectedSha);
+        var tab = view.Tabs.Selected!;
+        Assert.True(tab.IsClosable);
+        Assert.Equal($"{first[..7]} ↔ HEAD", tab.Title);
+        var comparison = Assert.IsType<CommitInspector>(tab.Content);
+        Assert.Equal((first, "HEAD"), comparison.Details.Comparison);
+        Pump(window, () => comparison.Diff.Request is { Source: DiffSource.Range, Path: "a.txt" });
+        Assert.Null(view.DetailsPanel.Comparison); // below the graph the commit stays
 
-        // a click on the same row (it stays selected, SelectionChanged does not come): the commit's own details again
+        // a double click on the row opens the commit in a tab too; Ctrl/Cmd+W closes it and the comparison is shown again
+        view.ShowHistory();
         var index = view.Graph.IndexOf(first);
         var point = view.Graph.TranslatePoint(new Point(300, CommitGraphView.HeaderHeight + (index + 0.5) * CommitGraphView.RowHeight), window)!.Value;
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
-        Pump(window, () => view.DetailsPanel.Comparison is null && view.DetailsPanel.SubjectText == "Erster");
+        for (var click = 0; click < 2; click++)
+        {
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+        }
+        Pump(window, () => view.Tabs.Selected is { Content: CommitInspector { Details.SubjectText: "Erster" } } selected && selected.Key == $"commit:{first}");
+        view.Focus();
+        window.KeyPressQwerty(PhysicalKey.W, OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control);
+        Settle(window);
+        Assert.Null(view.Tabs.Find($"commit:{first}"));
+        Assert.True(view.IsHistoryShown); // back where the double click came from
+        Assert.Equal("Erster", view.DetailsPanel.SubjectText);
         Close(view, window);
     }
 
@@ -290,7 +307,7 @@ public sealed class RepositoryViewFlowTests
 
         view.UpdateRecord(record with { Name = "Atlas", DefaultBranch = "develop" });
         Assert.Equal("Atlas", view.Title);
-        Assert.Equal("Atlas", view.Toolbar.RepositoryName.Text);
+        Assert.Equal("Atlas", Avalonia.Automation.AutomationProperties.GetName(view));
         Assert.Equal("develop", view.Record!.DefaultBranch);
         Assert.Equal(1, renamed);
         view.UpdateRecord(view.Record with { Description = "nur die Beschreibung" });

@@ -139,7 +139,7 @@ internal sealed class TrayIcon : IDisposable
 
         if (round.AlreadyRunning)
         {
-            return "Es wird gerade schon abgerufen – gleich sind die offenen Repositories auf dem neuesten Stand.";
+            return "Es wird gerade schon abgerufen – gleich sind das geöffnete Repository und die zuletzt benutzten auf dem neuesten Stand.";
         }
 
         if (round.Repositories == 0)

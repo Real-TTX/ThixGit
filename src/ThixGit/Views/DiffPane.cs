@@ -56,7 +56,18 @@ public sealed class DiffPane : UserControl
     private readonly Button _reveal = SmallIconButton("folder-open", "Im Ordner zeigen");
     private readonly Button _open = SmallIconButton("external", "Mit Standardprogramm öffnen");
     private readonly Button _close = SmallIconButton("x", "Schließen");
+    private readonly Button _compactLayout = SmallIconButton("columns", "Nebeneinander zeigen");
+    private readonly Button _more = SmallIconButton("more-horizontal", "Weitere: Leerzeichen, Kontext, Dateiverlauf, Blame, Ordner");
+    private readonly StackPanel _compactTools;
+    private readonly DockPanel _toolRow;
+    private bool _isCompactHeader;
     private readonly StackPanel _diffTools;
+    private readonly Border _header;
+    private readonly Control _closeDivider = Divider();
+    private readonly MatIcon _emptyIcon = new() { Icon = "file-text", Size = 30, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly TextBlock _emptyText = new() { Text = "Wähle eine Datei, um ihre Änderungen zu sehen.", TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 320 };
+    private readonly StackPanel _empty;
+    private bool _canClose = true;
     private DiffRequest? _request;
     private DiffActions _actions;
     private int _contextLines = 3;
@@ -65,6 +76,7 @@ public sealed class DiffPane : UserControl
     private CancellationTokenSource? _loading;
     private bool _busy;
     private bool _updating;
+    private bool _layoutChosen;
 
     public DiffPane(string root)
     {
@@ -79,8 +91,8 @@ public sealed class DiffPane : UserControl
         _blame.CommitActivated += (_, sha) => CommitActivated?.Invoke(this, sha);
         _history.CommitActivated += (_, sha) => CommitActivated?.Invoke(this, sha);
 
-        _unified.Click += (_, _) => SetLayout(DiffLayout.Unified);
-        _sideBySide.Click += (_, _) => SetLayout(DiffLayout.SideBySide);
+        _unified.Click += (_, _) => ChooseLayout(DiffLayout.Unified);
+        _sideBySide.Click += (_, _) => ChooseLayout(DiffLayout.SideBySide);
         _ignoreWhitespace.IsCheckedChanged += (_, _) =>
         {
             if (!_updating)
@@ -106,7 +118,13 @@ public sealed class DiffPane : UserControl
             .Use(MatIcon.ForegroundProperty, "Mat.TextMuted");
         var path = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { _folder, _fileName } };
         var counts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(14, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _additions, _deletions } };
-        var fileActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { _reveal, _open, Divider(), _close } };
+        // the compact header (below the graph): the layout as one switch and "…" with everything else – one row instead of two
+        _compactLayout.Click += (_, _) => ChooseLayout(_view.Layout == DiffLayout.Unified ? DiffLayout.SideBySide : DiffLayout.Unified);
+        var more = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        more.Opening += (_, _) => FillMoreMenu(more);
+        _more.Flyout = more;
+        _compactTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, IsVisible = false, VerticalAlignment = VerticalAlignment.Center, Children = { _compactLayout, _more } };
+        var fileActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { _compactTools, _reveal, _open, _closeDivider, _close } };
         var titleRow = new DockPanel();
         DockPanel.SetDock(fileIcon, Dock.Left);
         DockPanel.SetDock(fileActions, Dock.Right);
@@ -125,16 +143,27 @@ public sealed class DiffPane : UserControl
         DockPanel.SetDock(modeTools, Dock.Right);
         toolRow.Children.Add(modeTools);
         toolRow.Children.Add(_diffTools);
+        _toolRow = toolRow;
 
-        var header = new Border
+        _header = new Border
         {
-            Padding = new Thickness(18, 14, 12, 12),
+            Padding = new Thickness(18, 12, 12, 10),
             BorderThickness = new Thickness(0, 0, 0, 1),
             Child = new StackPanel { Children = { titleRow, toolRow } },
         }.Use(Border.BorderBrushProperty, "Mat.Border").Use(Border.BackgroundProperty, "Mat.Surface");
 
+        _emptyIcon.Use(MatIcon.ForegroundProperty, "Mat.TextFaint");
+        _emptyText.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
+        _empty = new StackPanel
+        {
+            Spacing = 10,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { _emptyIcon, _emptyText },
+        };
+
         var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
-        grid.Children.Add(header);
+        grid.Children.Add(_header);
         Grid.SetRow(_message, 1);
         grid.Children.Add(_message);
         Grid.SetRow(_body, 2);
@@ -142,6 +171,8 @@ public sealed class DiffPane : UserControl
         grid.Children.Add(_body);
         Content = grid;
         this.Use(BackgroundProperty, "Mat.Surface");
+        // a narrow pane (beside a file list): the switches show their icons only (the words are their tooltips)
+        SizeChanged += (_, e) => ApplyWidth(e.NewSize.Width);
         Show(DiffPaneMode.Empty);
     }
 
@@ -153,8 +184,59 @@ public sealed class DiffPane : UserControl
 
     public string Root { get; }
 
-    /// <summary>"Schließen" → the view shows the graph again.</summary>
+    /// <summary>
+    /// "Schließen" (×, Escape) – and a working-tree / index diff whose file has no such change any more (the place showing the pane clears it
+    /// or closes its tab).
+    /// </summary>
     public event EventHandler? Closed;
+
+    /// <summary>Whether the header has "Schließen" and Escape closes (false: the pane is a fixed part of a view, e.g. beside a file list).</summary>
+    public bool CanClose
+    {
+        get => _canClose;
+        set
+        {
+            _canClose = value;
+            _close.IsVisible = value;
+            _closeDivider.IsVisible = value;
+        }
+    }
+
+    /// <summary>
+    /// One header row instead of two (the diff below the graph, where height is scarce): the file, its counts, a layout switch and "…" with
+    /// Leerzeichen ignorieren, the context, Dateiverlauf, Blame, Im Ordner zeigen and Mit Standardprogramm öffnen.
+    /// </summary>
+    public bool IsCompactHeader
+    {
+        get => _isCompactHeader;
+        set
+        {
+            _isCompactHeader = value;
+            _toolRow.IsVisible = !value;
+            _compactTools.IsVisible = value;
+            _reveal.IsVisible = _open.IsVisible = !value;
+            _header.Padding = value ? new Thickness(16, 8, 10, 8) : new Thickness(18, 12, 12, 10);
+            UpdateLayoutToggles();
+        }
+    }
+
+    /// <summary>The words of the empty pane (no file chosen).</summary>
+    public string EmptyText
+    {
+        get => _emptyText.Text ?? "";
+        set => _emptyText.Text = value;
+    }
+
+    /// <summary>Shows nothing (the empty pane with <see cref="EmptyText"/>); a load that still runs is dropped.</summary>
+    public void Clear()
+    {
+        NewLoad();
+        _request = null;
+        _path = null;
+        _view.Diff = null;
+        _message.Hide();
+        Show(DiffPaneMode.Empty);
+    }
 
     /// <summary>A commit picked in history/blame → select it in the graph.</summary>
     public event EventHandler<string>? CommitActivated;
@@ -176,7 +258,7 @@ public sealed class DiffPane : UserControl
     public DiffLayout Layout
     {
         get => _view.Layout;
-        set => SetLayout(value);
+        set => ChooseLayout(value);
     }
 
     /// <summary>The message above the diff (tests).</summary>
@@ -195,6 +277,7 @@ public sealed class DiffPane : UserControl
     public async Task ShowAsync(DiffRequest request, DiffActions actions)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ApplyDefaults();
         _request = request;
         _actions = actions;
         _path = request.Path;
@@ -439,8 +522,9 @@ public sealed class DiffPane : UserControl
             DiffPaneMode.Blame => _blame,
             DiffPaneMode.History => _history,
             DiffPaneMode.Diff => _view,
-            _ => null,
+            _ => _empty,
         };
+        _header.IsVisible = mode != DiffPaneMode.Empty;
         _diffTools.IsVisible = mode == DiffPaneMode.Diff;
         MarkMode(_historyButton, mode == DiffPaneMode.History);
         MarkMode(_blameButton, mode == DiffPaneMode.Blame);
@@ -571,10 +655,85 @@ public sealed class DiffPane : UserControl
         UpdateLayoutToggles();
     }
 
+    /// <summary>Below 900 px the switches show only their icons, below 720 px the context tools go too.</summary>
+    private void ApplyWidth(double width)
+    {
+        var compact = width < 900;
+        foreach (var button in new[] { _unified, _sideBySide, _historyButton, _blameButton })
+        {
+            if (button.Content is IconLabel label)
+            {
+                label.IsTextVisible = !compact;
+            }
+        }
+
+        _ignoreWhitespace.Content = compact ? "Ohne Leerzeichen" : "Leerzeichen ignorieren";
+        ToolTip.SetTip(_ignoreWhitespace, "Leerzeichen ignorieren");
+        _contextText.MinWidth = compact ? 0 : 104;
+        _contextText.Text = ContextWords(compact);
+        _diffToolsCompact = compact;
+    }
+
+    private bool _diffToolsCompact;
+
+    private string ContextWords(bool compact) =>
+        compact ? $"Kontext {_contextLines}" : _contextLines == 1 ? "1 Zeile Kontext" : $"{_contextLines} Zeilen Kontext";
+
+    /// <summary>The person chose a layout in this pane: it stays for the next files (the setting applies only until then).</summary>
+    private void ChooseLayout(DiffLayout layout)
+    {
+        _layoutChosen = true;
+        SetLayout(layout);
+    }
+
+    /// <summary>
+    /// The settings' layout and tab width for the next diff (a pane stays open now – below the graph, in the tab Änderungen – so a changed
+    /// setting reaches it); a layout chosen in the pane stays.
+    /// </summary>
+    private void ApplyDefaults()
+    {
+        if (!_layoutChosen && _view.Layout != DefaultLayout)
+        {
+            SetLayout(DefaultLayout);
+        }
+
+        _view.TabWidth = DefaultTabWidth;
+        _blame.TabWidth = DefaultTabWidth;
+    }
+
     private void UpdateLayoutToggles()
     {
         MarkSegment(_unified, _view.Layout == DiffLayout.Unified);
         MarkSegment(_sideBySide, _view.Layout == DiffLayout.SideBySide);
+        var sideBySide = _view.Layout == DiffLayout.SideBySide;
+        _compactLayout.Content = new MatIcon { Icon = sideBySide ? "list" : "columns", Size = 16 };
+        var tip = sideBySide ? "Einheitlich zeigen" : "Nebeneinander zeigen";
+        ToolTip.SetTip(_compactLayout, tip);
+        AutomationProperties.SetName(_compactLayout, tip);
+        _compactLayout.IsVisible = Mode == DiffPaneMode.Diff || Mode == DiffPaneMode.History;
+    }
+
+    /// <summary>The items of "…" in the compact header, as things are now.</summary>
+    private void FillMoreMenu(MenuFlyout menu)
+    {
+        menu.Items.Clear();
+        var diff = Mode == DiffPaneMode.Diff && _diffTools.IsVisible;
+        if (diff)
+        {
+            var whitespace = _ignoreWhitespace.IsChecked == true;
+            menu.Items.Add(RepoUi.Item("Leerzeichen ignorieren", whitespace ? "check" : null, () => _ignoreWhitespace.IsChecked = !whitespace));
+            menu.Items.Add(RepoUi.Item($"Mehr Kontext ({ContextWords(compact: false)})", "plus", () => StepContext(+1), _moreContext.IsEnabled));
+            menu.Items.Add(RepoUi.Item("Weniger Kontext", "minus", () => StepContext(-1), _lessContext.IsEnabled));
+            menu.Items.Add(RepoUi.Separator());
+        }
+
+        var hasPath = _path is not null;
+        menu.Items.Add(RepoUi.Item(Mode == DiffPaneMode.History ? "Zurück zum Diff" : "Dateiverlauf", "clock", () => _ = ToggleModeAsync(DiffPaneMode.History), hasPath));
+        menu.Items.Add(RepoUi.Item(Mode == DiffPaneMode.Blame ? "Zurück zum Diff" : "Blame", "user", () => _ = ToggleModeAsync(DiffPaneMode.Blame), hasPath));
+        menu.Items.Add(RepoUi.Separator());
+        var exists = _path is not null && File.Exists(FullPath(_path));
+        menu.Items.Add(RepoUi.Item("Im Ordner zeigen", "folder-open", Reveal, exists));
+        menu.Items.Add(RepoUi.Item("Mit Standardprogramm öffnen", "external", OpenWithDefaultProgram, exists));
     }
 
     private void StepContext(int direction)
@@ -587,7 +746,7 @@ public sealed class DiffPane : UserControl
 
     private void UpdateContextText()
     {
-        _contextText.Text = _contextLines == 1 ? "1 Zeile Kontext" : $"{_contextLines} Zeilen Kontext";
+        _contextText.Text = ContextWords(_diffToolsCompact);
         _lessContext.IsEnabled = _contextLines > ContextSteps[0];
         _moreContext.IsEnabled = _contextLines < ContextSteps[^1];
     }
@@ -614,7 +773,7 @@ public sealed class DiffPane : UserControl
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (!e.Handled && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
+        if (!e.Handled && _canClose && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
         {
             e.Handled = true;
             Closed?.Invoke(this, EventArgs.Empty);

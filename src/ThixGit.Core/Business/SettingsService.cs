@@ -55,10 +55,13 @@ public static class SettingsService
         });
     }
 
-    /// <summary>The narrowest refs sidebar / right panel of a repository view, and the widest of both.</summary>
-    public const double MinRepositorySidebarWidth = 180, MinRepositoryPanelWidth = 300, MaxRepositoryColumnWidth = 900;
+    /// <summary>The smallest and largest sizes of the parts of a repository view the person can drag.</summary>
+    public const double MinCommitFilesWidth = 260, MinChangesFilesWidth = 280, MaxRepositoryPartSize = 1400;
 
-    /// <summary>Things the app remembers by itself (window, menu, the columns of the repository views): no configuration lock.</summary>
+    /// <summary>The smallest and largest share of the tab Verlauf the commit details below the graph may take.</summary>
+    public const double MinHistoryDetailsShare = 0.2, MaxHistoryDetailsShare = 0.75;
+
+    /// <summary>Things the app remembers by itself (window, menu, the parts of the repository views, the open repository): no configuration lock.</summary>
     public static AppSettings Remember(Func<AppSettings, AppSettings> change) => Save(latest =>
     {
         var next = change(latest);
@@ -67,11 +70,12 @@ public static class SettingsService
             WindowWidth = Math.Clamp(next.WindowWidth, 720, 4000),
             WindowHeight = Math.Clamp(next.WindowHeight, 480, 3000),
             IsSidebarCollapsed = next.IsSidebarCollapsed,
-            RepositorySidebarWidth = Math.Clamp(next.RepositorySidebarWidth, MinRepositorySidebarWidth, MaxRepositoryColumnWidth),
-            RepositoryPanelWidth = Math.Clamp(next.RepositoryPanelWidth, MinRepositoryPanelWidth, MaxRepositoryColumnWidth),
-            IsRepositoryPanelCollapsed = next.IsRepositoryPanelCollapsed,
-            OpenRepositories = next.OpenRepositories,
-            LastSelectedRepository = next.LastSelectedRepository,
+            HistoryDetailsShare = Math.Clamp(double.IsFinite(next.HistoryDetailsShare) ? next.HistoryDetailsShare : 0.4, MinHistoryDetailsShare, MaxHistoryDetailsShare),
+            CommitFilesWidth = Math.Clamp(next.CommitFilesWidth, MinCommitFilesWidth, MaxRepositoryPartSize),
+            ChangesFilesWidth = Math.Clamp(next.ChangesFilesWidth, MinChangesFilesWidth, MaxRepositoryPartSize),
+            PushAfterCommit = next.PushAfterCommit,
+            CollapsedNavGroups = next.CollapsedNavGroups,
+            CurrentRepository = next.CurrentRepository,
         };
     });
 

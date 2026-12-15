@@ -75,7 +75,7 @@
                   <controls:IconLabel x:Name="InstallGitLabel" Icon="download" Text="MinGit herunterladen" />
                 </Button>
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Automatisch abrufen" Description="Die offenen Repositories holen im Hintergrund, was neu ist (fetch); neue Commits auf deinem Upstream meldet ThixGit.">
+              <mat:MatSettingRow Title="Automatisch abrufen" Description="Das geöffnete Repository und die zuletzt benutzten (bis zu drei) holen im Hintergrund, was neu ist (fetch); neue Commits auf deinem Upstream meldet ThixGit.">
                 <ComboBox x:Name="AutoFetchChoice" MinWidth="190" AutomationProperties.Name="Automatisch abrufen" />
               </mat:MatSettingRow>
               <mat:MatSettingRow Title="Pull" Description="Was „Pull“ tut, wenn der Branch und sein Upstream auseinanderlaufen.">

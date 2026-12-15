@@ -10,11 +10,13 @@ using ThixGit.Core.Git;
 
 namespace ThixGit.Views;
 
+
 /// <summary>
-/// The right panel for the WIP row: conflicts (resolve in the editor, ours, theirs, resolved), the unstaged and the staged files (stage,
-/// unstage, discard per file, "Alle stagen" / "Alle zurücknehmen"), and the commit message – a summary with a 72-character counter, a
-/// description, "Amend" (loads the last message) and the commit button with the number of files; Ctrl/Cmd+Enter commits. The panel only
-/// raises requests; the view runs them (errors, refresh).
+/// The working tree like SourceTree's "File Status" (tab Änderungen): conflicts on top (resolve in the editor, ours, theirs, resolved), the
+/// staged files ("Alle zurücknehmen") and below them the unstaged ones ("Alle stagen"; stage, unstage, discard per file) – that is the
+/// panel itself; and the commit area (<see cref="CommitArea"/>, placed across the bottom of the tab by <see cref="ChangesView"/>): a summary
+/// with a 72-character counter, a description, "Amend" (loads the last message), "Sofort pushen" and the commit button with the number of
+/// files; Ctrl/Cmd+Enter commits. The panel only raises requests; the view runs them (errors, refresh).
 /// </summary>
 public sealed class StagingPanel : UserControl
 {
@@ -22,31 +24,47 @@ public sealed class StagingPanel : UserControl
     public const int SummaryLimit = 72;
 
     private readonly string _root;
-    private readonly TextBlock _title = new() { FontWeight = FontWeight.SemiBold };
-    private readonly TextBlock _subtitle = RepoUi.Muted();
     private readonly TextBlock _conflictsHead = RepoUi.Caption("Konflikte");
     private readonly TextBlock _unstagedHead = RepoUi.Caption("Nicht gestaged");
     private readonly TextBlock _stagedHead = RepoUi.Caption("Gestaged");
     private readonly Border _conflictsArea;
-    private readonly TextBlock _emptyUnstaged = RepoUi.Faint("Keine Änderungen");
+    private readonly TextBlock _emptyUnstaged = RepoUi.Faint("Keine weiteren Änderungen");
     private readonly TextBlock _emptyStaged = RepoUi.Faint("Noch nichts gestaged – stage Dateien mit +");
     private string _savedSummary = "";
     private string _savedDescription = "";
     private int _amendVersion;
     private bool _busy;
+    private bool _syncingPush;
 
     public StagingPanel(string root)
     {
         _root = root;
-        _title.Use(TextBlock.FontSizeProperty, "Mat.FontSizeLg").Use(TextBlock.ForegroundProperty, "Mat.Text");
         AutomationProperties.SetName(SummaryBox, "Zusammenfassung");
         AutomationProperties.SetName(DescriptionBox, "Beschreibung");
         DescriptionBox.AcceptsReturn = true;
         DescriptionBox.TextWrapping = TextWrapping.Wrap;
-        DescriptionBox.MinHeight = 76;
-        DescriptionBox.MaxHeight = 160;
+        DescriptionBox.MinHeight = 64;
+        DescriptionBox.MaxHeight = 140;
         SummaryBox.TextChanged += (_, _) => UpdateCommitState();
         AmendBox.IsCheckedChanged += async (_, _) => await AmendChangedAsync();
+        PushAfterCommitBox.IsChecked = SettingsService.Get().PushAfterCommit;
+        PushAfterCommitBox.IsCheckedChanged += (_, _) =>
+        {
+            if (!_syncingPush)
+            {
+                SettingsService.Remember(settings => settings with { PushAfterCommit = PushAfterCommitBox.IsChecked == true });
+            }
+        };
+        // several repositories stay open: while shown, the box follows the setting (a box of another one may change it); shown again, it
+        // reads it anew – and the commit reads the setting itself, never this box
+        AttachedToVisualTree += (_, _) =>
+        {
+            SettingsService.Changed -= OnSettingsChanged;
+            SettingsService.Changed += OnSettingsChanged;
+            SyncPushAfterCommit();
+        };
+        DetachedFromVisualTree += (_, _) => SettingsService.Changed -= OnSettingsChanged;
+        ToolTip.SetTip(PushAfterCommitBox, "Nach dem Commit gleich pushen (zum Upstream des Branches)");
         CommitButton.Click += (_, _) => RequestCommit();
         StageAllButton.Click += (_, _) => StageAllRequested?.Invoke(this, EventArgs.Empty);
         UnstageAllButton.Click += (_, _) => UnstageAllRequested?.Invoke(this, EventArgs.Empty);
@@ -58,69 +76,144 @@ public sealed class StagingPanel : UserControl
         Conflicts.PrimaryRequested += (_, file) => ResolveRequested?.Invoke(this, file);
         Conflicts.SideRequested += (_, request) => SideRequested?.Invoke(this, request);
         Conflicts.ResolvedRequested += (_, file) => MarkResolvedRequested?.Invoke(this, file);
-        Conflicts.FileActivated += (_, file) => FileActivated?.Invoke(this, (file, ChangeListKind.Conflicted));
+        Conflicts.FileActivated += (_, file) => Activated(file, ChangeListKind.Conflicted);
         Unstaged.PrimaryRequested += (_, file) => StageRequested?.Invoke(this, [file.Path]);
         Unstaged.DiscardRequested += (_, file) => DiscardRequested?.Invoke(this, [file]);
-        Unstaged.FileActivated += (_, file) => FileActivated?.Invoke(this, (file, ChangeListKind.Unstaged));
+        Unstaged.FileActivated += (_, file) => Activated(file, ChangeListKind.Unstaged);
         Staged.PrimaryRequested += (_, file) => UnstageRequested?.Invoke(this, [file.Path]);
-        Staged.FileActivated += (_, file) => FileActivated?.Invoke(this, (file, ChangeListKind.Staged));
+        Staged.FileActivated += (_, file) => Activated(file, ChangeListKind.Staged);
         Unstaged.FileContextRequested += (_, item) => FileContextRequested?.Invoke(this, (item.File, ChangeListKind.Unstaged, item.Anchor));
         Staged.FileContextRequested += (_, item) => FileContextRequested?.Invoke(this, (item.File, ChangeListKind.Staged, item.Anchor));
         Conflicts.FileContextRequested += (_, item) => FileContextRequested?.Invoke(this, (item.File, ChangeListKind.Conflicted, item.Anchor));
 
-        var header = new StackPanel { Spacing = 2, Margin = new Thickness(18, 16, 18, 10), Children = { _title, _subtitle } };
-
+        var conflictsHead = Head(_conflictsHead, null);
+        conflictsHead.Margin = new Thickness(6, 0, 4, 4);
         _conflictsArea = new Border
         {
-            Margin = new Thickness(10, 0, 10, 8),
-            Padding = new Thickness(0, 8, 0, 4),
+            Margin = new Thickness(10, 10, 10, 4),
+            Padding = new Thickness(8, 8, 8, 10),
             BorderThickness = new Thickness(1),
-            Child = new DockPanel { Children = { Head(_conflictsHead, null), Conflicts } },
+            Child = new DockPanel { Children = { conflictsHead, Conflicts } },
         }.Use(Border.BackgroundProperty, "Mat.DangerBg").Use(Border.CornerRadiusProperty, "Mat.RadiusLg").Use(Border.BorderBrushProperty, "Mat.DangerLine");
         Conflicts.MaxHeight = 200;
+        Conflicts.Margin = new Thickness(0);
 
-        var unstaged = Area(_unstagedHead, StageAllButton, Unstaged, _emptyUnstaged);
         var staged = Area(_stagedHead, UnstageAllButton, Staged, _emptyStaged);
+        var unstaged = Area(_unstagedHead, StageAllButton, Unstaged, _emptyUnstaged);
 
-        Counter.HorizontalAlignment = HorizontalAlignment.Right;
-        var summaryLabel = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-        DockPanel.SetDock(Counter, Dock.Right);
-        summaryLabel.Children.Add(Counter);
-        summaryLabel.Children.Add(new TextBlock { Text = "Commit-Nachricht" }.Themed("MatText.FieldLabel"));
-        var commitRow = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
-        DockPanel.SetDock(CommitButton, Dock.Right);
-        commitRow.Children.Add(CommitButton);
-        AmendBox.VerticalAlignment = VerticalAlignment.Center;
-        commitRow.Children.Add(AmendBox);
-        var hint = RepoUi.Faint($"{Ui.CommandKey.Name}+Enter committet");
-        hint.HorizontalAlignment = HorizontalAlignment.Right;
-        var commitBox = new StackPanel
-        {
-            Spacing = 8,
-            Margin = new Thickness(18, 12, 18, 16),
-            Children = { summaryLabel, SummaryBox, DescriptionBox, commitRow, hint },
-        };
-
-        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto,*,Auto,Auto") };
-        layout.Children.Add(header);
-        Grid.SetRow(_conflictsArea, 1);
+        // like SourceTree: the staged files take the room they need (at most half), the unstaged ones the rest
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*") };
         layout.Children.Add(_conflictsArea);
-        Grid.SetRow(unstaged, 2);
-        layout.Children.Add(unstaged);
-        var middle = RepoUi.Line();
-        middle.Margin = new Thickness(18, 4, 18, 4);
-        Grid.SetRow(middle, 3);
-        layout.Children.Add(middle);
-        Grid.SetRow(staged, 4);
+        Grid.SetRow(staged, 1);
         layout.Children.Add(staged);
-        var bottom = RepoUi.Line();
-        Grid.SetRow(bottom, 5);
-        layout.Children.Add(bottom);
-        Grid.SetRow(commitBox, 6);
-        layout.Children.Add(commitBox);
+        SizeChanged += (_, e) => staged.MaxHeight = Math.Max(staged.MinHeight, e.NewSize.Height * 0.5);
+        var middle = RepoUi.Line();
+        middle.Margin = new Thickness(14, 2, 14, 2);
+        Grid.SetRow(middle, 2);
+        layout.Children.Add(middle);
+        Grid.SetRow(unstaged, 3);
+        layout.Children.Add(unstaged);
         Content = layout;
         AutomationProperties.SetName(this, "Staging");
+        CommitArea = BuildCommitArea();
         UpdateCommitState();
+    }
+
+    /// <summary>
+    /// The commit message and its buttons – a part of its own that the tab Änderungen lays across its bottom (SourceTree): summary with counter,
+    /// description, Amend, Sofort pushen, the shortcut, Commit.
+    /// </summary>
+    public Control CommitArea { get; }
+
+    /// <summary>"Sofort pushen": the view pushes the branch after the commit (remembered in the settings).</summary>
+    public CheckBox PushAfterCommitBox { get; } = new() { Content = "Sofort pushen" };
+
+    /// <summary>Shows the setting "Sofort pushen" in the box (another repository's box may have changed it).</summary>
+    public void SyncPushAfterCommit()
+    {
+        var wanted = SettingsService.Get().PushAfterCommit;
+        if (PushAfterCommitBox.IsChecked == wanted)
+        {
+            return;
+        }
+
+        _syncingPush = true;
+        try
+        {
+            PushAfterCommitBox.IsChecked = wanted;
+        }
+        finally
+        {
+            _syncingPush = false;
+        }
+    }
+
+    private void OnSettingsChanged(object? sender, Core.Models.AppSettings settings) => Ui.Post(SyncPushAfterCommit);
+
+    /// <summary>The list and the file the person chose last (the tab shows its diff).</summary>
+    public (FileChange File, ChangeListKind Kind)? ActiveFile { get; private set; }
+
+    private void Activated(FileChange file, ChangeListKind kind)
+    {
+        ActiveFile = (file, kind);
+        foreach (var list in new[] { Conflicts, Staged, Unstaged }.Where(list => list.Kind != kind))
+        {
+            list.Select(null);
+        }
+
+        FileActivated?.Invoke(this, (file, kind));
+    }
+
+    /// <summary>Marks a file as the chosen one in its list (no event): the diff beside shows it.</summary>
+    public void MarkActive(FileChange file, ChangeListKind kind)
+    {
+        ActiveFile = (file, kind);
+        foreach (var list in new[] { Conflicts, Staged, Unstaged })
+        {
+            list.Select(list.Kind == kind ? file.Path : null);
+        }
+    }
+
+    /// <summary>No file is chosen (the diff beside is empty).</summary>
+    public void ClearActive()
+    {
+        ActiveFile = null;
+        foreach (var list in new[] { Conflicts, Staged, Unstaged })
+        {
+            list.Select(null);
+        }
+    }
+
+    private Control BuildCommitArea()
+    {
+        var summaryRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
+        summaryRow.Children.Add(SummaryBox);
+        Counter.MinWidth = 52;
+        Counter.TextAlignment = TextAlignment.Right;
+        Grid.SetColumn(Counter, 1);
+        summaryRow.Children.Add(Counter);
+
+        // the owner's rule (CONCEPT §6): the actions below the form, left-aligned, the positive one first – Commit, then its options and the key
+        AmendBox.VerticalAlignment = VerticalAlignment.Center;
+        PushAfterCommitBox.VerticalAlignment = VerticalAlignment.Center;
+        var hint = RepoUi.Muted($"{Ui.CommandKey.Name}+Enter committet");
+        hint.VerticalAlignment = VerticalAlignment.Center;
+        var actionRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 22,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { CommitButton, AmendBox, PushAfterCommitBox, hint },
+        };
+
+        var area = new Border
+        {
+            Padding = new Thickness(18, 12, 18, 14),
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Child = new StackPanel { Spacing = 8, Children = { summaryRow, DescriptionBox, actionRow } },
+        }.Use(Border.BackgroundProperty, "Mat.Surface").Use(Border.BorderBrushProperty, "Mat.Border");
+        AutomationProperties.SetName(area, "Commit-Nachricht");
+        return area;
     }
 
     public ChangeList Conflicts { get; } = new(ChangeListKind.Conflicted);
@@ -186,9 +279,6 @@ public sealed class StagingPanel : UserControl
     public void Update(WorkingTreeStatus status)
     {
         Status = status;
-        var changes = status.Staged.Count + status.Unstaged.Count + status.Conflicted.Count;
-        _title.Text = changes == 0 ? "Keine Änderungen" : $"{Texts.Count(changes, "Änderung", "Änderungen")}";
-        _subtitle.Text = status.Branch is { } branch ? $"Arbeitskopie auf {branch}" : "Arbeitskopie (losgelöster HEAD)";
         Conflicts.Files = status.Conflicted;
         Unstaged.Files = status.Unstaged;
         Staged.Files = status.Staged;
@@ -302,7 +392,7 @@ public sealed class StagingPanel : UserControl
 
     private static DockPanel Head(TextBlock caption, Button? button)
     {
-        var head = new DockPanel { Margin = new Thickness(18, 0, 14, 4), Height = 30 };
+        var head = new DockPanel { Margin = new Thickness(18, 8, 12, 2), Height = 30 };
         if (button is not null)
         {
             DockPanel.SetDock(button, Dock.Right);

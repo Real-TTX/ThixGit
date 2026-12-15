@@ -96,7 +96,7 @@ public sealed class OperationBanner : Border
             _ => "Ein Vorgang läuft",
         };
         _detail.Text = conflicts > 0
-            ? $"{Texts.Count(conflicts, "Konflikt", "Konflikte")} – lös sie rechts, dann „Fortsetzen“."
+            ? $"{Texts.Count(conflicts, "Konflikt", "Konflikte")} – lös sie unter „Konflikte“, dann „Fortsetzen“."
             : operation == RepositoryOperation.Merge ? "Alle Konflikte gelöst – „Fortsetzen“ committet den Merge." : "Keine Konflikte mehr – „Fortsetzen“ macht weiter.";
         _canContinue = conflicts == 0;
         ApplyEnabled();

@@ -111,6 +111,11 @@ public static class RepositoryService
         }
 
         DataWrites.Delete(record);
+        if (LocalPath(record) is { } root)
+        {
+            ForgetCollapsedNavGroups(root);
+        }
+
         Log.Info($"Repository {id} removed from the list");
     }
 
@@ -180,23 +185,76 @@ public static class RepositoryService
         Log.Info($"Profile {profile.Id} applied to repository {record.Id}");
     }
 
-    /// <summary>Remembers the open tabs of this computer (roots in tab order) and the one shown last. No configuration lock.</summary>
-    public static void RememberOpenRepositories(IReadOnlyList<string> roots, string? selectedRoot)
+    /// <summary>
+    /// Opens a terminal in the folder of a repository ("Terminal" of the toolbar): Windows Terminal when installed, else PowerShell; macOS
+    /// Terminal.app. A folder that is gone is a BusinessException.
+    /// </summary>
+    public static void OpenTerminal(string root)
     {
-        var distinct = new List<string>();
-        foreach (var root in roots.Where(root => !string.IsNullOrWhiteSpace(root)).Select(NormalizePath))
+        var folder = NormalizePath(root);
+        if (!Directory.Exists(folder))
         {
-            if (!distinct.Any(known => string.Equals(known, root, PathComparison)))
-            {
-                distinct.Add(root);
-            }
+            throw new BusinessException("Den Ordner des Repositorys gibt es nicht mehr.", "path");
         }
 
-        SettingsService.Remember(settings => settings with
+        try
         {
-            OpenRepositories = distinct,
-            LastSelectedRepository = string.IsNullOrWhiteSpace(selectedRoot) ? "" : NormalizePath(selectedRoot),
+            Platform.FileSystemActions.OpenTerminal(folder);
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            Log.Warning($"No terminal for {folder}: {exception.Message}");
+            throw new BusinessException("Das Terminal ließ sich nicht öffnen.");
+        }
+    }
+
+    /// <summary>Remembers the repository open on this computer (null or blank: none). No configuration lock.</summary>
+    public static void RememberCurrentRepository(string? root) =>
+        SettingsService.Remember(settings => settings with { CurrentRepository = string.IsNullOrWhiteSpace(root) ? "" : NormalizePath(root.Trim()) });
+
+    /// <summary>The folded groups of the menu for a repository (null: nothing remembered – the menu takes its defaults).</summary>
+    public static IReadOnlyList<string>? CollapsedNavGroups(string root) =>
+        SettingsService.Get().CollapsedNavGroups.FirstOrDefault(pair => string.Equals(pair.Key, NormalizePath(root), PathComparison)).Value;
+
+    /// <summary>Remembers the folded groups of the menu for a repository (keys like <c>Tags</c>, <c>remote:origin</c>). No configuration lock.</summary>
+    public static void RememberCollapsedNavGroups(string root, IEnumerable<string> groups)
+    {
+        var key = NormalizePath(root);
+        var list = groups.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        var listed = SettingsService.Get().CollapsedNavGroups.Count >= MaxRememberedNavGroups
+            ? List().Select(LocalPath).OfType<string>().Select(NormalizePath).ToList()
+            : null;
+        SettingsService.Remember(settings =>
+        {
+            var known = settings.CollapsedNavGroups.FirstOrDefault(pair => string.Equals(pair.Key, key, PathComparison));
+            if (known.Value is { } before && before.SequenceEqual(list))
+            {
+                return settings;
+            }
+
+            var all = settings.CollapsedNavGroups.Where(pair => !string.Equals(pair.Key, key, PathComparison)).ToDictionary(pair => pair.Key, pair => pair.Value);
+            if (all.Count >= MaxRememberedNavGroups && listed is not null)
+            {
+                // settings.json must not grow for ever: beyond the limit only the repositories of the list on this computer keep theirs
+                // (worktrees and submodules opened once go)
+                all = all.Where(pair => listed.Any(path => string.Equals(path, pair.Key, PathComparison))).ToDictionary(pair => pair.Key, pair => pair.Value);
+            }
+
+            all[key] = list;
+            return settings with { CollapsedNavGroups = all };
         });
+    }
+
+    /// <summary>How many repositories' folded menu groups are kept before the ones not in the list go.</summary>
+    public const int MaxRememberedNavGroups = 50;
+
+    /// <summary>Forgets the folded menu groups of a folder (its record was removed from the list).</summary>
+    private static void ForgetCollapsedNavGroups(string root)
+    {
+        var key = NormalizePath(root);
+        SettingsService.Remember(settings => settings.CollapsedNavGroups.Keys.Any(each => string.Equals(each, key, PathComparison))
+            ? settings with { CollapsedNavGroups = settings.CollapsedNavGroups.Where(pair => !string.Equals(pair.Key, key, PathComparison)).ToDictionary(pair => pair.Key, pair => pair.Value) }
+            : settings);
     }
 
     // ---- validation ------------------------------------------------------------------------------------------------

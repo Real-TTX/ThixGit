@@ -243,9 +243,32 @@ public sealed class RepositoryServiceTests : IDisposable
         Assert.Equal(new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero), RepositoryService.Get(record.Id)!.LastOpened);
         RepositoryService.MarkOpened(Guid.NewGuid()); // gone: nothing
 
-        RepositoryService.RememberOpenRepositories([_root, _root + Path.DirectorySeparatorChar, Path.Combine(_repo.Base, "zwei"), " "], _root);
-        Assert.Equal([_root, GitParsers.NormalizePath(Path.Combine(_repo.Base, "zwei"))], SettingsService.Get().OpenRepositories); // as git writes it (macOS: /private/var)
-        Assert.Equal(_root, SettingsService.Get().LastSelectedRepository);
+        // the open repository (one at a time): normalized as git writes it (macOS: /private/var), blank = none
+        RepositoryService.RememberCurrentRepository(_root + Path.DirectorySeparatorChar);
+        Assert.Equal(_root, SettingsService.Get().CurrentRepository);
+        RepositoryService.RememberCurrentRepository(Path.Combine(_repo.Base, "zwei"));
+        Assert.Equal(GitParsers.NormalizePath(Path.Combine(_repo.Base, "zwei")), SettingsService.Get().CurrentRepository);
+        RepositoryService.RememberCurrentRepository(" ");
+        Assert.Equal("", SettingsService.Get().CurrentRepository);
+
+        // the folded groups of the menu per repository
+        Assert.Null(RepositoryService.CollapsedNavGroups(_root));
+        RepositoryService.RememberCollapsedNavGroups(_root + Path.DirectorySeparatorChar, ["Tags", "remote:origin", "Tags"]);
+        Assert.Equal(["Tags", "remote:origin"], RepositoryService.CollapsedNavGroups(_root));
+        RepositoryService.RememberCollapsedNavGroups(_root, []);
+        Assert.Empty(RepositoryService.CollapsedNavGroups(_root)!);
+
+        // settings.json does not grow for ever: a removed repository takes its folds along; beyond the limit only the list's repositories keep theirs
+        var listed = await RepositoryService.AddExistingAsync(_root);
+        RepositoryService.RememberCollapsedNavGroups(_root, ["Tags"]);
+        RepositoryService.Delete(listed.Id);
+        Assert.Null(RepositoryService.CollapsedNavGroups(_root));
+        for (var number = 0; number < RepositoryService.MaxRememberedNavGroups + 5; number++)
+        {
+            RepositoryService.RememberCollapsedNavGroups(Path.Combine(_repo.Base, $"worktree-{number}"), ["Tags"]);
+        }
+
+        Assert.True(SettingsService.Get().CollapsedNavGroups.Count <= RepositoryService.MaxRememberedNavGroups);
 
         Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Git"), RepositoryService.CloneFolder());
         SettingsService.Update(settings => settings with { CloneFolder = _repo.Base });
@@ -263,8 +286,10 @@ public sealed class RepositoryServiceTests : IDisposable
         await Assert.ThrowsAsync<BusinessException>(() => RepositoryService.AddExistingAsync(_root));
         Assert.Throws<BusinessException>(() => RepositoryService.Delete(record.Id));
         RepositoryService.MarkOpened(record.Id);
-        RepositoryService.RememberOpenRepositories([_root], _root);
+        RepositoryService.RememberCurrentRepository(_root);
+        RepositoryService.RememberCollapsedNavGroups(_root, ["Tags"]);
         Assert.NotNull(RepositoryService.Get(record.Id)!.LastOpened);
+        Assert.Equal(_root, SettingsService.Get().CurrentRepository);
     }
 
     private async Task<string?> LocalConfigAsync(string key)
