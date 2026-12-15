@@ -84,12 +84,16 @@ gepushte Commits). Geprüft **im Business-Layer** (`GitService`, `RepositoryServ
 
 **Die Idee:**
 - ThixGit durchsucht den Ordner bis zur **Suchtiefe** (1–8 Ebenen, Standard 3); ein Ordner mit `.git` ist ein Repository, in das es nicht
-  weiter hineinschaut; **Ausschlüsse** (`node_modules`, `bin`, `obj` …, `*`/`?` erlaubt) und versteckte Ordner bleiben außen vor.
+  weiter hineinschaut; **Ausschlüsse** (`node_modules`, `bin`, `obj` …, `*`/`?` erlaubt) und versteckte Ordner bleiben außen vor. Der
+  Projektordner selbst ist nie ein Repository („Der Ordner ist selbst ein Repository – wähle den Ordner, in dem deine Repositories liegen.“);
+  Verknüpfungen folgt ThixGit nur, wenn ihr Ziel im Projektordner liegt (eine nach draußen steht als Fehler im Ergebnis).
 - Neue Repositories kommen **automatisch** in die Liste (mit der Gruppe und dem Profil des Projektordners) – oder, wenn „Neue Repositories
   automatisch aufnehmen“ aus ist, meldet ThixGit sie nur („1 neues Repository in Kunden gefunden – hinzufügen?“).
 - Repositories, die schon (von Hand) in der Liste stehen, **gehören ab dem ersten Scan zum Projektordner** – ihre eigene Gruppe und ihr
   Profil bleiben, leere bekommen die des Projektordners. Zwei Projektordner heißen nie gleich.
-- **Verschwundene** Repositories werden als „fehlt“ markiert – oder, wenn gewünscht, vergisst dieser Computer ihren Ordner.
+- **Verschwundene** Repositories werden als „fehlt“ markiert – oder, wenn gewünscht, vergisst dieser Computer ihren Ordner. Ist dann ein
+  Repository nur umbenannt oder verschoben (im Projektordner, gleiche Remote-Adresse), behält es seinen Eintrag mit Namen, Farbe und Favorit –
+  auch wenn „Neue Repositories automatisch aufnehmen“ aus ist (das Verschieben eines Eintrags ist kein Aufnehmen).
 - Ein Repository des Projektordners, das man aus der Liste entfernt, steht auf der Liste **„Nicht mehr aufnehmen“** – kein Scan auf keinem
   Computer holt es zurück, bis man „Wieder aufnehmen“ wählt.
 - Im Hintergrund beobachtet ThixGit jeden Projektordner (neue/verschobene Ordner → nach 2 s Ruhe ein Scan), durchsucht alle beim Start und
@@ -104,7 +108,8 @@ gepushte Commits). Geprüft **im Business-Layer** (`GitService`, `RepositoryServ
   Computer“, Anzahl, zuletzt durchsucht + Ergebnis, „Neue aufnehmen“; Projektordner hinzufügen …, Jetzt durchsuchen, Bearbeiten, ‹Abstand›
   Entfernen – fragt, ob seine Repositories in der Liste bleiben); die Seite eines Projektordners mit den Tabs Allgemein | Durchsuchen |
   Repositories (Scan mit Fortschritt und Ergebnis – nur die Kacheln, die etwas zeigen –, „Gefunden, noch nicht aufgenommen“ mit Aufnehmen,
-  „Nicht mehr aufnehmen“ mit „Wieder aufnehmen“; die Seite folgt den Scans im Hintergrund, während sie offen ist). Die Repository-Liste filtert und
+  „Nicht mehr aufnehmen“ mit „Wieder aufnehmen“; die Seite folgt den Scans im Hintergrund, während sie offen ist, und zeigt beim Zurückkommen
+  den neuesten; Speichern schreibt nur, was man geändert hat – was ein anderer Computer inzwischen geändert hat, bleibt). Die Repository-Liste filtert und
   sortiert nach Projektordner, die Auswahl in der Titelleiste gruppiert danach.
 
 ## 5. Schichten (C#-Guideline)

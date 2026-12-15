@@ -187,6 +187,7 @@ public sealed class RepositoryPicker : UserControl
         {
             button.IsEnabled = !locked;
             ToolTip.SetTip(button, locked ? Texts.LockedNote : null);
+            ToolTip.SetShowOnDisabled(button, true); // the reason shows on the button it turns off (the lock, DisableNetwork)
         }
 
         if (!locked && AccessPolicy.IsNetworkDisabled)

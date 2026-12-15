@@ -143,17 +143,18 @@ public sealed class RepositoryFolderTests : IDisposable
         {
             Link(links[0], _projects); // a loop back to the folder itself
             Link(links[1], Path.Combine(_projects, "atlas")); // a second way to a repository seen directly
-            Link(links[2], elsewhere); // a folder outside, through a link
+            Link(links[2], elsewhere); // a folder outside, through a link: not followed (git would name it by its real folder outside)
 
             var folder = CreateFolder(input => input with { ScanDepth = 8 });
             var result = await RepositoryFolderService.ScanAsync(folder.Id);
-            Assert.Equal(["atlas", "extern"], Names(result.Added));
+            Assert.Equal(["atlas"], Names(result.Added));
             Assert.Equal(GitParsers.NormalizePath(Path.Combine(_projects, "atlas")), RepositoryService.LocalPath(result.Added.Single(record => record.Name == "atlas")));
-            Assert.Empty(result.Errors);
-            Assert.Equal(2, RepositoryService.List().Count);
+            var error = Assert.Single(result.Errors);
+            Assert.Equal((links[2], FolderWalker.LinkOutsideMessage), (error.Path, error.Message));
+            Assert.Single(RepositoryService.List());
 
             var again = await RepositoryFolderService.ScanAsync(folder.Id);
-            Assert.Equal((0, 2), (again.Added.Count, again.Known.Count));
+            Assert.Equal((0, 1), (again.Added.Count, again.Known.Count));
         }
         finally
         {
@@ -669,6 +670,208 @@ public sealed class RepositoryFolderTests : IDisposable
         Assert.Empty(result.Added);
         Assert.Empty(RepositoryService.List());
         Assert.Null(RepositoryFolderService.LastScan(folder.Id));
+    }
+
+    [Fact]
+    public async Task The_join_saves_the_record_as_it_is_now_never_one_removed_or_changed_during_the_scan()
+    {
+        Repo("aaa"); // new: the scan waits for git here before it reaches the two below
+        var renamed = await RepositoryService.AddExistingAsync(Repo("zzz-eins"));
+        var removed = await RepositoryService.AddExistingAsync(Repo("zzz-zwei"));
+        var folder = CreateFolder();
+        RepositoryFolderService.CandidateReachedForTests = path =>
+        {
+            if (path.EndsWith("aaa", StringComparison.Ordinal))
+            {
+                // meanwhile: the person renames and favours one and removes the other ("Nicht mehr aufnehmen")
+                Save(RepositoryService.Get(renamed.Id)! with { Name = "Umbenannt", IsFavorite = true });
+                RepositoryFolderService.IgnoreRepository(removed.Id);
+            }
+        };
+        try
+        {
+            var result = await RepositoryFolderService.ScanAsync(folder.Id);
+            Assert.Equal(["aaa"], Names(result.Added));
+            Assert.Equal(["Umbenannt"], Names(result.Known));
+            Assert.Equal(["zzz-zwei"], result.Ignored);
+        }
+        finally
+        {
+            RepositoryFolderService.CandidateReachedForTests = null;
+        }
+
+        var joined = RepositoryService.Get(renamed.Id)!;
+        Assert.Equal(("Umbenannt", true, folder.Id), (joined.Name, joined.IsFavorite, joined.FolderId));
+        Assert.Null(RepositoryService.Get(removed.Id)); // the tombstone stays a tombstone
+        Assert.True(ThixGitStore.StateOf(EntityKind.Repository, removed.Id)!.Value.IsDeleted);
+        Assert.Equal(["zzz-zwei"], RepositoryFolderService.Get(folder.Id)!.Ignored);
+        Assert.Equal(["Umbenannt", "aaa"], Names(RepositoryService.List()));
+    }
+
+    [Fact]
+    public async Task A_folder_removed_while_its_scan_runs_joins_nothing_and_keeps_no_repository()
+    {
+        Repo("aaa");
+        var byHand = await RepositoryService.AddExistingAsync(Repo("zzz"));
+        var folder = CreateFolder();
+        RepositoryFolderService.CandidateReachedForTests = path =>
+        {
+            if (path.EndsWith("zzz", StringComparison.Ordinal))
+            {
+                RepositoryFolderService.Delete(folder.Id, removeRepositories: true); // "aaa" was added a moment ago
+            }
+        };
+        try
+        {
+            var result = await RepositoryFolderService.ScanAsync(folder.Id);
+            Assert.Equal("Den Projektordner gibt es nicht mehr.", result.Problem);
+        }
+        finally
+        {
+            RepositoryFolderService.CandidateReachedForTests = null;
+        }
+
+        var left = Assert.Single(RepositoryService.List());
+        Assert.Equal((byHand.Id, null), (left.Id, left.FolderId)); // not joined to the folder that is gone
+        Assert.DoesNotContain(RepositoryService.List(), record => record.FolderId == folder.Id);
+    }
+
+    [Fact]
+    public async Task A_folder_that_is_itself_a_repository_is_refused_and_one_from_before_is_a_problem()
+    {
+        var root = Repo("mutter");
+        Repo(Path.Combine("mutter", "kind"));
+        var refused = Assert.Throws<BusinessException>(() => RepositoryFolderService.Create(new RepositoryFolderInput { LocalPath = root }));
+        Assert.Equal(("LocalPath", "Der Ordner ist selbst ein Repository – wähle den Ordner, in dem deine Repositories liegen."), (refused.Field, refused.Message));
+
+        // a folder synced from before the check: the scan says why and touches nothing; the walk never takes the root
+        var old = Save(new RepositoryFolder { Name = "Alt", Paths = new Dictionary<Guid, string> { [SettingsService.ComputerId] = root } });
+        var result = await RepositoryFolderService.ScanAsync(old.Id);
+        Assert.Equal(refused.Message, result.Problem);
+        Assert.Empty(RepositoryService.List());
+        Assert.Empty(FolderWalker.Walk(old.Id, root, 3, [], null, CancellationToken.None).Repositories);
+        Assert.Equal("LocalPath", Assert.Throws<BusinessException>(() => RepositoryFolderService.Update(old.Id, RepositoryFolderService.ToInput(old))).Field);
+    }
+
+    [Fact]
+    public async Task A_link_inside_the_folder_names_the_repository_by_its_real_folder_so_Nicht_mehr_aufnehmen_holds()
+    {
+        var deep = Repo(Path.Combine("team", "web", "konflikt")); // level 3: beyond the depth of 1
+        var link = Path.Combine(_projects, "abkuerzung");
+        Link(link, deep);
+        try
+        {
+            var folder = CreateFolder(input => input with { ScanDepth = 1 });
+            var added = Assert.Single((await RepositoryFolderService.ScanAsync(folder.Id)).Added);
+            Assert.Equal(deep, RepositoryService.LocalPath(added)); // the real folder, as git names it
+            Assert.Equal("team/web/konflikt", RepositoryFolderService.RelativePath(folder, added));
+
+            RepositoryService.Delete(added.Id);
+            Assert.Equal(["team/web/konflikt"], RepositoryFolderService.Get(folder.Id)!.Ignored);
+            var again = await RepositoryFolderService.ScanAsync(folder.Id);
+            Assert.Empty(again.Added);
+            Assert.Equal(["team/web/konflikt"], again.Ignored);
+            Assert.Empty(RepositoryService.List());
+        }
+        finally
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Directory.Delete(link);
+            }
+            else
+            {
+                File.Delete(link);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task With_RemoveMissing_a_repository_renamed_inside_the_folder_keeps_its_record()
+    {
+        var otherComputer = Guid.NewGuid();
+        var alone = Repo("atlas-web", origin: "https://github.com/anna/atlas-web.git");
+        var shared = Repo("begruesser", origin: "https://github.com/anna/begruesser.git");
+        var folder = CreateFolder(input => input with { RemoveMissing = true });
+        await RepositoryFolderService.ScanAsync(folder.Id);
+        var aloneRecord = RepositoryService.FindByPath(alone)!;
+        Save(aloneRecord with { IsFavorite = true, Color = "#10B094", Description = "Die Website" });
+        var sharedRecord = RepositoryService.FindByPath(shared)!;
+        Save(sharedRecord with { Paths = new Dictionary<Guid, string>(sharedRecord.Paths) { [otherComputer] = "/Users/anna/Code/begruesser" } });
+
+        Directory.Move(alone, Path.Combine(_projects, "atlas"));
+        Directory.CreateDirectory(Path.Combine(_projects, "team"));
+        Directory.Move(shared, Path.Combine(_projects, "team", "begruesser-neu"));
+        var result = await RepositoryFolderService.ScanAsync(folder.Id);
+        Assert.Empty(result.Added);
+        Assert.Empty(result.Removed);
+        Assert.Equal(new[] { aloneRecord.Id, sharedRecord.Id }.Order(), result.Adopted.Select(record => record.Id).Order());
+
+        Assert.Equal(2, RepositoryService.List().Count); // no second record on any computer
+        var moved = RepositoryService.Get(aloneRecord.Id)!;
+        Assert.Equal((GitParsers.NormalizePath(Path.Combine(_projects, "atlas")), true, "#10B094", "Die Website", false),
+            (RepositoryService.LocalPath(moved), moved.IsFavorite, moved.Color, moved.Description, moved.IsMissingHere));
+        var movedShared = RepositoryService.Get(sharedRecord.Id)!;
+        Assert.Equal((GitParsers.NormalizePath(Path.Combine(_projects, "team", "begruesser-neu")), "/Users/anna/Code/begruesser"),
+            (RepositoryService.LocalPath(movedShared), movedShared.PathOn(otherComputer)));
+        Assert.Equal(folder.Id, movedShared.FolderId);
+    }
+
+    [Fact]
+    public async Task With_RemoveMissing_and_AutoAdd_off_the_background_moves_a_renamed_repository_and_only_offers_new_ones()
+    {
+        var alone = Repo("atlas-web", origin: "https://github.com/anna/atlas-web.git");
+        var folder = CreateFolder(input => input with { RemoveMissing = true, AutoAdd = false });
+        await RepositoryFolderService.ScanAsync(folder.Id); // the person's scan adds
+        var record = RepositoryService.FindByPath(alone)!;
+        Save(record with { IsFavorite = true, Color = "#10B094", Description = "Die Website" });
+
+        Directory.Move(alone, Path.Combine(_projects, "atlas"));
+        Repo("neu", origin: "https://github.com/anna/neu.git");
+        var background = await RepositoryFolderService.ScanInBackgroundAsync(folder.Id, CancellationToken.None);
+        Assert.Equal((0, 0, 0), (background!.Added.Count, background.Removed.Count, background.Missing.Count));
+        Assert.Equal(record.Id, background.Adopted.Single().Id);
+        Assert.Equal([GitParsers.NormalizePath(Path.Combine(_projects, "neu"))], background.NotAdded); // a new one is still only offered
+
+        var moved = Assert.Single(RepositoryService.List());
+        Assert.Equal((record.Id, GitParsers.NormalizePath(Path.Combine(_projects, "atlas")), true, "#10B094", "Die Website", folder.Id),
+            (moved.Id, RepositoryService.LocalPath(moved), moved.IsFavorite, moved.Color, moved.Description, moved.FolderId));
+    }
+
+    [Fact]
+    public void Speichern_with_a_profile_gone_elsewhere_saves_and_clears_it()
+    {
+        var profile = ProfileService.Create(new ProfileInput { DisplayName = "Arbeit", UserName = "Anna", Email = "anna@example.com" });
+        var folder = CreateFolder(input => input with { ProfileId = profile.Id });
+        ProfileService.Delete(profile.Id);
+        // another computer saved the folder with the profile while this one deleted it: the newer folder wins, the profile stays gone
+        Save(RepositoryFolderService.Get(folder.Id)! with { ProfileId = profile.Id });
+
+        // the page shows "Standardprofil" (no ProfileId) – a change of another field must save
+        var shown = RepositoryFolderService.ToInput(RepositoryFolderService.Get(folder.Id)!) with { ProfileId = null };
+        var saved = RepositoryFolderService.UpdateChanges(folder.Id, shown, shown with { Description = "Alles von der Arbeit" });
+        Assert.Equal(("Alles von der Arbeit", (Guid?)null), (saved.Description, saved.ProfileId));
+        Assert.Null(RepositoryFolderService.Get(folder.Id)!.ProfileId);
+    }
+
+    [Fact]
+    public void Speichern_of_the_form_writes_only_the_fields_the_person_changed()
+    {
+        var folder = CreateFolder(input => input with { Name = "Source", Excludes = ["node_modules"] });
+        var loaded = RepositoryFolderService.ToInput(folder); // the page opens …
+        var synced = Save(RepositoryFolderService.Get(folder.Id)! with { Name = "Code", AutoAdd = false, Excludes = ["bin"] }); // … another computer changes it …
+
+        // … a click on "Jetzt durchsuchen" without a change writes nothing (and syncs nothing)
+        var unchanged = RepositoryFolderService.UpdateChanges(folder.Id, loaded, loaded with { Excludes = loaded.Excludes.ToList() }, scanFollows: true);
+        Assert.Equal(("Code", false, "bin"), (unchanged.Name, unchanged.AutoAdd, unchanged.Excludes.Single()));
+        Assert.Equal(synced.UpdateDate, RepositoryFolderService.Get(folder.Id)!.UpdateDate);
+
+        // … the person changed the depth: only the depth is written, the other computer's changes stay
+        var saved = RepositoryFolderService.UpdateChanges(folder.Id, loaded, loaded with { ScanDepth = 5 });
+        Assert.Equal(("Code", false, "bin", 5), (saved.Name, saved.AutoAdd, saved.Excludes.Single(), saved.ScanDepth));
+        var stored = RepositoryFolderService.Get(folder.Id)!;
+        Assert.Equal(("Code", false, 5), (stored.Name, stored.AutoAdd, stored.ScanDepth));
+        Assert.Equal("Name", Assert.Throws<BusinessException>(() => RepositoryFolderService.UpdateChanges(folder.Id, loaded, loaded with { Name = new string('x', 101) })).Field);
     }
 
     /// <summary>A progress that removes the folder at the walk's first report (on the walk's thread, before anything is added).</summary>

@@ -287,9 +287,16 @@ public partial class MainWindow : MatWindow
             return;
         }
 
-        if (RepositoryFolderService.Get(folderId) is { } folder)
+        var page = _repositories.Value;
+        if (page.IsFolderFormShown && page.FolderForm.Folder?.Id == folderId)
         {
-            _repositories.Value.ShowFolderEdit(folder, showRepositories: true);
+            // its page is shown already (the notice came while the window was in the background): no reload – what was typed stays
+            page.FolderForm.ShowLatest();
+            page.FolderForm.ShowRepositoriesTab();
+        }
+        else if (RepositoryFolderService.Get(folderId) is { } folder)
+        {
+            page.ShowFolderEdit(folder, showRepositories: true);
         }
         else
         {

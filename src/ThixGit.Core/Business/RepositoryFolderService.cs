@@ -146,6 +146,65 @@ public static class RepositoryFolderService
         return SaveFolder(Apply(current, valid), scanFollows);
     }
 
+    /// <summary>
+    /// The form's Speichern: only the fields that differ between <paramref name="before"/> (what the page loaded) and <paramref name="after"/>
+    /// (what it shows now) change, on the folder as it is stored now – a field another computer or page changed meanwhile keeps that change.
+    /// Nothing changed: no write (and no sync), the stored folder. A stored ProfileId whose profile is gone counts as none (written so with
+    /// the next change). <paramref name="scanFollows"/> as in <see cref="Update"/>.
+    /// </summary>
+    public static RepositoryFolder UpdateChanges(Guid id, RepositoryFolderInput before, RepositoryFolderInput after, bool scanFollows = false)
+    {
+        AccessPolicy.EnsureConfigurationEditable();
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        var current = Get(id) ?? throw NotFound();
+
+        // a profile that is gone (deleted on another computer while this one saved the folder with it – the sync clears no references) counts
+        // as none, like the form shows it: kept, Validate would refuse every Speichern at a field that shows "Standardprofil"
+        var stored = ToInput(current) with { ProfileId = ProfileOf(current) };
+        var changed = false;
+        T Take<T>(T was, T now, T kept, IEqualityComparer<T>? comparer = null)
+        {
+            if ((comparer ?? EqualityComparer<T>.Default).Equals(was, now))
+            {
+                return kept;
+            }
+
+            changed = true;
+            return now;
+        }
+
+        var sameList = new ListComparer();
+        var merged = stored with
+        {
+            Name = Take(before.Name, after.Name, stored.Name),
+            Description = Take(before.Description, after.Description, stored.Description),
+            LocalPath = Take(before.LocalPath.Trim(), after.LocalPath.Trim(), stored.LocalPath),
+            ScanDepth = Take(before.ScanDepth, after.ScanDepth, stored.ScanDepth),
+            Excludes = Take(before.Excludes, after.Excludes, stored.Excludes, sameList)!,
+            AutoAdd = Take(before.AutoAdd, after.AutoAdd, stored.AutoAdd),
+            Group = Take(before.Group, after.Group, stored.Group),
+            ProfileId = Take(before.ProfileId, after.ProfileId, stored.ProfileId),
+            RemoveMissing = Take(before.RemoveMissing, after.RemoveMissing, stored.RemoveMissing),
+            Ignored = Take(before.Ignored, after.Ignored, null, sameList),
+        };
+        if (!changed)
+        {
+            return current;
+        }
+
+        return SaveFolder(Apply(current, Validate(merged, id, requirePath: false)), scanFollows);
+    }
+
+    /// <summary>Two lists alike item by item (null only like null).</summary>
+    private sealed class ListComparer : IEqualityComparer<IReadOnlyList<string>?>
+    {
+        public bool Equals(IReadOnlyList<string>? x, IReadOnlyList<string>? y) =>
+            ReferenceEquals(x, y) || (x is not null && y is not null && x.SequenceEqual(y, StringComparer.Ordinal));
+
+        public int GetHashCode(IReadOnlyList<string>? list) => list?.Count ?? 0;
+    }
+
     private static RepositoryFolder SaveFolder(RepositoryFolder folder, bool scanFollows)
     {
         if (!scanFollows)
@@ -386,6 +445,12 @@ public static class RepositoryFolderService
             return result with { Problem = $"Den Ordner „{root}“ gibt es auf diesem Computer nicht (mehr)." };
         }
 
+        if (FolderWalker.IsRepository(root))
+        {
+            // refused by the validation; one synced from before that: the walk, "Nicht mehr aufnehmen" and the missing ones would disagree about it
+            return result with { Problem = RootIsRepositoryMessage };
+        }
+
         var walk = await Task.Run(() => FolderWalker.Walk(folder.Id, root, folder.ScanDepth, folder.Excludes, progress, cancellationToken), cancellationToken);
         var errors = new List<FolderScanError>(walk.Errors);
         var added = new List<RepositoryRecord>();
@@ -393,38 +458,66 @@ public static class RepositoryFolderService
         var known = new List<RepositoryRecord>();
         var ignored = new List<string>();
         var notAdded = new List<string>();
+        FolderScanResult Gone()
+        {
+            // removed while this scan ran: nothing more is added or joined with its id and group
+            Log.Info($"Project folder {folder.Id} was removed during its scan");
+            return result with { Problem = NotFound().Message, Added = added, Adopted = adopted, Known = known, Errors = errors };
+        }
 
-        var byPath = new Dictionary<string, RepositoryRecord>(PathComparer);
-        foreach (var record in RepositoryService.List())
+        var byPath = new Dictionary<string, Guid>(PathComparer);
+        foreach (var record in ThixGitStore.Load<RepositoryRecord>())
         {
             if (record.PathOn(computer) is { } path)
             {
-                byPath.TryAdd(RepositoryService.NormalizePath(path), record);
+                byPath.TryAdd(RepositoryService.NormalizePath(path), record.Id);
             }
         }
 
-        var profileId = folder.ProfileId is { } id && ProfileService.Get(id) is not null ? folder.ProfileId : null;
-        var folderIds = List().Select(each => each.Id).ToHashSet();
+        // with RemoveMissing, a repository of the folder whose folder here is gone may have been renamed or moved inside it: the candidate
+        // with its origin takes over its record (name, colour, favourite …) instead of a second one – HandleMissing then has nothing to do.
+        // Also when the scan adds nothing new (AutoAdd off in the background): moving a record's folder is not adding a repository
+        var movable = write && folder.RemoveMissing ? MissingMembers(folder.Id, root, computer).Select(record => record.Id).ToHashSet() : [];
         foreach (var candidate in walk.Repositories)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var isIgnored = folder.Ignored.Contains(candidate.Relative, PathComparer);
-            if (byPath.TryGetValue(RepositoryService.NormalizePath(candidate.Path), out var already))
+            CandidateReachedForTests?.Invoke(candidate.Path);
+
+            // read again for every candidate: the loop waits for git, meanwhile the person or the sync may change the folder or a record
+            if (Get(folder.Id) is not { } current)
             {
-                // already in the list (added by hand before the folder was, or its folder is gone): it joins this folder – the folder's page,
-                // the filter and the picker count it; its own group and profile stay, empty ones take the folder's
-                if (write && !isIgnored && (already.FolderId is not { } owner || (owner != folder.Id && !folderIds.Contains(owner))))
+                return Gone();
+            }
+
+            var isIgnored = current.Ignored.Contains(candidate.Relative, PathComparer);
+            if (byPath.TryGetValue(RepositoryService.NormalizePath(candidate.Path), out var listedId))
+            {
+                // the record as it is now (no await until it is saved): removed or moved meanwhile, it is left as it is
+                if (RepositoryService.Get(listedId) is not { } listed || listed.PathOn(computer) is not { } listedPath ||
+                    !string.Equals(RepositoryService.NormalizePath(listedPath), RepositoryService.NormalizePath(candidate.Path), PathComparison))
                 {
-                    already = DataWrites.Save(already with
+                    if (isIgnored)
                     {
-                        FolderId = folder.Id,
-                        Group = already.Group.Trim().Length == 0 ? folder.Group : already.Group,
-                        ProfileId = already.ProfileId ?? profileId,
-                    });
-                    Log.Info($"Repository {already.Id} joined project folder {folder.Id}");
+                        ignored.Add(candidate.Relative); // "Nicht mehr aufnehmen" took it out of the list meanwhile
+                    }
+
+                    continue;
                 }
 
-                known.Add(already);
+                // already in the list (added by hand before the folder was, or its folder is gone): it joins this folder – the folder's page,
+                // the filter and the picker count it; its own group and profile stay, empty ones take the folder's
+                if (write && !isIgnored && (listed.FolderId is not { } owner || (owner != current.Id && Get(owner) is null)))
+                {
+                    listed = DataWrites.Save(listed with
+                    {
+                        FolderId = current.Id,
+                        Group = listed.Group.Trim().Length == 0 ? current.Group : listed.Group,
+                        ProfileId = listed.ProfileId ?? ProfileOf(current),
+                    });
+                    Log.Info($"Repository {listed.Id} joined project folder {current.Id}");
+                }
+
+                known.Add(listed);
                 continue;
             }
 
@@ -436,21 +529,29 @@ public static class RepositoryFolderService
 
             if (!addNew)
             {
-                notAdded.Add(candidate.Path);
-                continue;
-            }
+                if (movable.Count > 0 && await MoveMissingAsync(candidate.Path, movable, cancellationToken) is { } moved)
+                {
+                    adopted.Add(moved);
+                    movable.Remove(moved.Id); // the rest of the candidates cost no git once nothing is left to move
+                }
+                else
+                {
+                    notAdded.Add(candidate.Path);
+                }
 
-            if (Get(folder.Id) is null)
-            {
-                // removed while this scan ran: add nothing more with its id and group
-                Log.Info($"Project folder {folder.Id} was removed during its scan");
-                return result with { Problem = NotFound().Message, Added = added, Adopted = adopted, Known = known, Errors = errors };
+                continue;
             }
 
             try
             {
-                var (record, outcome) = await RepositoryService.AddFolderAsync(candidate.Path,
-                    created => created with { FolderId = folder.Id, Group = folder.Group, ProfileId = profileId }, cancellationToken);
+                var (record, outcome) = await RepositoryService.AddFolderAsync(candidate.Path, created =>
+                {
+                    // right before the save, after git: the folder may be gone or "Nicht mehr aufnehmen" may name the path by now
+                    var now = Get(folder.Id) ?? throw new CandidateDropped(folderGone: true);
+                    return now.Ignored.Contains(candidate.Relative, PathComparer)
+                        ? throw new CandidateDropped(folderGone: false)
+                        : created with { FolderId = now.Id, Group = now.Group, ProfileId = ProfileOf(now) };
+                }, cancellationToken, movable);
                 (outcome switch
                 {
                     RepositoryAddOutcome.Added => added,
@@ -458,13 +559,27 @@ public static class RepositoryFolderService
                     _ => known,
                 }).Add(record);
             }
+            catch (CandidateDropped dropped)
+            {
+                if (dropped.FolderGone)
+                {
+                    return Gone();
+                }
+
+                ignored.Add(candidate.Relative);
+            }
             catch (Exception exception) when (exception is BusinessException or GitException)
             {
                 errors.Add(new FolderScanError(candidate.Path, exception.Message));
             }
         }
 
-        var (missing, removed) = HandleMissing(folder, root, computer, write);
+        if (Get(folder.Id) is not { } latest)
+        {
+            return Gone();
+        }
+
+        var (missing, removed) = HandleMissing(latest, root, computer, write);
         result = result with
         {
             Added = added,
@@ -490,14 +605,9 @@ public static class RepositoryFolderService
     {
         var missing = new List<RepositoryRecord>();
         var removed = new List<RepositoryRecord>();
-        foreach (var record in ThixGitStore.Load<RepositoryRecord>().Where(record => record.FolderId == folder.Id))
+        foreach (var record in MissingMembers(folder.Id, root, computer))
         {
-            if (record.PathOn(computer) is not { } path || !IsSameOrInside(RepositoryService.NormalizePath(path), root) ||
-                !RepositoryService.IsMissingOn(record, computer))
-            {
-                continue;
-            }
-
+            var path = record.PathOn(computer)!;
             if (!folder.RemoveMissing || !write)
             {
                 missing.Add(record with { IsMissingHere = true });
@@ -521,6 +631,45 @@ public static class RepositoryFolderService
 
         return (missing, removed);
     }
+
+    /// <summary>
+    /// A scan that adds nothing new: a candidate that is one of the folder's missing records renamed or moved (same origin) takes it over;
+    /// null – it stays "found, not added". A candidate git cannot read stays one too (adding it would tell the error).
+    /// </summary>
+    private static async Task<RepositoryRecord?> MoveMissingAsync(string candidate, IReadOnlySet<Guid> movable, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await RepositoryService.MoveMissingAsync(candidate, movable, cancellationToken);
+        }
+        catch (Exception exception) when (exception is BusinessException or GitException)
+        {
+            Log.Info($"Could not read {candidate} to look for a moved repository: {exception.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>The folder's repositories whose folder here lies inside the project folder (never the root itself – see RelativeIn) and is gone.</summary>
+    private static List<RepositoryRecord> MissingMembers(Guid folderId, string root, Guid computer) => ThixGitStore.Load<RepositoryRecord>()
+        .Where(record => record.FolderId == folderId && record.PathOn(computer) is { } path &&
+                         RepositoryService.NormalizePath(path) is var normalized && !string.Equals(normalized, root, PathComparison) &&
+                         IsSameOrInside(normalized, root) && RepositoryService.IsMissingOn(record, computer))
+        .ToList();
+
+    /// <summary>The profile a project folder gives new repositories (null: none, or it is gone).</summary>
+    private static Guid? ProfileOf(RepositoryFolder folder) => folder.ProfileId is { } id && ProfileService.Get(id) is not null ? id : null;
+
+    /// <summary>Thrown by the scan right before a new record would be saved: the folder went, or the path is on its ignored list by now.</summary>
+    private sealed class CandidateDropped(bool folderGone) : Exception
+    {
+        public bool FolderGone { get; } = folderGone;
+    }
+
+    /// <summary>Tests: called before the scan looks at each repository it found (the moment the person or the sync can change something).</summary>
+    internal static Action<string>? CandidateReachedForTests { get; set; }
+
+    /// <summary>The validation's and the scan's words for a project folder that is itself a repository.</summary>
+    internal const string RootIsRepositoryMessage = "Der Ordner ist selbst ein Repository – wähle den Ordner, in dem deine Repositories liegen.";
 
     // ---- watching --------------------------------------------------------------------------------------------------
 
@@ -688,6 +837,12 @@ public static class RepositoryFolderService
             if (!Directory.Exists(root))
             {
                 throw new BusinessException("Den Ordner gibt es nicht.", nameof(RepositoryFolderInput.LocalPath));
+            }
+
+            if (FolderWalker.IsRepository(root))
+            {
+                // the folder's repositories lie below it: one that is the folder itself could never be "Nicht mehr aufnehmen"
+                throw new BusinessException(RootIsRepositoryMessage, nameof(RepositoryFolderInput.LocalPath));
             }
 
             EnsureNotNested(root, id);
@@ -910,8 +1065,9 @@ public static class RepositoryFolderService
 /// <summary>
 /// The walk through a project folder: a folder with ".git" (a folder, or a file – a worktree or submodule) is a repository and is not gone into
 /// (submodules inside it are not added on their own); a bare repository is skipped. Excluded names, hidden folders and folders below the depth
-/// are left out. Links (symbolic links, junctions) are followed after everything else, each real folder only once – a loop ends, and a folder
-/// seen directly keeps its direct path. Folders that cannot be read become errors.
+/// are left out; the root itself is never a candidate. Links (symbolic links, junctions) are followed after everything else, each real folder
+/// only once – a loop ends, and a folder seen directly keeps its direct path –, and only when their real folder lies inside the project folder
+/// (entered under that real path, the one git names; a link leading out is an error). Folders that cannot be read become errors.
 /// </summary>
 internal static class FolderWalker
 {
@@ -930,8 +1086,9 @@ internal static class FolderWalker
         var visited = new HashSet<string>(PathComparer);
         var links = new Queue<(string Path, string Real, int Level)>();
         var seen = 0;
+        var realRoot = RealOf(root) ?? root;
 
-        Enter(root, RealOf(root) ?? root, 0);
+        Enter(root, realRoot, 0);
         while (links.TryDequeue(out var link))
         {
             Enter(link.Path, link.Real, link.Level);
@@ -950,8 +1107,13 @@ internal static class FolderWalker
             seen++;
             if (IsRepository(path))
             {
-                repositories.Add(new Candidate(path, Relative(root, path)));
-                progress?.Report(new FolderScanProgress(folderId, path, seen, repositories.Count));
+                // the root itself is never one of the folder's repositories (the validation refuses such a folder; this is one from before)
+                if (level > 0)
+                {
+                    repositories.Add(new Candidate(path, Relative(root, path)));
+                    progress?.Report(new FolderScanProgress(folderId, path, seen, repositories.Count));
+                }
+
                 return;
             }
 
@@ -985,9 +1147,20 @@ internal static class FolderWalker
 
                 if (IsLink(child))
                 {
-                    if (RealOf(child.FullName) is { } target)
+                    if (RealOf(child.FullName) is not { } target)
                     {
-                        links.Enqueue((child.FullName, target, level + 1)); // after the direct folders
+                        continue;
+                    }
+
+                    // git names a repository by its real folder: a link is followed only into the project folder itself, and under the real
+                    // folder's name – so the walk, the record and "Nicht mehr aufnehmen" speak of the same path
+                    if (InsideRoot(target) is { } inside)
+                    {
+                        links.Enqueue((inside, target, level + 1)); // after the direct folders
+                    }
+                    else
+                    {
+                        errors.Add(new FolderScanError(child.FullName, LinkOutsideMessage));
                     }
 
                     continue;
@@ -996,7 +1169,22 @@ internal static class FolderWalker
                 Enter(child.FullName, Path.Combine(real, child.Name), level + 1);
             }
         }
+
+        // a real folder inside the project folder named below the root as the walk names it (null: it lies outside)
+        string? InsideRoot(string target)
+        {
+            if (!RepositoryFolderService.IsSameOrInside(target, realRoot))
+            {
+                return null;
+            }
+
+            var rest = target[realRoot.Length..].TrimStart('/', '\\');
+            return rest.Length == 0 ? root : Path.Combine(root, rest);
+        }
     }
+
+    /// <summary>The error of a link whose real folder lies outside the project folder.</summary>
+    internal const string LinkOutsideMessage = "Die Verknüpfung führt aus dem Projektordner hinaus – ThixGit folgt ihr nicht.";
 
     /// <summary>Whether a folder name matches one of the patterns ('*' and '?', case ignored).</summary>
     public static bool IsExcluded(string name, IReadOnlyList<string> excludes) =>
