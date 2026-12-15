@@ -40,7 +40,19 @@ public sealed record AppSettings
     /// <summary>Every how many minutes the open repositories fetch in the background (AutoFetchService); 0 = never.</summary>
     public int AutoFetchMinutes { get; init; } = 10;
 
+    /// <summary>
+    /// Where "Klonen" puts new repositories (Einstellungen › Git); empty = the default folder "Git" in the home folder
+    /// (RepositoryService.CloneFolder resolves it).
+    /// </summary>
+    public string CloneFolder { get; init; } = "";
+
     // ---- Remembered -----------------------------------------------------------------------------------------------
+
+    /// <summary>The repositories open as tabs on this computer (their roots, in tab order); restored at the next start.</summary>
+    public IReadOnlyList<string> OpenRepositories { get; init; } = [];
+
+    /// <summary>The root of the repository tab shown last (empty: the page Repositories).</summary>
+    public string LastSelectedRepository { get; init; } = "";
 
     /// <summary>Size of the main window (device-independent pixels).</summary>
     public double WindowWidth { get; init; } = 1280;
