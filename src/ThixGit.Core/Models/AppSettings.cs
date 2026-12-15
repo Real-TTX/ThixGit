@@ -62,6 +62,15 @@ public sealed record AppSettings
     /// <summary>The menu at the left of the main window is folded to its icons.</summary>
     public bool IsSidebarCollapsed { get; init; }
 
+    /// <summary>The width of the refs sidebar (left column) of a repository view.</summary>
+    public double RepositorySidebarWidth { get; init; } = 248;
+
+    /// <summary>The width of the right panel (commit details / staging) of a repository view.</summary>
+    public double RepositoryPanelWidth { get; init; } = 380;
+
+    /// <summary>The right panel of the repository views is folded away.</summary>
+    public bool IsRepositoryPanelCollapsed { get; init; }
+
     /// <summary>
     /// The secrets of this device (the tokens of the hosting accounts, key "account:&lt;id&gt;"), protected for this user (Windows DPAPI;
     /// macOS: the Keychain, here empty). Only SecretService writes them.

@@ -52,7 +52,10 @@ public static class SettingsService
         return Save(_ => next);
     }
 
-    /// <summary>Things the app remembers by itself (window, menu): no configuration lock.</summary>
+    /// <summary>The narrowest refs sidebar / right panel of a repository view, and the widest of both.</summary>
+    public const double MinRepositorySidebarWidth = 180, MinRepositoryPanelWidth = 300, MaxRepositoryColumnWidth = 900;
+
+    /// <summary>Things the app remembers by itself (window, menu, the columns of the repository views): no configuration lock.</summary>
     public static AppSettings Remember(Func<AppSettings, AppSettings> change)
     {
         var current = SettingsStore.Read();
@@ -62,6 +65,9 @@ public static class SettingsService
             WindowWidth = Math.Clamp(next.WindowWidth, 720, 4000),
             WindowHeight = Math.Clamp(next.WindowHeight, 480, 3000),
             IsSidebarCollapsed = next.IsSidebarCollapsed,
+            RepositorySidebarWidth = Math.Clamp(next.RepositorySidebarWidth, MinRepositorySidebarWidth, MaxRepositoryColumnWidth),
+            RepositoryPanelWidth = Math.Clamp(next.RepositoryPanelWidth, MinRepositoryPanelWidth, MaxRepositoryColumnWidth),
+            IsRepositoryPanelCollapsed = next.IsRepositoryPanelCollapsed,
             OpenRepositories = next.OpenRepositories,
             LastSelectedRepository = next.LastSelectedRepository,
         });
