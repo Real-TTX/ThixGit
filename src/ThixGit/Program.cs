@@ -13,6 +13,9 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // "Jetzt neu starten" of the setting Language: wait until the old process has ended (it is the first instance then)
+        args = MatDesktop.MatRestart.WaitForPrevious(args);
+
         // git's credential helper ("ThixGit --credential-helper get|store|erase", git's credential protocol on stdin, THIXGIT_ASKPASS_PIPE set):
         // ask the running app which account answers this protocol/host/port – no UI, no log, always exit code 0 (CredentialService).
         if (ThixGit.Core.Infrastructure.AskpassPipe.IsCredentialHelperInvocation(args))

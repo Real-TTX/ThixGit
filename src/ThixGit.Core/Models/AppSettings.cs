@@ -14,6 +14,9 @@ public sealed record AppSettings
 {
     public ThemeChoice Theme { get; init; } = ThemeChoice.System;
 
+    /// <summary>The language of the program: null = the system, "de" or "en" (MatDesktop's MatLanguage; takes effect at the next start).</summary>
+    public string? Language { get; init; }
+
     // ---- This computer ----------------------------------------------------------------------------------------------
 
     /// <summary>The id of this installation (the key of its folders in <see cref="RepositoryRecord.Paths"/>); made at the first start.</summary>

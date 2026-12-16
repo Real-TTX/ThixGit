@@ -22,6 +22,8 @@ internal static class SelfTest
 
     public static async Task<int> RunAsync(string reportPath)
     {
+        // the self test looks for German texts, whatever the system speaks
+        App.ApplyLanguage(MatDesktop.MatLanguage.German);
         var report = new StringBuilder($"ThixGit {AppInfo.Version} self test, data folder {AppPaths.DataDirectory}{Environment.NewLine}");
         var failures = 0;
         TokenStore.UseMemoryForTests(true);

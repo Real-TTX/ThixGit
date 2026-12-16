@@ -188,7 +188,8 @@ internal sealed class SampleRepositories : IDisposable
     public async Task RegisterAsync()
     {
         var clone = OperatingSystem.IsMacOS() ? "/Users/anna/Git" : @"C:\Users\Anna\Git";
-        SettingsService.Update(settings => settings with { CloneFolder = clone });
+        // the setting Language is the one the pictures are drawn in (the row shows it chosen, without "Jetzt neu starten")
+        SettingsService.Update(settings => settings with { CloneFolder = clone, Language = MatDesktop.MatLanguage.Setting });
         Profile = ProfileService.Create(new ProfileInput
         {
             DisplayName = "Privat", UserName = "Anna Berger", Email = "anna@example.com", IsDefault = true,

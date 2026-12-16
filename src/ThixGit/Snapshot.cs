@@ -21,6 +21,9 @@ internal static partial class Snapshot
 {
     public const string Argument = "--snapshot";
 
+    /// <summary>"--language en" draws the pictures in English (German without it).</summary>
+    public const string LanguageArgument = "--language";
+
     /// <summary>What every picture shows as version, channel and computer.</summary>
     public const string Version = "1.0.0";
 
@@ -67,7 +70,7 @@ internal static partial class Snapshot
         var index = Array.IndexOf(args, Argument);
         if (index + 1 >= args.Length || args[index + 1].StartsWith("--", StringComparison.Ordinal))
         {
-            Console.Error.WriteLine($"Usage: ThixGit {Argument} <folder>");
+            Console.Error.WriteLine($"Usage: ThixGit {Argument} <folder> [{LanguageArgument} de|en]");
             return 2;
         }
 
@@ -77,6 +80,8 @@ internal static partial class Snapshot
             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
             .SetupWithoutStarting();
         AvaloniaSynchronizationContext.InstallIfNeeded();
+        var language = Array.IndexOf(args, LanguageArgument) is var at and >= 0 && at + 1 < args.Length ? MatDesktop.MatLanguage.Normalize(args[at + 1]) ?? MatDesktop.MatLanguage.German : MatDesktop.MatLanguage.German;
+        App.ApplyLanguage(language);
 
         int exitCode;
         try

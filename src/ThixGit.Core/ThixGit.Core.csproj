@@ -19,6 +19,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Using Include="ThixGit.Core.Infrastructure.CoreLanguage" Static="true" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- What the setup offers (SETUP-08): read by InstallerOptions, published in the update manifest by CI -->
     <EmbeddedResource Include="installer.json" LogicalName="installer.json" />
   </ItemGroup>
