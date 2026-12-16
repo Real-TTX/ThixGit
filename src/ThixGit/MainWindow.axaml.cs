@@ -75,9 +75,9 @@ public partial class MainWindow : MatWindow
 
         var command = Ui.CommandKey.Name;
         _navRepositories = new MatNavItem("list", "Repositories", $"{command}+1");
-        _navProfiles = new MatNavItem("user-circle", "Profile", $"{command}+2");
-        _navAccounts = new MatNavItem("key", "Konten", $"{command}+3");
-        _navSettings = new MatNavItem("settings", "Einstellungen", $"{command}+,");
+        _navProfiles = new MatNavItem("user-circle", T("Profile", "Profiles"), $"{command}+2");
+        _navAccounts = new MatNavItem("key", T("Konten", "Accounts"), $"{command}+3");
+        _navSettings = new MatNavItem("settings", T("Einstellungen", "Settings"), $"{command}+,");
         Sidebar.SetItems(_navRepositories, _navProfiles, _navAccounts);
         Sidebar.Settings = _navSettings;
         Sidebar.Version = AppInfo.Version;
@@ -594,12 +594,12 @@ public partial class MainWindow : MatWindow
         var status = SyncService.Status;
         (CloudText.Text, var dot) = status.State switch
         {
-            CloudState.Online => ($"Synchronisiert · {cloud.UserName}", "Mat.Success"),
-            CloudState.Syncing => ("Synchronisiere …", "Mat.Accent"),
-            CloudState.Connecting => ("Verbinde …", "Mat.Accent"),
-            CloudState.Offline => ("Cloud nicht erreichbar", "Mat.Warning"),
-            CloudState.SignedOut => ("Abgemeldet – neu anmelden", "Mat.Danger"),
-            _ => cloud.IsConnected ? ("Cloud verbunden", "Mat.Success") : ("Mit MatCloud verbinden", (string?)null),
+            CloudState.Online => (F("Synchronisiert · {0}", "Synced · {0}", cloud.UserName), "Mat.Success"),
+            CloudState.Syncing => (T("Synchronisiere …", "Syncing …"), "Mat.Accent"),
+            CloudState.Connecting => (T("Verbinde …", "Connecting …"), "Mat.Accent"),
+            CloudState.Offline => (T("Cloud nicht erreichbar", "Cloud not reachable"), "Mat.Warning"),
+            CloudState.SignedOut => (T("Abgemeldet – neu anmelden", "Signed out – sign in again"), "Mat.Danger"),
+            _ => cloud.IsConnected ? (T("Cloud verbunden", "Cloud connected"), "Mat.Success") : (T("Mit MatCloud verbinden", "Connect to MatCloud"), (string?)null),
         };
         CloudDot.IsVisible = dot is not null;
         if (dot is not null)
@@ -607,7 +607,7 @@ public partial class MainWindow : MatWindow
             CloudDot.Use(Shape.FillProperty, dot);
         }
 
-        var tip = status.LastSync is { } last ? $"{status.Message} (zuletzt {last:HH:mm:ss})" : status.Message;
+        var tip = status.LastSync is { } last ? F("{0} (zuletzt {1:T})", "{0} (last {1:T})", status.Message, last) : status.Message;
         ToolTip.SetTip(CloudStatus, IsSidebarCollapsed ? $"{CloudText.Text}\n{tip}" : tip);
         AutomationProperties.SetName(CloudStatus, CloudText.Text);
     }

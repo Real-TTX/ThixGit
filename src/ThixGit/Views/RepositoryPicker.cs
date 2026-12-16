@@ -30,7 +30,7 @@ public sealed class RepositoryPicker : UserControl
     public int SearchThreshold { get; set; } = DefaultSearchThreshold;
 
     private readonly StackPanel _rows = new() { Spacing = 1 };
-    private readonly TextBlock _empty = RepoUi.Muted("Noch keine Repositories – füge eins hinzu oder klone eins.");
+    private readonly TextBlock _empty = RepoUi.Muted(T("Noch keine Repositories – füge eins hinzu oder klone eins.", "No repositories yet – add one or clone one."));
     private IReadOnlyList<RepositoryRecord> _all = [];
     private Dictionary<Guid, bool> _here = [];
     private Dictionary<Guid, string> _folders = [];
@@ -53,17 +53,17 @@ public sealed class RepositoryPicker : UserControl
                 button.Focus();
             }
         };
-        AutomationProperties.SetName(SearchBox, "Repositories suchen");
+        AutomationProperties.SetName(SearchBox, T("Repositories suchen", "Search repositories"));
         SearchBox.Margin = new Thickness(10, 10, 10, 6);
         _empty.Margin = new Thickness(16, 12);
         _empty.TextWrapping = TextWrapping.Wrap;
 
-        CloseButton = Action("x", "Repository schließen", () => CloseRequested?.Invoke(this, EventArgs.Empty));
-        ToolTip.SetTip(CloseButton, $"Das offene Repository schließen – nicht mehr beobachten, kein Abrufen im Hintergrund ({Ui.CommandKey.Name}+Umschalt+W)");
-        AddButton = Action("plus", "Repository hinzufügen …", () => AddRequested?.Invoke(this, EventArgs.Empty));
-        AddFolderButton = Action("folder", "Projektordner hinzufügen …", () => AddFolderRequested?.Invoke(this, EventArgs.Empty));
-        CloneNewButton = Action("download", "Klonen …", () => CloneRequested?.Invoke(this, null));
-        InitButton = Action("file-new", "Neues Repository …", () => InitRequested?.Invoke(this, EventArgs.Empty));
+        CloseButton = Action("x", T("Repository schließen", "Close repository"), () => CloseRequested?.Invoke(this, EventArgs.Empty));
+        ToolTip.SetTip(CloseButton, F("Das offene Repository schließen – nicht mehr beobachten, kein Abrufen im Hintergrund ({0}+Umschalt+W)", "Close the open repository – stop watching it, no fetch in the background ({0}+Shift+W)", Ui.CommandKey.Name));
+        AddButton = Action("plus", T("Repository hinzufügen …", "Add repository…"), () => AddRequested?.Invoke(this, EventArgs.Empty));
+        AddFolderButton = Action("folder", T("Projektordner hinzufügen …", "Add project folder…"), () => AddFolderRequested?.Invoke(this, EventArgs.Empty));
+        CloneNewButton = Action("download", T("Klonen …", "Clone…"), () => CloneRequested?.Invoke(this, null));
+        InitButton = Action("file-new", T("Neues Repository …", "New repository…"), () => InitRequested?.Invoke(this, EventArgs.Empty));
         var actions = new StackPanel
         {
             Spacing = 1,
@@ -74,7 +74,7 @@ public sealed class RepositoryPicker : UserControl
                 AddFolderButton,
                 CloneNewButton,
                 InitButton,
-                Action("list", "Repositories verwalten …", () => ManageRequested?.Invoke(this, EventArgs.Empty)),
+                Action("list", T("Repositories verwalten …", "Manage repositories…"), () => ManageRequested?.Invoke(this, EventArgs.Empty)),
                 CloseButton,
             },
         };
@@ -100,7 +100,7 @@ public sealed class RepositoryPicker : UserControl
         Content = new Border { Child = Card, Padding = new Thickness(24, 4, 24, 32) };
         ActualThemeVariantChanged += (_, _) => ApplyShadow();
         AttachedToVisualTree += (_, _) => ApplyShadow();
-        AutomationProperties.SetName(this, "Repository wählen");
+        AutomationProperties.SetName(this, T("Repository wählen", "Choose repository"));
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key == Key.Escape)
@@ -147,7 +147,7 @@ public sealed class RepositoryPicker : UserControl
         Card.BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 10, Blur = 30, Spread = -4, Color = shadow });
     }
 
-    public TextBox SearchBox { get; } = new TextBox { Watermark = "Repository suchen" }.Themed("MatSearchBox");
+    public TextBox SearchBox { get; } = new TextBox { Watermark = T("Repository suchen", "Search repository") }.Themed("MatSearchBox");
 
     /// <summary>The repositories listed now, in the order shown (after the search; tests).</summary>
     public IReadOnlyList<RepositoryRecord> Shown { get; private set; } = [];
@@ -193,7 +193,7 @@ public sealed class RepositoryPicker : UserControl
         if (!locked && AccessPolicy.IsNetworkDisabled)
         {
             CloneNewButton.IsEnabled = false;
-            ToolTip.SetTip(CloneNewButton, "Von deiner Organisation ausgeschaltet (Richtlinie DisableNetwork).");
+            ToolTip.SetTip(CloneNewButton, T("Von deiner Organisation ausgeschaltet (Richtlinie DisableNetwork).", "Turned off by your organization (policy DisableNetwork)."));
         }
         _all = RepositoryService.List()
             .OrderByDescending(record => record.IsFavorite)
@@ -266,18 +266,18 @@ public sealed class RepositoryPicker : UserControl
         }
 
         var titled = (favorites.Count > 0 ? 1 : 0) + byFolder.Count + (loose.Count > 0 ? 1 : 0) > 1 || byFolder.Count > 0;
-        Add(titled && favorites.Count > 0 ? "Favoriten" : null, null, favorites);
+        Add(titled && favorites.Count > 0 ? T("Favoriten", "Favorites") : null, null, favorites);
         foreach (var group in byFolder)
         {
             Add(_folders[group.Key], "folder", group);
         }
 
-        Add(titled && loose.Count > 0 ? (byFolder.Count > 0 ? "Ohne Projektordner" : "Zuletzt geöffnet") : null, null, loose);
+        Add(titled && loose.Count > 0 ? (byFolder.Count > 0 ? T("Ohne Projektordner", "Without project folder") : T("Zuletzt geöffnet", "Recently opened")) : null, null, loose);
         Sections = sections;
         Shown = [.. favorites, .. byFolder.SelectMany(group => group), .. loose]; // as listed: Enter opens the first row
 
         _empty.IsVisible = Shown.Count == 0;
-        _empty.Text = _all.Count == 0 ? "Noch keine Repositories – füge eins hinzu oder klone eins." : $"Kein Repository passt zu „{search}“.";
+        _empty.Text = _all.Count == 0 ? T("Noch keine Repositories – füge eins hinzu oder klone eins.", "No repositories yet – add one or clone one.") : F("Kein Repository passt zu „{0}“.", "No repository matches “{0}”.", search);
     }
 
     /// <summary>The name of the Projektordner that brought the repository (null: none, or it is gone).</summary>
@@ -306,7 +306,7 @@ public sealed class RepositoryPicker : UserControl
 
         var name = new TextBlock { Text = record.Name, FontWeight = current ? FontWeight.SemiBold : FontWeight.Medium, TextTrimming = TextTrimming.CharacterEllipsis }
             .Use(TextBlock.ForegroundProperty, "Mat.Text");
-        var detail = RepoUi.Faint(here && path is not null ? PathDisplay(path) : "Nicht auf diesem Computer");
+        var detail = RepoUi.Faint(here && path is not null ? PathDisplay(path) : T("Nicht auf diesem Computer", "Not on this computer"));
         var text = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { name, detail } };
         // a repository that is not here: its name dimmed – "Klonen …" in the accent, it is what a click does
         text.Opacity = icon.Opacity = here ? 1 : 0.6;
@@ -315,7 +315,7 @@ public sealed class RepositoryPicker : UserControl
         Grid.SetColumn(text, 1);
         grid.Children.Add(text);
         Control? right = !here
-            ? new Controls.IconLabel { Icon = "download", Text = "Klonen …", IconSize = 14, Spacing = 6, VerticalAlignment = VerticalAlignment.Center }
+            ? new Controls.IconLabel { Icon = "download", Text = T("Klonen …", "Clone…"), IconSize = 14, Spacing = 6, VerticalAlignment = VerticalAlignment.Center }
                 .Use(TextBlock.ForegroundProperty, "Mat.AccentText")
             : current && _currentBranch is { Length: > 0 } branch
                 ? new StackPanel
@@ -345,8 +345,8 @@ public sealed class RepositoryPicker : UserControl
             button.Use(BackgroundProperty, "Mat.AccentSoft");
         }
 
-        AutomationProperties.SetName(button, here ? record.Name : $"{record.Name} – nicht auf diesem Computer, klonen");
-        ToolTip.SetTip(button, here && path is not null ? PathDisplay(path) : $"{record.Name} liegt nicht auf diesem Computer – klonen");
+        AutomationProperties.SetName(button, here ? record.Name : F("{0} – nicht auf diesem Computer, klonen", "{0} – not on this computer, clone", record.Name));
+        ToolTip.SetTip(button, here && path is not null ? PathDisplay(path) : F("{0} liegt nicht auf diesem Computer – klonen", "{0} is not on this computer – clone", record.Name));
         button.Click += (_, _) => Choose(record);
         return button;
     }

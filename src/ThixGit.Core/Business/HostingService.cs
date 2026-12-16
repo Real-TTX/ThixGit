@@ -49,7 +49,7 @@ public static class HostingService
     public static async Task<IReadOnlyList<RemoteRepository>> RepositoriesAsync(Guid accountId, string? search, CancellationToken cancellationToken = default)
     {
         AccessPolicy.EnsureNetworkAllowed();
-        var account = AccountService.Get(accountId) ?? throw new BusinessException("Das Konto gibt es nicht mehr.");
+        var account = AccountService.Get(accountId) ?? throw new BusinessException(T("Das Konto gibt es nicht mehr.", "The account no longer exists."));
         var token = RequireToken(account);
         return await CallAsync(() => HostingClients.Create(account, token).RepositoriesAsync(search, cancellationToken));
     }
@@ -125,27 +125,27 @@ public static class HostingService
         var target = (input.TargetBranch ?? "").Trim();
         if (title.Length == 0)
         {
-            throw new BusinessException("Bitte gib einen Titel ein.", nameof(PullRequestInput.Title));
+            throw new BusinessException(T("Bitte gib einen Titel ein.", "Please enter a title."), nameof(PullRequestInput.Title));
         }
 
         if (title.Length > MaxTitleLength)
         {
-            throw new BusinessException($"Der Titel ist zu lang (höchstens {MaxTitleLength} Zeichen).", nameof(PullRequestInput.Title));
+            throw new BusinessException(F("Der Titel ist zu lang (höchstens {0} Zeichen).", "The title is too long (at most {0} characters).", MaxTitleLength), nameof(PullRequestInput.Title));
         }
 
         if (source.Length == 0)
         {
-            throw new BusinessException("Bitte wähle den Branch mit den Änderungen.", nameof(PullRequestInput.SourceBranch));
+            throw new BusinessException(T("Bitte wähle den Branch mit den Änderungen.", "Please choose the branch with the changes."), nameof(PullRequestInput.SourceBranch));
         }
 
         if (target.Length == 0)
         {
-            throw new BusinessException("Bitte wähle den Ziel-Branch.", nameof(PullRequestInput.TargetBranch));
+            throw new BusinessException(T("Bitte wähle den Ziel-Branch.", "Please choose the target branch."), nameof(PullRequestInput.TargetBranch));
         }
 
         if (source == target)
         {
-            throw new BusinessException("Quell- und Ziel-Branch sind derselbe.", nameof(PullRequestInput.TargetBranch));
+            throw new BusinessException(T("Quell- und Ziel-Branch sind derselbe.", "Source and target branch are the same."), nameof(PullRequestInput.TargetBranch));
         }
 
         return input with { Title = title, Description = input.Description ?? "", SourceBranch = source, TargetBranch = target };
@@ -153,10 +153,10 @@ public static class HostingService
 
     /// <summary>The account as it is now (the token is read by its id); deleted meanwhile → error.</summary>
     private static HostingAccount CurrentAccount(HostedRepository repo) =>
-        AccountService.Get(repo.Account.Id) ?? throw new BusinessException("Das Konto gibt es nicht mehr.");
+        AccountService.Get(repo.Account.Id) ?? throw new BusinessException(T("Das Konto gibt es nicht mehr.", "The account no longer exists."));
 
     private static string RequireToken(HostingAccount account) =>
-        AccountService.Token(account) ?? throw new BusinessException($"Für das Konto „{account.Name}“ ist auf diesem Computer kein Token gespeichert.", nameof(AccountInput.Token));
+        AccountService.Token(account) ?? throw new BusinessException(F("Für das Konto „{0}“ ist auf diesem Computer kein Token gespeichert.", "No token is saved on this computer for the account “{0}”.", account.Name), nameof(AccountInput.Token));
 
     private static async Task<T> CallAsync<T>(Func<Task<T>> call)
     {

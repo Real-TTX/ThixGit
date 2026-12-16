@@ -132,7 +132,7 @@ public static partial class GitService
         ArgumentNullException.ThrowIfNull(selection);
         if (diff.IsBinary || diff.IsTooLarge)
         {
-            throw new BusinessException("Bei binären oder sehr großen Dateien geht nur die ganze Datei.", "selection");
+            throw new BusinessException(T("Bei binären oder sehr großen Dateien geht nur die ganze Datei.", "Binary or very large files can only be taken as a whole."), "selection");
         }
 
         var patch = GitPatchBuilder.Build(diff, selection, reverse);
@@ -156,7 +156,7 @@ public static partial class GitService
         catch (GitException exception)
         {
             Log.Warning($"git apply of a selection in {diff.Path} failed: {exception.Details}");
-            throw new BusinessException("Die Auswahl passt nicht mehr zur Datei (sie hat sich inzwischen geändert). Lade die Ansicht neu und versuche es noch einmal.", "selection");
+            throw new BusinessException(T("Die Auswahl passt nicht mehr zur Datei (sie hat sich inzwischen geändert). Lade die Ansicht neu und versuche es noch einmal.", "The selection no longer matches the file (it has changed in the meantime). Reload the view and try again."), "selection");
         }
 
         RaiseChanged(root, RepositoryChangeKind.Status);
@@ -181,7 +181,7 @@ public static partial class GitService
             .FirstOrDefault(fields => fields.Length == 3 && fields[2] == "0");
         if (entry is null || !entry[1].StartsWith(expected, StringComparison.OrdinalIgnoreCase))
         {
-            throw new BusinessException("Die Auswahl passt nicht mehr zur Datei (sie hat sich inzwischen geändert). Lade die Ansicht neu und versuche es noch einmal.", "selection");
+            throw new BusinessException(T("Die Auswahl passt nicht mehr zur Datei (sie hat sich inzwischen geändert). Lade die Ansicht neu und versuche es noch einmal.", "The selection no longer matches the file (it has changed in the meantime). Reload the view and try again."), "selection");
         }
     }
 
@@ -209,23 +209,23 @@ public static partial class GitService
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.Message))
         {
-            throw new BusinessException("Bitte gib eine Commit-Nachricht ein.", "message");
+            throw new BusinessException(T("Bitte gib eine Commit-Nachricht ein.", "Please enter a commit message."), "message");
         }
 
         var status = await StatusAsync(root, cancellationToken);
         if (status.Conflicted.Count > 0)
         {
-            throw new BusinessException("Es gibt noch ungelöste Konflikte. Löse sie zuerst.", "message");
+            throw new BusinessException(T("Es gibt noch ungelöste Konflikte. Löse sie zuerst.", "There are still unresolved conflicts. Resolve them first."), "message");
         }
 
         if (request.Amend && status.HeadSha is null)
         {
-            throw new BusinessException("Es gibt noch keinen Commit, den du ändern könntest.", "message");
+            throw new BusinessException(T("Es gibt noch keinen Commit, den du ändern könntest.", "There is no commit yet that you could amend."), "message");
         }
 
         if (!request.Amend && !request.AllowEmpty && status.Staged.Count == 0 && status.Operation != RepositoryOperation.Merge)
         {
-            throw new BusinessException("Es sind keine Änderungen für den Commit vorgemerkt.", "message");
+            throw new BusinessException(T("Es sind keine Änderungen für den Commit vorgemerkt.", "No changes are staged for the commit."), "message");
         }
 
         var arguments = new List<string> { "commit", "-F", "-" };
@@ -251,12 +251,12 @@ public static partial class GitService
         {
             // the commit that finishes a merge: undo drops the whole merge (reset --keep) – a soft reset would leave its changes staged
             // without MERGE_HEAD, and the next commit would lose the second parent
-            UndoService.Record(root, new UndoAction(UndoKind.Merge, $"Merge abschließen „{subject}“", status.HeadSha, head, status.Branch, null, null, status.OperationDetail));
+            UndoService.Record(root, new UndoAction(UndoKind.Merge, F("Merge abschließen „{0}“", "Finish merge “{0}”", subject), status.HeadSha, head, status.Branch, null, null, status.OperationDetail));
         }
         else
         {
             UndoService.Record(root, new UndoAction(request.Amend ? UndoKind.Amend : UndoKind.Commit,
-                request.Amend ? $"Commit ändern „{subject}“" : $"Commit „{subject}“", status.HeadSha, head, status.Branch));
+                request.Amend ? F("Commit ändern „{0}“", "Amend commit “{0}”", subject) : F("Commit „{0}“", "Commit “{0}”", subject), status.HeadSha, head, status.Branch));
         }
 
         RaiseChanged(root, RepositoryChangeKind.All);
@@ -280,7 +280,7 @@ public static partial class GitService
         var list = (paths ?? []).Where(path => !string.IsNullOrWhiteSpace(path)).Select(path => path.Replace('\\', '/')).Distinct(StringComparer.Ordinal).ToList();
         if (list.Count == 0)
         {
-            throw new BusinessException("Bitte wähle mindestens eine Datei.", "paths");
+            throw new BusinessException(T("Bitte wähle mindestens eine Datei.", "Please choose at least one file."), "paths");
         }
 
         return list;

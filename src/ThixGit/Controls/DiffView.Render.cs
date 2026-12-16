@@ -89,12 +89,12 @@ public sealed partial class DiffView
     {
         var diff = _diff!;
         var (icon, title, text) = diff.IsBinary
-            ? ("file", "Binärdatei", "Für Binärdateien gibt es keine Textansicht.")
+            ? ("file", T("Binärdatei", "Binary file"), T("Für Binärdateien gibt es keine Textansicht.", "Binary files have no text view."))
             : diff.IsTooLarge
-                ? ("alert", "Zu groß für die Anzeige", "Die Änderung hat mehr als 5 MB oder 20 000 Zeilen.")
+                ? ("alert", T("Zu groß für die Anzeige", "Too large to show"), T("Die Änderung hat mehr als 5 MB oder 20 000 Zeilen.", "The change has more than 5 MB or 20,000 lines."))
                 : DiffRows.HasModeChange(diff)
-                    ? ("info", "Nur der Dateimodus hat sich geändert", $"{diff.OldMode} → {diff.NewMode}")
-                    : ("file-text", "Keine Textänderungen", diff.Kind == FileChangeKind.Added ? "Die Datei ist leer." : "Der Inhalt ist gleich geblieben.");
+                    ? ("info", T("Nur der Dateimodus hat sich geändert", "Only the file mode has changed"), $"{diff.OldMode} → {diff.NewMode}")
+                    : ("file-text", T("Keine Textänderungen", "No text changes"), diff.Kind == FileChangeKind.Added ? T("Die Datei ist leer.", "The file is empty.") : T("Der Inhalt ist gleich geblieben.", "The content is unchanged."));
         var titleText = paint.Label(title, paint.Text, 15, bold: true, maxWidth: Math.Max(40, view.Width - 48));
         var bodyText = paint.Label(text, paint.TextMuted, 13, maxWidth: Math.Max(40, view.Width - 48));
         var height = 36 + 14 + titleText.Height + 6 + bodyText.Height;
@@ -111,7 +111,7 @@ public sealed partial class DiffView
     {
         var diff = _diff!;
         paint.DrawIcon(context, "info", new Rect(14, y + 8, 14, 14), paint.TextMuted);
-        var text = paint.Label($"Dateimodus {diff.OldMode} → {diff.NewMode}", paint.TextMuted);
+        var text = paint.Label(F("Dateimodus {0} → {1}", "File mode {0} → {1}", diff.OldMode, diff.NewMode), paint.TextMuted);
         context.DrawText(text, new Point(36, y + (NoticeHeight - text.Height) / 2));
         context.DrawLine(paint.BorderPen, new Point(0, y + NoticeHeight - 0.5), new Point(ViewWidth, y + NoticeHeight - 0.5));
     }
@@ -205,17 +205,17 @@ public sealed partial class DiffView
         var buttons = new List<(DiffActions Action, string Icon, string Text)>();
         if (_actions.HasFlag(DiffActions.Stage))
         {
-            buttons.Add((DiffActions.Stage, "plus", withSelection ? "Auswahl stagen" : "Hunk stagen"));
+            buttons.Add((DiffActions.Stage, "plus", withSelection ? T("Auswahl stagen", "Stage selection") : T("Hunk stagen", "Stage hunk")));
         }
 
         if (_actions.HasFlag(DiffActions.Unstage))
         {
-            buttons.Add((DiffActions.Unstage, "minus", withSelection ? "Auswahl zurücknehmen" : "Hunk zurücknehmen"));
+            buttons.Add((DiffActions.Unstage, "minus", withSelection ? T("Auswahl zurücknehmen", "Unstage selection") : T("Hunk zurücknehmen", "Unstage hunk")));
         }
 
         if (_actions.HasFlag(DiffActions.Discard))
         {
-            buttons.Add((DiffActions.Discard, "undo", withSelection ? "Auswahl verwerfen" : "Verwerfen"));
+            buttons.Add((DiffActions.Discard, "undo", withSelection ? T("Auswahl verwerfen", "Discard selection") : T("Verwerfen", "Discard")));
         }
 
         var right = width - 10;
@@ -244,7 +244,7 @@ public sealed partial class DiffView
         if (withSelection)
         {
             var count = SelectedChangeCount;
-            var note = paint.Label(count == 1 ? "1 Zeile ausgewählt" : $"{count} Zeilen ausgewählt", paint.TextMuted, 12);
+            var note = paint.Label(count == 1 ? T("1 Zeile ausgewählt", "1 line selected") : F("{0} Zeilen ausgewählt", "{0} lines selected", count), paint.TextMuted, 12);
             if (right - note.Width - 8 > 160)
             {
                 context.DrawText(note, new Point(right - note.Width - 4, y + (HunkHeaderHeight - note.Height) / 2));
@@ -371,7 +371,7 @@ public sealed partial class DiffView
             if (line.Kind == DiffLineKind.NoNewlineAtEnd)
             {
                 paint.DrawIcon(context, "wrap-text", new Rect(x, y + 4, 12, 12), paint.TextFaint, 2);
-                var note = paint.Label("Kein Zeilenumbruch am Dateiende", paint.TextFaint, 12, italic: true);
+                var note = paint.Label(T("Kein Zeilenumbruch am Dateiende", "No newline at end of file"), paint.TextFaint, 12, italic: true);
                 context.DrawText(note, new Point(x + 18, y + (RowHeight - note.Height) / 2));
                 return;
             }

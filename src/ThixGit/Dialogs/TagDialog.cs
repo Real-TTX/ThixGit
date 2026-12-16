@@ -15,17 +15,17 @@ public sealed class TagDialog : RepositoryDialog
     private readonly MatDesktop.MatFormField _remoteField;
 
     public TagDialog(string root, string sha, string commitLabel, IReadOnlyList<string> remotes)
-        : base(root, "Tag erstellen", $"Der Tag markiert {commitLabel}.")
+        : base(root, T("Tag erstellen", "Create tag"), F("Der Tag markiert {0}.", "The tag marks {0}.", commitLabel))
     {
         Sha = sha;
         AutomationProperties.SetName(NameBox, "Name");
-        AutomationProperties.SetName(MessageBox, "Nachricht");
+        AutomationProperties.SetName(MessageBox, T("Nachricht", "Message"));
         AutomationProperties.SetName(RemoteBox, "Remote");
         MessageBox.AcceptsReturn = true;
         MessageBox.TextWrapping = TextWrapping.Wrap;
         MessageBox.MinHeight = 72;
-        AddField("Name", NameBox, "name", "z. B. v1.2.0");
-        AddField("Nachricht (optional)", MessageBox, "message", "Mit Nachricht wird es ein annotierter Tag (mit Autor und Datum).");
+        AddField("Name", NameBox, "name", T("z. B. v1.2.0", "e.g. v1.2.0"));
+        AddField(T("Nachricht (optional)", "Message (optional)"), MessageBox, "message", T("Mit Nachricht wird es ein annotierter Tag (mit Autor und Datum).", "With a message it becomes an annotated tag (with author and date)."));
         RemoteBox.ItemsSource = remotes;
         RemoteBox.SelectedIndex = remotes.Count > 0 ? 0 : -1;
         var canPush = remotes.Count > 0 && !AccessPolicy.IsNetworkDisabled;
@@ -34,17 +34,17 @@ public sealed class TagDialog : RepositoryDialog
         _remoteField = AddField("Remote", RemoteBox, "remote");
         _remoteField.IsVisible = false;
         PushBox.IsCheckedChanged += (_, _) => _remoteField.IsVisible = PushBox.IsChecked == true && remotes.Count > 1;
-        SetAccept("tag", "Tag erstellen");
+        SetAccept("tag", T("Tag erstellen", "Create tag"));
         FirstFocus = NameBox;
     }
 
     public string Sha { get; }
 
-    public TextBox NameBox { get; } = FormFields.TextBox("Name des Tags");
+    public TextBox NameBox { get; } = FormFields.TextBox(T("Name des Tags", "Tag name"));
 
-    public TextBox MessageBox { get; } = FormFields.TextBox("Wofür steht diese Version?");
+    public TextBox MessageBox { get; } = FormFields.TextBox(T("Wofür steht diese Version?", "What does this version stand for?"));
 
-    public CheckBox PushBox { get; } = Check("Gleich pushen", false);
+    public CheckBox PushBox { get; } = Check(T("Gleich pushen", "Push right away"), false);
 
     public ComboBox RemoteBox { get; } = new() { MinWidth = 200 };
 

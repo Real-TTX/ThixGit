@@ -33,7 +33,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
     private readonly Panel _graphHost = new();
     private readonly Grid _historyGrid;
     private readonly Panel _detailsHost = new();
-    private readonly TextBlock _emptyGraph = RepoUi.Muted("Noch keine Commits – committe im Tab „Änderungen“ die ersten Dateien.", small: false);
+    private readonly TextBlock _emptyGraph = RepoUi.Muted(T("Noch keine Commits – committe im Tab „Änderungen“ die ersten Dateien.", "No commits yet – commit the first files in the tab “Changes”."), small: false);
     private readonly StackPanel _wipDetails;
     private readonly TextBlock _wipText = RepoUi.Muted("", small: false);
     private readonly ContentTab _historyTab;
@@ -66,7 +66,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         _emptyGraph.IsVisible = false;
         _graphHost.Children.Add(_emptyGraph);
 
-        var toChanges = PageLayout.Button("edit", "Zu den Änderungen");
+        var toChanges = PageLayout.Button("edit", T("Zu den Änderungen", "Go to changes"));
         toChanges.HorizontalAlignment = HorizontalAlignment.Center;
         toChanges.Click += (_, _) => ShowChanges();
         _wipText.HorizontalAlignment = HorizontalAlignment.Center;
@@ -78,7 +78,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
             IsVisible = false,
             Children =
             {
-                new TextBlock { Text = "Nicht committete Änderungen", HorizontalAlignment = HorizontalAlignment.Center, FontWeight = Avalonia.Media.FontWeight.SemiBold }
+                new TextBlock { Text = T("Nicht committete Änderungen", "Uncommitted changes"), HorizontalAlignment = HorizontalAlignment.Center, FontWeight = Avalonia.Media.FontWeight.SemiBold }
                     .Use(TextBlock.FontSizeProperty, "Mat.FontSizeLg"),
                 _wipText,
                 toChanges,
@@ -107,7 +107,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
             Height = 5,
             MinHeight = 5,
         }.Use(GridSplitter.BackgroundProperty, "Mat.Surface2");
-        AutomationProperties.SetName(splitter, "Höhe der Commit-Details");
+        AutomationProperties.SetName(splitter, T("Höhe der Commit-Details", "Height of the commit details"));
         splitter.DragCompleted += (_, _) => RememberDetailsShare();
         Grid.SetRow(splitter, 1);
         _historyGrid.Children.Add(splitter);
@@ -119,10 +119,10 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         _historyGrid.Children.Add(_detailsHost);
 
         // ---- the tabs
-        _historyTab = Tabs.Add(new ContentTab(HistoryTabKey, "clock", "Verlauf", _historyGrid, isClosable: false));
-        _changesTab = Tabs.Add(new ContentTab(ChangesTabKey, "edit", "Änderungen", Changes, isClosable: false), select: false);
-        _historyTab.Tip = "Der Commit-Graph und der gewählte Commit";
-        _changesTab.Tip = "Die Arbeitskopie: stagen, committen";
+        _historyTab = Tabs.Add(new ContentTab(HistoryTabKey, "clock", T("Verlauf", "History"), _historyGrid, isClosable: false));
+        _changesTab = Tabs.Add(new ContentTab(ChangesTabKey, "edit", T("Änderungen", "Changes"), Changes, isClosable: false), select: false);
+        _historyTab.Tip = T("Der Commit-Graph und der gewählte Commit", "The commit graph and the chosen commit");
+        _changesTab.Tip = T("Die Arbeitskopie: stagen, committen", "The working tree: stage, commit");
         _historyTab.FocusTarget = () => Graph;
         _changesTab.FocusTarget = () => StagingPanel.ActiveFile is { Kind: var kind }
             ? kind switch { ChangeListKind.Staged => StagingPanel.Staged.List, ChangeListKind.Conflicted => StagingPanel.Conflicts.List, _ => StagingPanel.Unstaged.List }
@@ -661,11 +661,11 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
     {
         if (Graph.SelectedEntry is { Commit: { } commit })
         {
-            await Actions.CreateBranchAsync(commit.Sha, $"{commit.ShortSha} „{commit.Subject}“");
+            await Actions.CreateBranchAsync(commit.Sha, F("{0} „{1}“", "{0} “{1}”", commit.ShortSha, commit.Subject));
             return;
         }
 
-        await Actions.CreateBranchAsync("HEAD", CurrentBranch is null ? "HEAD" : $"„{CurrentBranch}“");
+        await Actions.CreateBranchAsync("HEAD", CurrentBranch is null ? "HEAD" : F("„{0}“", "“{0}”", CurrentBranch));
     }
 
     /// <summary>"Tag …" of the toolbar: at the commit selected in the graph, else at HEAD.</summary>
@@ -673,13 +673,13 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
     {
         if (Graph.SelectedEntry is { Commit: { } commit })
         {
-            await Actions.CreateTagAsync(commit.Sha, $"{commit.ShortSha} „{commit.Subject}“");
+            await Actions.CreateTagAsync(commit.Sha, F("{0} „{1}“", "{0} “{1}”", commit.ShortSha, commit.Subject));
             return;
         }
 
         if (Status?.HeadSha is { } head)
         {
-            await Actions.CreateTagAsync(head, CurrentBranch is null ? "HEAD" : $"„{CurrentBranch}“");
+            await Actions.CreateTagAsync(head, CurrentBranch is null ? "HEAD" : F("„{0}“", "“{0}”", CurrentBranch));
         }
     }
 
@@ -707,7 +707,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
 
         if (request.Amend)
         {
-            Message.Show("Amend committet – nicht automatisch gepusht: der geänderte Commit ersetzt einen, der vielleicht schon gepusht ist. Push bei Bedarf selbst (mit Force).", InfoSeverity.Info);
+            Message.Show(T("Amend committet – nicht automatisch gepusht: der geänderte Commit ersetzt einen, der vielleicht schon gepusht ist. Push bei Bedarf selbst (mit Force).", "Amend committed – not pushed automatically: the amended commit replaces one that may already be pushed. Push it yourself if needed (with force)."), InfoSeverity.Info);
             return;
         }
 
@@ -740,7 +740,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
         HistoryInspector.IsVisible = false;
         _wipDetails.IsVisible = true;
         var files = Status is { } status ? status.Staged.Concat(status.Unstaged).Concat(status.Conflicted).Select(file => file.Path).Distinct().Count() : 0;
-        _wipText.Text = files == 0 ? "Die Arbeitskopie ist sauber." : $"{Texts.Count(files, "Datei ist", "Dateien sind")} geändert – stagen und committen im Tab „Änderungen“.";
+        _wipText.Text = files == 0 ? T("Die Arbeitskopie ist sauber.", "The working tree is clean.") : F("{0} geändert – stagen und committen im Tab „Änderungen“.", "{0} changed – stage and commit in the tab “Changes”.", Texts.Count(files, T("Datei ist", "file is"), T("Dateien sind", "files are")));
     }
 
     private async Task ShowDetailsAsync(string sha, int color, bool force = false)
@@ -792,7 +792,7 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
     internal Task ShowComparisonAsync(string from, string to, IReadOnlyList<FileChange> files)
     {
         var title = $"{Short(from)} ↔ {Short(to)}";
-        var (inspector, _) = InspectorTab($"compare:{from}:{to}", "columns", title, $"Vergleich {title}");
+        var (inspector, _) = InspectorTab($"compare:{from}:{to}", "columns", title, F("Vergleich {0}", "Comparison {0}", title));
         return inspector.ShowComparisonAsync(from, to, files);
     }
 
@@ -915,11 +915,11 @@ public sealed partial class RepositoryView : UserControl, IThixGitPage
 
     /// <summary>The commits that changed a file, in a tab of its own ("login.js – Verlauf").</summary>
     public Task ShowFileHistoryAsync(string path) =>
-        ShowInPaneTabAsync($"history:{path}", "file-text", $"{RepoUi.SplitPath(path).Name} – Verlauf", path, pane => pane.ShowHistoryAsync(path));
+        ShowInPaneTabAsync($"history:{path}", "file-text", F("{0} – Verlauf", "{0} – History", RepoUi.SplitPath(path).Name), path, pane => pane.ShowHistoryAsync(path));
 
     /// <summary>Who wrote which line of a file, in a tab of its own ("login.js – Blame").</summary>
     public Task ShowBlameAsync(string path, string? sha) =>
-        ShowInPaneTabAsync($"blame:{path}:{sha}", "user", $"{RepoUi.SplitPath(path).Name} – Blame", sha is null ? path : $"{path} bei {Short(sha)}", pane => pane.ShowBlameAsync(path, sha));
+        ShowInPaneTabAsync($"blame:{path}:{sha}", "user", $"{RepoUi.SplitPath(path).Name} – Blame", sha is null ? path : F("{0} bei {1}", "{0} at {1}", path, Short(sha)), pane => pane.ShowBlameAsync(path, sha));
 
     private async Task ShowInPaneTabAsync(string key, string icon, string title, string tip, Func<DiffPane, Task> show)
     {

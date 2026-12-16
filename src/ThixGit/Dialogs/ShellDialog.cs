@@ -25,7 +25,7 @@ public abstract class ShellDialog : MatWindow
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
         this.Use(BackgroundProperty, "Mat.Surface");
-        PickFolder = Pickers.For(this, "Ordner wählen");
+        PickFolder = Pickers.For(this, T("Ordner wählen", "Choose folder"));
     }
 
     /// <summary>Picks a folder, starting at the given one (tests give their own; null = cancelled). Default: the system's folder dialog.</summary>
@@ -38,8 +38,11 @@ public abstract class ShellDialog : MatWindow
         new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 18) }.Themed("MatText.Muted");
 
     /// <summary>"Abbrechen" (Esc).</summary>
-    protected static Button CancelButton(string text = "Abbrechen") =>
-        PageLayout.Named(new Button { Content = new IconLabel { Icon = "x", Text = text }, IsCancel = true }, text);
+    protected static Button CancelButton(string? text = null)
+    {
+        text ??= T("Abbrechen", "Cancel");
+        return PageLayout.Named(new Button { Content = new IconLabel { Icon = "x", Text = text }, IsCancel = true }, text);
+    }
 
     /// <summary>A text box with a "Auswählen …" button at its right (a folder).</summary>
     protected static Grid WithPicker(TextBox box, Button pick)
@@ -68,18 +71,18 @@ public abstract class ShellDialog : MatWindow
     {
         var phase = progress.Phase switch
         {
-            "Receiving objects" => "Objekte empfangen",
-            "Resolving deltas" => "Deltas auflösen",
-            "Counting objects" => "Objekte zählen",
-            "Compressing objects" => "Objekte komprimieren",
-            "Enumerating objects" => "Objekte auflisten",
-            "Updating files" => "Dateien schreiben",
-            "Checking out files" => "Dateien auschecken",
-            "Writing objects" => "Objekte senden",
-            "" => "Verbinde …",
+            "Receiving objects" => T("Objekte empfangen", "Receiving objects"),
+            "Resolving deltas" => T("Deltas auflösen", "Resolving deltas"),
+            "Counting objects" => T("Objekte zählen", "Counting objects"),
+            "Compressing objects" => T("Objekte komprimieren", "Compressing objects"),
+            "Enumerating objects" => T("Objekte auflisten", "Enumerating objects"),
+            "Updating files" => T("Dateien schreiben", "Writing files"),
+            "Checking out files" => T("Dateien auschecken", "Checking out files"),
+            "Writing objects" => T("Objekte senden", "Sending objects"),
+            "" => T("Verbinde …", "Connecting …"),
             _ => progress.Phase,
         };
-        return progress.Percent is { } percent ? $"{phase} {percent} %" : phase;
+        return progress.Percent is { } percent ? F("{0} {1} %", "{0} {1}%", phase, percent) : phase;
     }
 
     /// <summary>Shows the dialog over its owner, or alone in the middle of the screen when ThixGit has no window open (tray).</summary>

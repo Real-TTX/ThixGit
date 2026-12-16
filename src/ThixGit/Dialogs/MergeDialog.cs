@@ -13,22 +13,22 @@ namespace ThixGit.Dialogs;
 public sealed class MergeDialog : RepositoryDialog
 {
     public MergeDialog(string root, string current, IReadOnlyList<string> branches, string? suggested = null)
-        : base(root, "Branch mergen", $"Holt die Commits eines Branches in „{current}“. Gibt es Konflikte, löst du sie im Tab „Änderungen“.")
+        : base(root, T("Branch mergen", "Merge branch"), F("Holt die Commits eines Branches in „{0}“. Gibt es Konflikte, löst du sie im Tab „Änderungen“.", "Brings the commits of a branch into “{0}”. If there are conflicts, you resolve them in the “Changes” tab.", current))
     {
         Current = current;
         AutomationProperties.SetName(BranchBox, "Branch");
-        AutomationProperties.SetName(ModeBox, "Art des Merges");
+        AutomationProperties.SetName(ModeBox, T("Art des Merges", "Kind of merge"));
         BranchBox.ItemsSource = branches;
         BranchBox.SelectedItem = suggested is not null && branches.Contains(suggested) ? suggested : branches.FirstOrDefault();
-        ModeBox.ItemsSource = new[] { "Fast-Forward, wenn möglich", "Nur Fast-Forward", "Immer einen Merge-Commit" };
+        ModeBox.ItemsSource = new[] { T("Fast-Forward, wenn möglich", "Fast-forward if possible"), T("Nur Fast-Forward", "Fast-forward only"), T("Immer einen Merge-Commit", "Always a merge commit") };
         ModeBox.SelectedIndex = 0;
         AddField("Branch", BranchBox, "source");
-        AddField("Art", ModeBox, "mode");
-        SetAccept("merge-cells", "Mergen");
+        AddField(T("Art", "Kind"), ModeBox, "mode");
+        SetAccept("merge-cells", T("Mergen", "Merge"));
         FirstFocus = BranchBox;
         if (branches.Count == 0)
         {
-            Message.Show("Es gibt keinen anderen Branch zum Mergen.", InfoSeverity.Info);
+            Message.Show(T("Es gibt keinen anderen Branch zum Mergen.", "There is no other branch to merge."), InfoSeverity.Info);
             AcceptButton.IsEnabled = false;
         }
     }
@@ -46,7 +46,7 @@ public sealed class MergeDialog : RepositoryDialog
     {
         if (BranchBox.SelectedItem is not string source)
         {
-            throw new BusinessException("Bitte wähle einen Branch.", "source");
+            throw new BusinessException(T("Bitte wähle einen Branch.", "Please choose a branch."), "source");
         }
 
         var mode = ModeBox.SelectedIndex switch

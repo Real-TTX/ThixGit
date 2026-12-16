@@ -7,7 +7,7 @@
   <Border Background="{DynamicResource Mat.Surface}">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="28,22" MaxWidth="640" HorizontalAlignment="Left" Spacing="18">
-        <TextBlock Text="Über ThixGit" Theme="{StaticResource MatText.PageTitle}" />
+        <TextBlock Text="{mat:T 'Über ThixGit', 'About ThixGit'}" Theme="{StaticResource MatText.PageTitle}" />
         <Border Theme="{StaticResource MatCard}" Padding="24">
           <StackPanel Spacing="18">
             <StackPanel Orientation="Horizontal" Spacing="18">
@@ -16,7 +16,7 @@
                 <TextBlock FontSize="{DynamicResource Mat.FontSize2xl}" FontWeight="SemiBold">
                   <Run Text="Thix" /><Run Text="Git" Foreground="{DynamicResource Mat.AccentText}" />
                 </TextBlock>
-                <TextBlock Text="Git-Client für Windows und macOS" Theme="{StaticResource MatText.Muted}" />
+                <TextBlock Text="{mat:T 'Git-Client für Windows und macOS', 'Git client for Windows and macOS'}" Theme="{StaticResource MatText.Muted}" />
                 <SelectableTextBlock x:Name="VersionText" FontSize="{DynamicResource Mat.FontSizeSm}" />
               </StackPanel>
             </StackPanel>
@@ -29,29 +29,29 @@
                   <TextBlock x:Name="UpdateText" Theme="{StaticResource MatText.Muted}" />
                 </StackPanel>
                 <Button Grid.Column="2" x:Name="UpdateButton" Click="OnUpdateClick" Margin="12,0,0,0" VerticalAlignment="Center">
-                  <controls:IconLabel x:Name="UpdateLabel" Icon="download" Text="Nach Updates suchen …" />
+                  <controls:IconLabel x:Name="UpdateLabel" Icon="download" Text="{mat:T 'Nach Updates suchen …', 'Check for updates …'}" />
                 </Button>
               </Grid>
             </Border>
             <TextBlock TextWrapping="Wrap" LineHeight="21"
-                       Text="ThixGit ist ein grafischer Git-Client im Stil von GitKraken: mehrere Repositories als Tabs, der farbige Commit-Graph mit Branches und Tags, Staging von Dateien, Hunks und Zeilen, Diff- und Konflikt-Ansicht, interaktives Rebase, Profile für deine Git-Identitäten und Konten bei GitHub, GitLab, Gitea und MatGit. Mit MatCloud hat jeder deiner Computer dieselbe Repository-Liste, dieselben Profile und Konten." />
+                       Text="{mat:T 'ThixGit ist ein grafischer Git-Client im Stil von GitKraken: mehrere Repositories als Tabs, der farbige Commit-Graph mit Branches und Tags, Staging von Dateien, Hunks und Zeilen, Diff- und Konflikt-Ansicht, interaktives Rebase, Profile für deine Git-Identitäten und Konten bei GitHub, GitLab, Gitea und MatGit. Mit MatCloud hat jeder deiner Computer dieselbe Repository-Liste, dieselben Profile und Konten.', 'ThixGit is a graphical Git client in the style of GitKraken: several repositories as tabs, the colored commit graph with branches and tags, staging of files, hunks and lines, diff and conflict views, interactive rebase, profiles for your Git identities and accounts at GitHub, GitLab, Gitea and MatGit. With MatCloud, each of your computers has the same repository list, the same profiles and accounts.'}" />
             <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
               <TextBlock Text="Build" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <TextBlock Grid.Column="1" x:Name="BuildText" Margin="0,3" />
               <TextBlock Grid.Row="1" Text="System" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <TextBlock Grid.Row="1" Grid.Column="1" x:Name="SystemText" Margin="0,3" TextWrapping="Wrap" />
-              <TextBlock Grid.Row="2" Text="Daten" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
+              <TextBlock Grid.Row="2" Text="{mat:T 'Daten', 'Data'}" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <SelectableTextBlock Grid.Row="2" Grid.Column="1" x:Name="DataText" Margin="0,3" TextWrapping="Wrap" />
             </Grid>
-            <TextBlock Text="© Matthias Schmoldt. Gestaltung und Symbole: MatDesign (Symbole: Lucide, ISC-Lizenz)." Theme="{StaticResource MatText.Faint}" />
+            <TextBlock Text="{mat:T '© Matthias Schmoldt. Gestaltung und Symbole: MatDesign (Symbole: Lucide, ISC-Lizenz).', '© Matthias Schmoldt. Design and icons: MatDesign (icons: Lucide, ISC license).'}" Theme="{StaticResource MatText.Faint}" />
           </StackPanel>
         </Border>
         <controls:ActionBar>
           <Button Click="OnGitHubClick">
-            <controls:IconLabel Icon="external" Text="Projekt auf GitHub" />
+            <controls:IconLabel Icon="external" Text="{mat:T 'Projekt auf GitHub', 'Project on GitHub'}" />
           </Button>
           <Button Click="OnBackClick">
-            <controls:IconLabel Icon="back" Text="Zu den Repositories" />
+            <controls:IconLabel Icon="back" Text="{mat:T 'Zu den Repositories', 'To the repositories'}" />
           </Button>
         </controls:ActionBar>
       </StackPanel>

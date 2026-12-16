@@ -267,7 +267,7 @@ public static class RepositoryFolderService
     public static void IgnoreRepository(Guid repositoryId)
     {
         AccessPolicy.EnsureConfigurationEditable();
-        var record = RepositoryService.Get(repositoryId) ?? throw new BusinessException("Das Repository gibt es nicht mehr.");
+        var record = RepositoryService.Get(repositoryId) ?? throw new BusinessException(T("Das Repository gibt es nicht mehr.", "The repository no longer exists."));
         var folders = List().OrderBy(folder => folder.Id == record.FolderId ? 0 : 1); // its own folder first
         foreach (var folder in folders)
         {
@@ -280,7 +280,7 @@ public static class RepositoryFolderService
             }
         }
 
-        throw new BusinessException("Das Repository liegt in keinem Projektordner.");
+        throw new BusinessException(T("Das Repository liegt in keinem Projektordner.", "The repository is not in any project folder."));
     }
 
     /// <summary>
@@ -434,7 +434,7 @@ public static class RepositoryFolderService
         var result = new FolderScanResult { FolderId = folder.Id, FolderName = folder.Name, IsBackground = background };
         if (folder.PathOn(computer) is not { } configured)
         {
-            return result with { Problem = "Der Projektordner ist auf diesem Computer nicht eingerichtet." };
+            return result with { Problem = T("Der Projektordner ist auf diesem Computer nicht eingerichtet.", "The project folder is not set up on this computer.") };
         }
 
         var root = RepositoryService.NormalizePath(configured);
@@ -442,7 +442,7 @@ public static class RepositoryFolderService
         if (!Directory.Exists(root))
         {
             // a drive unplugged, a folder renamed: nothing is marked or removed – that would empty the list
-            return result with { Problem = $"Den Ordner „{root}“ gibt es auf diesem Computer nicht (mehr)." };
+            return result with { Problem = F("Den Ordner „{0}“ gibt es auf diesem Computer nicht (mehr).", "The folder “{0}” does not exist on this computer (any more).", root) };
         }
 
         if (FolderWalker.IsRepository(root))
@@ -669,7 +669,7 @@ public static class RepositoryFolderService
     internal static Action<string>? CandidateReachedForTests { get; set; }
 
     /// <summary>The validation's and the scan's words for a project folder that is itself a repository.</summary>
-    internal const string RootIsRepositoryMessage = "Der Ordner ist selbst ein Repository – wähle den Ordner, in dem deine Repositories liegen.";
+    internal static string RootIsRepositoryMessage => T("Der Ordner ist selbst ein Repository – wähle den Ordner, in dem deine Repositories liegen.", "The folder is itself a repository – choose the folder your repositories are in.");
 
     // ---- watching --------------------------------------------------------------------------------------------------
 
@@ -836,7 +836,7 @@ public static class RepositoryFolderService
             root = GitService.FullFolderPath(input.LocalPath, nameof(RepositoryFolderInput.LocalPath));
             if (!Directory.Exists(root))
             {
-                throw new BusinessException("Den Ordner gibt es nicht.", nameof(RepositoryFolderInput.LocalPath));
+                throw new BusinessException(T("Den Ordner gibt es nicht.", "The folder does not exist."), nameof(RepositoryFolderInput.LocalPath));
             }
 
             if (FolderWalker.IsRepository(root))
@@ -849,7 +849,7 @@ public static class RepositoryFolderService
         }
         else if (requirePath)
         {
-            throw new BusinessException("Bitte wähle einen Ordner.", nameof(RepositoryFolderInput.LocalPath));
+            throw new BusinessException(T("Bitte wähle einen Ordner.", "Please choose a folder."), nameof(RepositoryFolderInput.LocalPath));
         }
 
         var name = input.Name.Trim();
@@ -862,40 +862,40 @@ public static class RepositoryFolderService
 
         if (name.Length == 0)
         {
-            throw new BusinessException("Bitte gib einen Namen ein.", nameof(RepositoryFolderInput.Name));
+            throw new BusinessException(T("Bitte gib einen Namen ein.", "Please enter a name."), nameof(RepositoryFolderInput.Name));
         }
 
         if (name.Length > MaxNameLength)
         {
-            throw new BusinessException($"Der Name ist zu lang (höchstens {MaxNameLength} Zeichen).", nameof(RepositoryFolderInput.Name));
+            throw new BusinessException(F("Der Name ist zu lang (höchstens {0} Zeichen).", "The name is too long (at most {0} characters).", MaxNameLength), nameof(RepositoryFolderInput.Name));
         }
 
         // the name is what the filter, the picker's sections and the notifications show: two alike could not be told apart
         if (List().FirstOrDefault(other => other.Id != id && string.Equals(other.Name.Trim(), name, StringComparison.CurrentCultureIgnoreCase)) is { } twin)
         {
-            throw new BusinessException($"Es gibt schon einen Projektordner „{twin.Name}“ – bitte wähle einen anderen Namen.", nameof(RepositoryFolderInput.Name));
+            throw new BusinessException(F("Es gibt schon einen Projektordner „{0}“ – bitte wähle einen anderen Namen.", "There already is a project folder “{0}” – please choose another name.", twin.Name), nameof(RepositoryFolderInput.Name));
         }
 
         if (input.Description.Length > MaxDescriptionLength)
         {
-            throw new BusinessException($"Die Beschreibung ist zu lang (höchstens {MaxDescriptionLength} Zeichen).", nameof(RepositoryFolderInput.Description));
+            throw new BusinessException(F("Die Beschreibung ist zu lang (höchstens {0} Zeichen).", "The description is too long (at most {0} characters).", MaxDescriptionLength), nameof(RepositoryFolderInput.Description));
         }
 
         var group = input.Group is null ? name : input.Group.Trim();
         if (group.Length > MaxGroupLength)
         {
-            throw new BusinessException($"Die Gruppe ist zu lang (höchstens {MaxGroupLength} Zeichen).", nameof(RepositoryFolderInput.Group));
+            throw new BusinessException(F("Die Gruppe ist zu lang (höchstens {0} Zeichen).", "The group is too long (at most {0} characters).", MaxGroupLength), nameof(RepositoryFolderInput.Group));
         }
 
         if (input.ScanDepth is < RepositoryFolder.MinScanDepth or > RepositoryFolder.MaxScanDepth)
         {
-            throw new BusinessException($"Die Suchtiefe muss zwischen {RepositoryFolder.MinScanDepth} und {RepositoryFolder.MaxScanDepth} Ebenen liegen.",
+            throw new BusinessException(F("Die Suchtiefe muss zwischen {0} und {1} Ebenen liegen.", "The scan depth must be between {0} and {1} levels.", RepositoryFolder.MinScanDepth, RepositoryFolder.MaxScanDepth),
                 nameof(RepositoryFolderInput.ScanDepth));
         }
 
         if (input.ProfileId is { } profileId && ProfileService.Get(profileId) is null)
         {
-            throw new BusinessException("Das Profil gibt es nicht mehr.", nameof(RepositoryFolderInput.ProfileId));
+            throw new BusinessException(T("Das Profil gibt es nicht mehr.", "The profile no longer exists."), nameof(RepositoryFolderInput.ProfileId));
         }
 
         return new ValidFolder(input with { Name = name }, root, ValidateExcludes(input.Excludes),
@@ -916,17 +916,17 @@ public static class RepositoryFolderService
             var otherRoot = RepositoryService.NormalizePath(path);
             if (string.Equals(otherRoot, root, PathComparison))
             {
-                throw new BusinessException($"Dieser Ordner ist schon ein Projektordner („{other.Name}“).", nameof(RepositoryFolderInput.LocalPath));
+                throw new BusinessException(F("Dieser Ordner ist schon ein Projektordner („{0}“).", "This folder already is a project folder (“{0}”).", other.Name), nameof(RepositoryFolderInput.LocalPath));
             }
 
             if (IsSameOrInside(root, otherRoot))
             {
-                throw new BusinessException($"Der Ordner liegt in einem anderen Projektordner („{other.Name}“).", nameof(RepositoryFolderInput.LocalPath));
+                throw new BusinessException(F("Der Ordner liegt in einem anderen Projektordner („{0}“).", "The folder is inside another project folder (“{0}”).", other.Name), nameof(RepositoryFolderInput.LocalPath));
             }
 
             if (IsSameOrInside(otherRoot, root))
             {
-                throw new BusinessException($"Der Ordner enthält schon einen Projektordner („{other.Name}“).", nameof(RepositoryFolderInput.LocalPath));
+                throw new BusinessException(F("Der Ordner enthält schon einen Projektordner („{0}“).", "The folder already contains a project folder (“{0}”).", other.Name), nameof(RepositoryFolderInput.LocalPath));
             }
         }
     }
@@ -945,12 +945,12 @@ public static class RepositoryFolderService
 
             if (pattern.Length > MaxPatternLength)
             {
-                throw new BusinessException($"Ein Ausschluss ist zu lang (höchstens {MaxPatternLength} Zeichen).", nameof(RepositoryFolderInput.Excludes));
+                throw new BusinessException(F("Ein Ausschluss ist zu lang (höchstens {0} Zeichen).", "An exclusion is too long (at most {0} characters).", MaxPatternLength), nameof(RepositoryFolderInput.Excludes));
             }
 
             if (pattern is "." or ".." || pattern.Any(character => character is '/' or '\\' || char.IsControl(character)))
             {
-                throw new BusinessException($"„{pattern}“ ist kein gültiger Ordnername (ohne / und \\, * und ? als Platzhalter).", nameof(RepositoryFolderInput.Excludes));
+                throw new BusinessException(F("„{0}“ ist kein gültiger Ordnername (ohne / und \\, * und ? als Platzhalter).", "“{0}” is not a valid folder name (without / and \\, * and ? as wildcards).", pattern), nameof(RepositoryFolderInput.Excludes));
             }
 
             if (!valid.Contains(pattern, StringComparer.OrdinalIgnoreCase))
@@ -961,7 +961,7 @@ public static class RepositoryFolderService
 
         if (valid.Count > MaxExcludes)
         {
-            throw new BusinessException($"Zu viele Ausschlüsse (höchstens {MaxExcludes}).", nameof(RepositoryFolderInput.Excludes));
+            throw new BusinessException(F("Zu viele Ausschlüsse (höchstens {0}).", "Too many exclusions (at most {0}).", MaxExcludes), nameof(RepositoryFolderInput.Excludes));
         }
 
         return valid;
@@ -982,7 +982,7 @@ public static class RepositoryFolderService
             var segments = relative.Split('/');
             if (Path.IsPathRooted(relative) || relative.Contains(':') || segments.Any(segment => segment is "" or "." or "..") || relative.Any(char.IsControl))
             {
-                throw new BusinessException($"„{raw}“ ist kein Pfad innerhalb des Projektordners.", nameof(RepositoryFolderInput.Ignored));
+                throw new BusinessException(F("„{0}“ ist kein Pfad innerhalb des Projektordners.", "“{0}” is not a path inside the project folder.", raw), nameof(RepositoryFolderInput.Ignored));
             }
 
             if (!valid.Contains(relative, PathComparer))
@@ -1059,7 +1059,7 @@ public static class RepositoryFolderService
         return parent.EndsWith('/') || parent.EndsWith('\\') || path[parent.Length] is '/' or '\\';
     }
 
-    private static BusinessException NotFound() => new("Den Projektordner gibt es nicht mehr.");
+    private static BusinessException NotFound() => new(T("Den Projektordner gibt es nicht mehr.", "The project folder no longer exists."));
 }
 
 /// <summary>
@@ -1134,7 +1134,7 @@ internal static class FolderWalker
             }
             catch (Exception exception) when (exception is UnauthorizedAccessException or IOException or SecurityException)
             {
-                errors.Add(new FolderScanError(path, "Der Ordner kann nicht gelesen werden."));
+                errors.Add(new FolderScanError(path, T("Der Ordner kann nicht gelesen werden.", "The folder cannot be read.")));
                 return;
             }
 
@@ -1184,7 +1184,7 @@ internal static class FolderWalker
     }
 
     /// <summary>The error of a link whose real folder lies outside the project folder.</summary>
-    internal const string LinkOutsideMessage = "Die Verknüpfung führt aus dem Projektordner hinaus – ThixGit folgt ihr nicht.";
+    internal static string LinkOutsideMessage => T("Die Verknüpfung führt aus dem Projektordner hinaus – ThixGit folgt ihr nicht.", "The link leads out of the project folder – ThixGit does not follow it.");
 
     /// <summary>Whether a folder name matches one of the patterns ('*' and '?', case ignored).</summary>
     public static bool IsExcluded(string name, IReadOnlyList<string> excludes) =>

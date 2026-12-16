@@ -24,6 +24,12 @@ internal static partial class Snapshot
     /// <summary>"--language en" draws the pictures in English (German without it).</summary>
     public const string LanguageArgument = "--language";
 
+    /// <summary>The tests' look at every window right before it is drawn into its picture (LanguageTests: no German text in English).</summary>
+    internal static Action<TopLevel, string>? DrawnForTests { get; set; }
+
+    /// <summary>The tests' look at the sample once it is registered (LanguageTests collects its words as data).</summary>
+    internal static Action<SampleRepositories>? SampleForTests { get; set; }
+
     /// <summary>What every picture shows as version, channel and computer.</summary>
     public const string Version = "1.0.0";
 
@@ -131,6 +137,7 @@ internal static partial class Snapshot
         using (var sample = Wait(SampleRepositories.CreateAsync(Path.Combine(AppPaths.DataDirectory, "sample"))))
         {
             Wait(sample.RegisterAsync());
+            SampleForTests?.Invoke(sample);
             foreach (var theme in Themes)
             {
                 Application.Current.RequestedThemeVariant = theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
@@ -195,10 +202,11 @@ internal static partial class Snapshot
                 return;
             }
 
-            run.Progress.Report(new MatSetupReport($"Installiere ThixGit nach {ProgramFolder}", MatSetupStepState.Done));
-            run.Progress.Report(new MatSetupReport("Programmdatei kopiert", MatSetupStepState.Done));
-            run.Progress.Report(new MatSetupReport("Startmenü-Eintrag angelegt", MatSetupStepState.Done));
-            run.Progress.Report(new MatSetupReport("Autostart bei der Windows-Anmeldung eingerichtet", MatSetupStepState.Running, 65));
+            // the same words as InstallService's progress
+            run.Progress.Report(new MatSetupReport(F("Installiere ThixGit nach {0}", "Installing ThixGit to {0}", ProgramFolder), MatSetupStepState.Done));
+            run.Progress.Report(new MatSetupReport(T("Programmdatei kopiert", "Program file copied"), MatSetupStepState.Done));
+            run.Progress.Report(new MatSetupReport(T("Startmenü-Eintrag angelegt", "Start menu entry created"), MatSetupStepState.Done));
+            run.Progress.Report(new MatSetupReport(T("Autostart bei der Windows-Anmeldung eingerichtet", "Autostart at Windows sign-in set up"), MatSetupStepState.Running, 65));
             await hold.Task;
         });
         window.Show();
@@ -341,7 +349,8 @@ internal static partial class Snapshot
         Save(window, folder, $"main-about-{theme}.png", report);
 
         // No git on this computer: "Git einrichten" instead of everything (with a typical reason instead of this machine's).
-        window.GitSetupPage.ReasonOverride = "Git wurde auf diesem Computer nicht gefunden (PATH, C:\\Program Files\\Git, MinGit von ThixGit).";
+        window.GitSetupPage.ReasonOverride = T("Git wurde auf diesem Computer nicht gefunden (PATH, C:\\Program Files\\Git, MinGit von ThixGit).",
+            "Git was not found on this computer (PATH, C:\\Program Files\\Git, ThixGit’s MinGit).");
         window.ApplyGitInstallation(null);
         window.ShowRepositories();
         Settle(window, waitLonger: true);
@@ -579,9 +588,11 @@ internal static partial class Snapshot
     /// <summary>The question before something that cannot be undone (one code base for every confirmation).</summary>
     private static void RenderDialogs(string folder, string theme, SnapshotReport report)
     {
-        var confirm = Dialogs.ConfirmDialog.Create("Von der Cloud abmelden?",
-            "Dieser Computer wird aus deinem Cloud-Konto entfernt und gleicht nicht mehr ab. Deine Daten auf diesem Computer bleiben erhalten.",
-            "Abmelden", isDestructive: true);
+        // the same question as Einstellungen › Cloud › Abmelden
+        var confirm = Dialogs.ConfirmDialog.Create(T("Von der Cloud abmelden?", "Sign out of the cloud?"),
+            T("Dieser Computer wird aus deinem Cloud-Konto entfernt und gleicht nicht mehr ab. Deine Daten auf diesem Computer bleiben erhalten.",
+                "This computer is removed from your cloud account and no longer syncs. Your data on this computer is kept."),
+            T("Abmelden", "Sign out"), isDestructive: true);
         confirm.Show();
         Settle(confirm, waitLonger: true);
         Save(confirm, folder, $"dialog-confirm-{theme}.png", report);
@@ -591,7 +602,8 @@ internal static partial class Snapshot
 
     private static void RenderToast(string folder, string theme, SnapshotReport report)
     {
-        var toast = MatNotification.Show("Mit der MatCloud verbunden", "ThixGit gleicht deine Repository-Liste, Profile und Konten jetzt mit der MatCloud ab.");
+        var toast = MatNotification.Show(T("Mit der MatCloud verbunden", "Connected to MatCloud"),
+            T("ThixGit gleicht deine Repository-Liste, Profile und Konten jetzt mit der MatCloud ab.", "ThixGit now syncs your repository list, profiles and accounts with MatCloud."));
         Settle(toast);
         Save(toast, folder, $"toast-{theme}.png", report);
         toast.Close();
@@ -671,6 +683,7 @@ internal static partial class Snapshot
             topLevel.UpdateLayout();
         }
 
+        DrawnForTests?.Invoke(topLevel, name);
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         // "using" keeps the bitmap alive until Skia has encoded it (otherwise the finalizer may free its pixels mid-encode) and frees it right after
         using var frame = topLevel.CaptureRenderedFrame() ?? throw new InvalidOperationException($"{name}: no frame was rendered");

@@ -61,8 +61,8 @@ public sealed class ContentTab
             VerticalContentAlignment = VerticalAlignment.Center,
             IsVisible = isClosable,
         }.Themed("MatButton.Icon");
-        ToolTip.SetTip(CloseButton, $"Schließen ({Ui.CommandKey.Name}+W)");
-        AutomationProperties.SetName(CloseButton, $"{title} schließen");
+        ToolTip.SetTip(CloseButton, F("Schließen ({0}+W)", "Close ({0}+W)", Ui.CommandKey.Name));
+        AutomationProperties.SetName(CloseButton, F("{0} schließen", "Close {0}", title));
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center, Children = { _icon, _title, _badge, CloseButton } };
         Header = new Border
         {
@@ -102,7 +102,7 @@ public sealed class ContentTab
             _titleValue = value;
             _title.Text = value;
             AutomationProperties.SetName(Header, Badge is { Length: > 0 } badge ? $"{value} ({badge})" : value);
-            AutomationProperties.SetName(CloseButton, $"{value} schließen");
+            AutomationProperties.SetName(CloseButton, F("{0} schließen", "Close {0}", value));
         }
     }
 

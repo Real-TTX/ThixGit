@@ -71,7 +71,7 @@ public sealed class MainNav : Border
         dock.Children.Add(bottom);
         dock.Children.Add(_scroll);
         Child = dock;
-        AutomationProperties.SetName(this, "Menü");
+        AutomationProperties.SetName(this, T("Menü", "Menu"));
         Refresh();
     }
 

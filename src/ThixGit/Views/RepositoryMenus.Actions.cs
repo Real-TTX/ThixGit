@@ -122,7 +122,7 @@ internal sealed class RepositoryActions
     {
         if (IsWriting)
         {
-            _view.Message.Show("Es läuft schon ein Vorgang – warte, bis er fertig ist.", InfoSeverity.Info);
+            _view.Message.Show(T("Es läuft schon ein Vorgang – warte, bis er fertig ist.", "Something is already running – wait until it’s done."), InfoSeverity.Info);
             return false;
         }
 
@@ -148,7 +148,7 @@ internal sealed class RepositoryActions
     {
         if (network && _running is not null)
         {
-            _view.Message.Show("Es läuft schon ein Vorgang – warte, bis er fertig ist, oder brich ihn ab.", InfoSeverity.Info);
+            _view.Message.Show(T("Es läuft schon ein Vorgang – warte, bis er fertig ist, oder brich ihn ab.", "Something is already running – wait until it’s done, or cancel it."), InfoSeverity.Info);
             return false;
         }
 
@@ -181,7 +181,7 @@ internal sealed class RepositoryActions
         }
         catch (OperationCanceledException)
         {
-            _view.Message.Show($"{label}: abgebrochen.", InfoSeverity.Info);
+            _view.Message.Show(F("{0}: abgebrochen.", "{0}: canceled.", label), InfoSeverity.Info);
             return false;
         }
         catch (Exception exception)
@@ -223,26 +223,26 @@ internal sealed class RepositoryActions
         if (result.HasConflicts)
         {
             _view.SelectWorkInProgressAfterRefresh();
-            _view.Message.Show($"{label}: Es gibt Konflikte. Lös sie im Tab „Änderungen“ unter „Konflikte“, dann „Fortsetzen“ – oder brich ab.", InfoSeverity.Warning);
+            _view.Message.Show(F("{0}: Es gibt Konflikte. Lös sie im Tab „Änderungen“ unter „Konflikte“, dann „Fortsetzen“ – oder brich ab.", "{0}: There are conflicts. Resolve them in the tab “Changes” under “Conflicts”, then “Continue” – or cancel.", label), InfoSeverity.Warning);
         }
         else if (!result.Success)
         {
             _view.SelectWorkInProgressAfterRefresh();
-            _view.Message.Show($"{label} ist stehen geblieben – sieh dir die Arbeitskopie an, dann „Fortsetzen“ oder „Überspringen“.", InfoSeverity.Warning, result.Output);
+            _view.Message.Show(F("{0} ist stehen geblieben – sieh dir die Arbeitskopie an, dann „Fortsetzen“ oder „Überspringen“.", "{0} has stopped – look at the working tree, then “Continue” or “Skip”.", label), InfoSeverity.Warning, result.Output);
         }
     }
 
     private static string Phase(string phase) => phase switch
     {
-        "Receiving objects" => "Objekte empfangen",
-        "Resolving deltas" => "Deltas auflösen",
-        "Counting objects" => "Objekte zählen",
-        "Compressing objects" => "Objekte komprimieren",
-        "Writing objects" => "Objekte schreiben",
-        "Enumerating objects" => "Objekte aufzählen",
-        "Unpacking objects" => "Objekte entpacken",
-        "Updating files" => "Dateien aktualisieren",
-        "" => "läuft",
+        "Receiving objects" => T("Objekte empfangen", "Receiving objects"),
+        "Resolving deltas" => T("Deltas auflösen", "Resolving deltas"),
+        "Counting objects" => T("Objekte zählen", "Counting objects"),
+        "Compressing objects" => T("Objekte komprimieren", "Compressing objects"),
+        "Writing objects" => T("Objekte schreiben", "Writing objects"),
+        "Enumerating objects" => T("Objekte aufzählen", "Enumerating objects"),
+        "Unpacking objects" => T("Objekte entpacken", "Unpacking objects"),
+        "Updating files" => T("Dateien aktualisieren", "Updating files"),
+        "" => T("läuft", "running"),
         _ => phase,
     };
 
@@ -250,18 +250,18 @@ internal sealed class RepositoryActions
 
     // ---- undo -------------------------------------------------------------------------------------------------------
 
-    public Task UndoAsync() => RunAsync("Rückgängig", token => UndoService.UndoAsync(Root, token));
+    public Task UndoAsync() => RunAsync(T("Rückgängig", "Undo"), token => UndoService.UndoAsync(Root, token));
 
-    public Task RedoAsync() => RunAsync("Wiederholen", token => UndoService.RedoAsync(Root, token));
+    public Task RedoAsync() => RunAsync(T("Wiederholen", "Redo"), token => UndoService.RedoAsync(Root, token));
 
     // ---- remotes ----------------------------------------------------------------------------------------------------
 
-    public Task FetchAsync() => RunAsync("Abrufen", (token, progress) => GitService.FetchAsync(Root, null, prune: SettingsService.Get().PruneOnFetch, progress, token), network: true);
+    public Task FetchAsync() => RunAsync(T("Abrufen", "Fetch"), (token, progress) => GitService.FetchAsync(Root, null, prune: SettingsService.Get().PruneOnFetch, progress, token), network: true);
 
     public Task PullAsync(PullMode mode) => RunResultAsync(mode switch
     {
-        PullMode.Rebase => "Pull (Rebase)",
-        PullMode.FastForwardOnly => "Pull (Fast-Forward)",
+        PullMode.Rebase => T("Pull (Rebase)", "Pull (rebase)"),
+        PullMode.FastForwardOnly => T("Pull (Fast-Forward)", "Pull (fast-forward)"),
         _ => "Pull",
     }, (token, progress) => GitService.PullAsync(Root, mode, progress, token), network: true);
 
@@ -271,7 +271,7 @@ internal sealed class RepositoryActions
         var status = _view.Status;
         if (status?.Branch is not { } branch)
         {
-            _view.Message.Show("Es ist kein Branch ausgecheckt (losgelöster HEAD) – erstelle zuerst einen Branch.", InfoSeverity.Info);
+            _view.Message.Show(T("Es ist kein Branch ausgecheckt (losgelöster HEAD) – erstelle zuerst einen Branch.", "No branch is checked out (detached HEAD) – create a branch first."), InfoSeverity.Info);
             return;
         }
 
@@ -296,9 +296,9 @@ internal sealed class RepositoryActions
             return;
         }
 
-        if (request.ForceWithLease && !await Confirm("Erzwungen pushen?",
-                $"„{branch}“ ersetzt den Branch „{request.RemoteBranch ?? branch}“ auf „{request.Remote}“. Commits, die nur dort liegen, gehen dort verloren.",
-                "Erzwungen pushen", true))
+        if (request.ForceWithLease && !await Confirm(T("Erzwungen pushen?", "Force push?"),
+                F("„{0}“ ersetzt den Branch „{1}“ auf „{2}“. Commits, die nur dort liegen, gehen dort verloren.", "“{0}” replaces the branch “{1}” on “{2}”. Commits that exist only there will be lost there.", branch, request.RemoteBranch ?? branch, request.Remote),
+                T("Erzwungen pushen", "Force push"), true))
         {
             return;
         }
@@ -306,7 +306,7 @@ internal sealed class RepositoryActions
         await PushAsync(request);
     }
 
-    private Task PushAsync(PushRequest request) => RunAsync(request.ForceWithLease ? "Push (erzwungen)" : "Push", async (token, progress) =>
+    private Task PushAsync(PushRequest request) => RunAsync(request.ForceWithLease ? T("Push (erzwungen)", "Push (force)") : "Push", async (token, progress) =>
     {
         try
         {
@@ -314,18 +314,19 @@ internal sealed class RepositoryActions
         }
         catch (GitException exception) when (exception.IsRejected)
         {
-            _view.Message.Show("Der Push wurde abgelehnt: Auf dem Remote gibt es Commits, die du noch nicht hast. Hol sie zuerst (Pull) – oder pushe "
-                               + "über „Push …“ im Menü des Branches erzwungen.", InfoSeverity.Warning, exception.Details);
+            _view.Message.Show(T("Der Push wurde abgelehnt: Auf dem Remote gibt es Commits, die du noch nicht hast. Hol sie zuerst (Pull) – oder pushe "
+                               + "über „Push …“ im Menü des Branches erzwungen.", "The push was rejected: the remote has commits you don’t have yet. Get them first (pull) – or force push "
+                               + "with “Push…” in the branch’s menu."), InfoSeverity.Warning, exception.Details);
         }
     }, network: true);
 
     public Task PushTagAsync(string remote, string tag) =>
-        RunAsync($"Tag „{tag}“ pushen", (token, progress) => GitService.PushTagAsync(Root, remote, tag, progress, token), network: true);
+        RunAsync(F("Tag „{0}“ pushen", "Push tag “{0}”", tag), (token, progress) => GitService.PushTagAsync(Root, remote, tag, progress, token), network: true);
 
     // ---- branches, tags, commits --------------------------------------------------------------------------------------
 
     public Task CheckoutAsync(string target, string? display = null) =>
-        RunAsync($"Checkout von „{display ?? target}“", token => GitService.CheckoutAsync(Root, target, token));
+        RunAsync(F("Checkout von „{0}“", "Checkout of “{0}”", display ?? target), token => GitService.CheckoutAsync(Root, target, token));
 
     public async Task CreateBranchAsync(string startPoint, string startLabel)
     {
@@ -362,72 +363,72 @@ internal sealed class RepositoryActions
     }
 
     public Task SetUpstreamAsync(string branch, string? upstream) =>
-        RunAsync(upstream is null ? "Upstream entfernen" : "Upstream setzen", token => GitService.SetUpstreamAsync(Root, branch, upstream, token));
+        RunAsync(upstream is null ? T("Upstream entfernen", "Remove upstream") : T("Upstream setzen", "Set upstream"), token => GitService.SetUpstreamAsync(Root, branch, upstream, token));
 
     public async Task DeleteBranchAsync(string branch)
     {
-        if (!await Confirm("Branch löschen?", $"Der lokale Branch „{branch}“ wird gelöscht. „Rückgängig“ stellt ihn wieder her.", "Löschen", true))
+        if (!await Confirm(T("Branch löschen?", "Delete branch?"), F("Der lokale Branch „{0}“ wird gelöscht. „Rückgängig“ stellt ihn wieder her.", "The local branch “{0}” will be deleted. “Undo” brings it back.", branch), T("Löschen", "Delete"), true))
         {
             return;
         }
 
         var notMerged = false;
-        await RunAsync($"Branch „{branch}“ löschen", async token =>
+        await RunAsync(F("Branch „{0}“ löschen", "Delete branch “{0}”", branch), async token =>
         {
             try
             {
                 await GitService.DeleteBranchAsync(Root, branch, force: false, token);
             }
-            catch (BusinessException exception) when (exception.Message.Contains("erzwungen", StringComparison.Ordinal))
+            catch (BusinessException exception) when (exception.Message.Contains(T("erzwungen", "force"), StringComparison.OrdinalIgnoreCase))
             {
                 notMerged = true;
             }
         });
-        if (notMerged && await Confirm("Trotzdem löschen?",
-                $"„{branch}“ ist nicht vollständig zusammengeführt: Seine Commits sind auf keinem anderen Branch. Gelöscht findest du sie nur noch über „Rückgängig“ oder das Reflog.",
-                "Trotzdem löschen", true))
+        if (notMerged && await Confirm(T("Trotzdem löschen?", "Delete anyway?"),
+                F("„{0}“ ist nicht vollständig zusammengeführt: Seine Commits sind auf keinem anderen Branch. Gelöscht findest du sie nur noch über „Rückgängig“ oder das Reflog.", "“{0}” is not fully merged: its commits are on no other branch. Once it’s deleted, you’ll find them only through “Undo” or the reflog.", branch),
+                T("Trotzdem löschen", "Delete anyway"), true))
         {
-            await RunAsync($"Branch „{branch}“ löschen", token => GitService.DeleteBranchAsync(Root, branch, force: true, token));
+            await RunAsync(F("Branch „{0}“ löschen", "Delete branch “{0}”", branch), token => GitService.DeleteBranchAsync(Root, branch, force: true, token));
         }
     }
 
     public async Task DeleteRemoteBranchAsync(string remote, string branch)
     {
-        if (await Confirm("Branch auf dem Remote löschen?",
-                $"„{remote}/{branch}“ wird auf dem Server gelöscht – für alle, die mit „{remote}“ arbeiten. Das kann ThixGit nicht rückgängig machen.",
-                "Auf dem Remote löschen", true))
+        if (await Confirm(T("Branch auf dem Remote löschen?", "Delete branch on the remote?"),
+                F("„{0}/{1}“ wird auf dem Server gelöscht – für alle, die mit „{0}“ arbeiten. Das kann ThixGit nicht rückgängig machen.", "“{0}/{1}” will be deleted on the server – for everyone who works with “{0}”. ThixGit can’t undo this.", remote, branch),
+                T("Auf dem Remote löschen", "Delete on the remote"), true))
         {
-            await RunAsync($"„{remote}/{branch}“ löschen", (token, _) => GitService.DeleteRemoteBranchAsync(Root, remote, branch, token), network: true);
+            await RunAsync(F("„{0}/{1}“ löschen", "Delete “{0}/{1}”", remote, branch), (token, _) => GitService.DeleteRemoteBranchAsync(Root, remote, branch, token), network: true);
         }
     }
 
     public async Task DeleteTagAsync(string tag)
     {
-        if (await Confirm("Tag löschen?", $"Der lokale Tag „{tag}“ wird gelöscht. Auf Remotes bleibt er, bis du ihn dort löschst.", "Löschen", true))
+        if (await Confirm(T("Tag löschen?", "Delete tag?"), F("Der lokale Tag „{0}“ wird gelöscht. Auf Remotes bleibt er, bis du ihn dort löschst.", "The local tag “{0}” will be deleted. It stays on remotes until you delete it there.", tag), T("Löschen", "Delete"), true))
         {
-            await RunAsync($"Tag „{tag}“ löschen", token => GitService.DeleteTagAsync(Root, tag, token));
+            await RunAsync(F("Tag „{0}“ löschen", "Delete tag “{0}”", tag), token => GitService.DeleteTagAsync(Root, tag, token));
         }
     }
 
     public async Task DeleteRemoteTagAsync(string remote, string tag)
     {
-        if (await Confirm("Tag auf dem Remote löschen?", $"Der Tag „{tag}“ wird auf „{remote}“ gelöscht. Das kann ThixGit nicht rückgängig machen.", "Auf dem Remote löschen", true))
+        if (await Confirm(T("Tag auf dem Remote löschen?", "Delete tag on the remote?"), F("Der Tag „{0}“ wird auf „{1}“ gelöscht. Das kann ThixGit nicht rückgängig machen.", "The tag “{0}” will be deleted on “{1}”. ThixGit can’t undo this.", tag, remote), T("Auf dem Remote löschen", "Delete on the remote"), true))
         {
-            await RunAsync($"Tag „{tag}“ auf „{remote}“ löschen", (token, _) => GitService.DeleteRemoteTagAsync(Root, remote, tag, token), network: true);
+            await RunAsync(F("Tag „{0}“ auf „{1}“ löschen", "Delete tag “{0}” on “{1}”", tag, remote), (token, _) => GitService.DeleteRemoteTagAsync(Root, remote, tag, token), network: true);
         }
     }
 
     public Task MergeAsync(string source) => MergeAsync(new MergeRequest(source));
 
     public Task MergeAsync(MergeRequest request) =>
-        RunResultAsync($"Merge von „{request.Source}“", (token, _) => GitService.MergeAsync(Root, request, token));
+        RunResultAsync(F("Merge von „{0}“", "Merge of “{0}”", request.Source), (token, _) => GitService.MergeAsync(Root, request, token));
 
     /// <summary>"Merge …" of the toolbar: the dialog picks a branch (and the kind of merge), then the merge runs.</summary>
     public async Task MergeWithDialogAsync(string? suggested)
     {
         if (_view.CurrentBranch is not { } current)
         {
-            _view.Message.Show("Kein Branch ausgecheckt (losgelöster HEAD) – checke zuerst den Branch aus, in den gemergt werden soll.", InfoSeverity.Info);
+            _view.Message.Show(T("Kein Branch ausgecheckt (losgelöster HEAD) – checke zuerst den Branch aus, in den gemergt werden soll.", "No branch checked out (detached HEAD) – first check out the branch to merge into."), InfoSeverity.Info);
             return;
         }
 
@@ -457,11 +458,11 @@ internal sealed class RepositoryActions
     }
 
     public Task RebaseAsync(string onto, string display) =>
-        RunResultAsync($"Rebase auf „{display}“", (token, _) => GitService.RebaseAsync(Root, onto, token));
+        RunResultAsync(F("Rebase auf „{0}“", "Rebase onto “{0}”", display), (token, _) => GitService.RebaseAsync(Root, onto, token));
 
-    public Task CherryPickAsync(string sha) => RunResultAsync($"Cherry-Pick von {Short(sha)}", (token, _) => GitService.CherryPickAsync(Root, sha, token));
+    public Task CherryPickAsync(string sha) => RunResultAsync(F("Cherry-Pick von {0}", "Cherry-pick of {0}", Short(sha)), (token, _) => GitService.CherryPickAsync(Root, sha, token));
 
-    public Task RevertAsync(string sha) => RunResultAsync($"Revert von {Short(sha)}", (token, _) => GitService.RevertAsync(Root, sha, token));
+    public Task RevertAsync(string sha) => RunResultAsync(F("Revert von {0}", "Revert of {0}", Short(sha)), (token, _) => GitService.RevertAsync(Root, sha, token));
 
     public async Task InteractiveRebaseAsync(string baseSha)
     {
@@ -472,15 +473,15 @@ internal sealed class RepositoryActions
     /// <summary>Resets the current branch; Hard asks first (uncommitted work is lost for good).</summary>
     public async Task ResetAsync(string sha, ResetMode mode)
     {
-        if (mode == ResetMode.Hard && !await Confirm("Hart zurücksetzen?",
-                $"Branch und Arbeitskopie springen auf {Short(sha)} zurück. Nicht committete Änderungen gehen endgültig verloren – die Commits danach holt „Rückgängig“ zurück.",
-                "Hart zurücksetzen", true))
+        if (mode == ResetMode.Hard && !await Confirm(T("Hart zurücksetzen?", "Hard reset?"),
+                F("Branch und Arbeitskopie springen auf {0} zurück. Nicht committete Änderungen gehen endgültig verloren – die Commits danach holt „Rückgängig“ zurück.", "The branch and the working tree go back to {0}. Uncommitted changes are lost for good – “Undo” brings back the commits after it.", Short(sha)),
+                T("Hart zurücksetzen", "Hard reset"), true))
         {
             return;
         }
 
         var name = mode switch { ResetMode.Soft => "Soft", ResetMode.Hard => "Hard", ResetMode.Keep => "Keep", _ => "Mixed" };
-        await RunAsync($"Zurücksetzen ({name}) auf {Short(sha)}", token => GitService.ResetAsync(Root, sha, mode, token));
+        await RunAsync(F("Zurücksetzen ({0}) auf {1}", "Reset ({0}) to {1}", name, Short(sha)), token => GitService.ResetAsync(Root, sha, mode, token));
     }
 
     public async Task ResetWithDialogAsync(string sha, string label)
@@ -523,7 +524,7 @@ internal sealed class RepositoryActions
     {
         if (_view.Hosted is not { } hosted)
         {
-            _view.Message.Show("Für dieses Remote ist kein Konto eingerichtet (Konten › Konto hinzufügen).", InfoSeverity.Info);
+            _view.Message.Show(T("Für dieses Remote ist kein Konto eingerichtet (Konten › Konto hinzufügen).", "No account is set up for this remote (Accounts › Add account)."), InfoSeverity.Info);
             return;
         }
 
@@ -545,7 +546,7 @@ internal sealed class RepositoryActions
         var dialog = new PullRequestDialog(Root, hosted, branches, branch, target, title);
         if (await ShowDialog(dialog) && dialog.Created is { } created)
         {
-            _view.Message.Show($"Pull Request #{created.Number} ist angelegt und im Browser geöffnet.", InfoSeverity.Success);
+            _view.Message.Show(F("Pull Request #{0} ist angelegt und im Browser geöffnet.", "Pull request #{0} is created and open in the browser.", created.Number), InfoSeverity.Success);
             await _view.ReloadPullRequestsAsync();
         }
     }
@@ -559,7 +560,7 @@ internal sealed class RepositoryActions
         var status = _view.Status;
         if (status is null || status.IsClean)
         {
-            _view.Message.Show("Es gibt nichts zu stashen – die Arbeitskopie ist sauber.", InfoSeverity.Info);
+            _view.Message.Show(T("Es gibt nichts zu stashen – die Arbeitskopie ist sauber.", "There’s nothing to stash – the working tree is clean."), InfoSeverity.Info);
             return;
         }
 
@@ -571,29 +572,29 @@ internal sealed class RepositoryActions
 
     /// <summary>The toolbar's Pop: the newest stash, whichever it is now.</summary>
     public Task PopLatestStashAsync() =>
-        RunResultAsync("Pop von stash@{0}", (token, _) => GitService.StashApplyAsync(Root, 0, pop: true, token));
+        RunResultAsync(T("Pop von stash@{0}", "Pop stash@{0}"), (token, _) => GitService.StashApplyAsync(Root, 0, pop: true, token));
 
     /// <summary>Applies / pops the stash the list showed – refused by the engine when stash@{n} is another one by now.</summary>
     public Task ApplyStashAsync(StashInfo stash, bool pop) =>
-        RunResultAsync(pop ? $"Pop von stash@{{{stash.Index}}}" : $"stash@{{{stash.Index}}} anwenden", (token, _) => GitService.StashApplyAsync(Root, stash, pop, token));
+        RunResultAsync(pop ? F("Pop von stash@{{{0}}}", "Pop stash@{{{0}}}", stash.Index) : F("stash@{{{0}}} anwenden", "Apply stash@{{{0}}}", stash.Index), (token, _) => GitService.StashApplyAsync(Root, stash, pop, token));
 
     public async Task DropStashAsync(StashInfo stash)
     {
-        if (await Confirm("Stash löschen?", $"„{RepositoryNav.StashText(stash.Message)}“ (stash@{{{stash.Index}}}) wird gelöscht. Seine Änderungen sind danach weg.", "Löschen", true))
+        if (await Confirm(T("Stash löschen?", "Delete stash?"), F("„{0}“ (stash@{{{1}}}) wird gelöscht. Seine Änderungen sind danach weg.", "“{0}” (stash@{{{1}}}) will be deleted. Its changes are gone afterwards.", RepositoryNav.StashText(stash.Message), stash.Index), T("Löschen", "Delete"), true))
         {
-            await RunAsync($"stash@{{{stash.Index}}} löschen", token => GitService.StashDropAsync(Root, stash, token));
+            await RunAsync(F("stash@{{{0}}} löschen", "Delete stash@{{{0}}}", stash.Index), token => GitService.StashDropAsync(Root, stash, token));
         }
     }
 
     // ---- working tree -------------------------------------------------------------------------------------------------
 
-    public Task StageAsync(IReadOnlyList<string> paths) => RunAsync("Stagen", token => GitService.StageAsync(Root, paths, token));
+    public Task StageAsync(IReadOnlyList<string> paths) => RunAsync(T("Stagen", "Stage"), token => GitService.StageAsync(Root, paths, token));
 
-    public Task UnstageAsync(IReadOnlyList<string> paths) => RunAsync("Zurücknehmen", token => GitService.UnstageAsync(Root, paths, token));
+    public Task UnstageAsync(IReadOnlyList<string> paths) => RunAsync(T("Zurücknehmen", "Unstage"), token => GitService.UnstageAsync(Root, paths, token));
 
-    public Task StageAllAsync() => RunAsync("Alle stagen", token => GitService.StageAllAsync(Root, token));
+    public Task StageAllAsync() => RunAsync(T("Alle stagen", "Stage all"), token => GitService.StageAllAsync(Root, token));
 
-    public Task UnstageAllAsync() => RunAsync("Alle zurücknehmen", token => GitService.UnstageAllAsync(Root, token));
+    public Task UnstageAllAsync() => RunAsync(T("Alle zurücknehmen", "Unstage all"), token => GitService.UnstageAllAsync(Root, token));
 
     /// <summary>
     /// "Änderungen verwerfen" of unstaged rows: only the working tree's change goes back to the index – what is staged of the same file stays
@@ -607,13 +608,17 @@ internal sealed class RepositoryActions
         }
 
         var untracked = files.Count(file => file.Kind == FileChangeKind.Untracked);
-        var what = files.Count == 1 ? $"„{files[0].Path}“" : $"{files.Count} Dateien";
+        var what = files.Count == 1 ? F("„{0}“", "“{0}”", files[0].Path) : F("{0} Dateien", "{0} files", files.Count);
         var message = untracked == files.Count
-            ? $"{what} {(files.Count == 1 ? "ist neu und wird" : "sind neu und werden")} gelöscht. Das kann nicht rückgängig gemacht werden."
-            : $"Die Änderungen an {what} gehen verloren{(untracked > 0 ? ", neue Dateien werden gelöscht" : "")}. Das kann nicht rückgängig gemacht werden.";
-        if (await Confirm("Änderungen verwerfen?", message, "Verwerfen", true))
+            ? files.Count == 1
+                ? F("{0} ist neu und wird gelöscht. Das kann nicht rückgängig gemacht werden.", "{0} is new and will be deleted. This can’t be undone.", what)
+                : F("{0} sind neu und werden gelöscht. Das kann nicht rückgängig gemacht werden.", "{0} are new and will be deleted. This can’t be undone.", what)
+            : untracked > 0
+                ? F("Die Änderungen an {0} gehen verloren, neue Dateien werden gelöscht. Das kann nicht rückgängig gemacht werden.", "The changes to {0} will be lost, new files will be deleted. This can’t be undone.", what)
+                : F("Die Änderungen an {0} gehen verloren. Das kann nicht rückgängig gemacht werden.", "The changes to {0} will be lost. This can’t be undone.", what);
+        if (await Confirm(T("Änderungen verwerfen?", "Discard changes?"), message, T("Verwerfen", "Discard"), true))
         {
-            await RunAsync("Verwerfen", token => GitService.DiscardWorkingTreeAsync(Root, files.Select(file => file.Path).ToList(), token));
+            await RunAsync(T("Verwerfen", "Discard"), token => GitService.DiscardWorkingTreeAsync(Root, files.Select(file => file.Path).ToList(), token));
         }
     }
 
@@ -635,12 +640,14 @@ internal sealed class RepositoryActions
         }
 
         var added = files.Count(file => file.Kind is FileChangeKind.Untracked or FileChangeKind.Added);
-        var what = files.Count == 1 ? $"„{files[0].Path}“" : $"{files.Count} Dateien";
-        var staged = status.Staged.Count > 0 ? " – gestagte und nicht gestagte" : "";
-        var message = $"Alle Änderungen an {what}{staged} gehen verloren{(added > 0 ? ", neue Dateien werden gelöscht" : "")}. Das kann nicht rückgängig gemacht werden.";
-        if (await Confirm("Alle Änderungen verwerfen?", message, "Alle verwerfen", true))
+        var what = files.Count == 1 ? F("„{0}“", "“{0}”", files[0].Path) : F("{0} Dateien", "{0} files", files.Count);
+        var staged = status.Staged.Count > 0 ? T(" – gestagte und nicht gestagte", " – staged and unstaged") : "";
+        var message = added > 0
+            ? F("Alle Änderungen an {0}{1} gehen verloren, neue Dateien werden gelöscht. Das kann nicht rückgängig gemacht werden.", "All changes to {0}{1} will be lost, new files will be deleted. This can’t be undone.", what, staged)
+            : F("Alle Änderungen an {0}{1} gehen verloren. Das kann nicht rückgängig gemacht werden.", "All changes to {0}{1} will be lost. This can’t be undone.", what, staged);
+        if (await Confirm(T("Alle Änderungen verwerfen?", "Discard all changes?"), message, T("Alle verwerfen", "Discard all"), true))
         {
-            await RunAsync("Verwerfen", token => GitService.DiscardAsync(Root, files.Select(file => file.Path).ToList(), token));
+            await RunAsync(T("Verwerfen", "Discard"), token => GitService.DiscardAsync(Root, files.Select(file => file.Path).ToList(), token));
         }
     }
 
@@ -678,22 +685,22 @@ internal sealed class RepositoryActions
 
     // ---- operations in progress, conflicts ----------------------------------------------------------------------------
 
-    public Task ContinueAsync() => RunResultAsync("Fortsetzen", (token, _) => GitService.ContinueAsync(Root, token));
+    public Task ContinueAsync() => RunResultAsync(T("Fortsetzen", "Continue"), (token, _) => GitService.ContinueAsync(Root, token));
 
-    public Task SkipAsync() => RunResultAsync("Überspringen", (token, _) => GitService.SkipAsync(Root, token));
+    public Task SkipAsync() => RunResultAsync(T("Überspringen", "Skip"), (token, _) => GitService.SkipAsync(Root, token));
 
     public async Task AbortAsync()
     {
-        if (await Confirm("Vorgang abbrechen?", "Der Merge / das Rebase wird abgebrochen: Alles springt auf den Stand davor zurück, schon gelöste Konflikte gehen verloren.", "Abbrechen", true))
+        if (await Confirm(T("Vorgang abbrechen?", "Abort?"), T("Der Merge / das Rebase wird abgebrochen: Alles springt auf den Stand davor zurück, schon gelöste Konflikte gehen verloren.", "The merge / rebase will be aborted: everything goes back to how it was before, conflicts already resolved are lost."), T("Abbrechen", "Abort"), true))
         {
-            await RunAsync("Abbrechen", token => GitService.AbortAsync(Root, token));
+            await RunAsync(T("Abbrechen", "Abort"), token => GitService.AbortAsync(Root, token));
         }
     }
 
     public Task ResolveWithAsync(string path, ConflictSide side) =>
-        RunAsync(side == ConflictSide.Ours ? "Ours nehmen" : "Theirs nehmen", token => GitService.ResolveWithAsync(Root, path, side, token));
+        RunAsync(side == ConflictSide.Ours ? T("Ours nehmen", "Take ours") : T("Theirs nehmen", "Take theirs"), token => GitService.ResolveWithAsync(Root, path, side, token));
 
-    public Task MarkResolvedAsync(string path) => RunAsync("Als gelöst markieren", token => GitService.MarkResolvedAsync(Root, path, token));
+    public Task MarkResolvedAsync(string path) => RunAsync(T("Als gelöst markieren", "Mark as resolved"), token => GitService.MarkResolvedAsync(Root, path, token));
 
     public async Task ResolveInEditorAsync(string path)
     {
@@ -705,12 +712,12 @@ internal sealed class RepositoryActions
 
     public async Task RemoveWorktreeAsync(string folder)
     {
-        if (await Confirm("Worktree entfernen?", $"Die Arbeitskopie „{folder}“ wird entfernt (der Ordner wird gelöscht). Ihr Branch bleibt.", "Entfernen", true))
+        if (await Confirm(T("Worktree entfernen?", "Remove worktree?"), F("Die Arbeitskopie „{0}“ wird entfernt (der Ordner wird gelöscht). Ihr Branch bleibt.", "The worktree “{0}” will be removed (the folder is deleted). Its branch stays.", folder), T("Entfernen", "Remove"), true))
         {
-            await RunAsync("Worktree entfernen", token => GitService.RemoveWorktreeAsync(Root, folder, force: false, token));
+            await RunAsync(T("Worktree entfernen", "Remove worktree"), token => GitService.RemoveWorktreeAsync(Root, folder, force: false, token));
         }
     }
 
     public Task UpdateSubmodulesAsync() =>
-        RunAsync("Submodule aktualisieren", (token, progress) => GitService.UpdateSubmodulesAsync(Root, progress, token), network: true);
+        RunAsync(T("Submodule aktualisieren", "Update submodules"), (token, progress) => GitService.UpdateSubmodulesAsync(Root, progress, token), network: true);
 }

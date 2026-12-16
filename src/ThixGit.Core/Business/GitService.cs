@@ -49,7 +49,7 @@ public static partial class GitService
 
         if (!OperatingSystem.IsWindows())
         {
-            throw new BusinessException("Installiere Git bitte mit der Paketverwaltung deines Systems.");
+            throw new BusinessException(T("Installiere Git bitte mit der Paketverwaltung deines Systems.", "Please install Git with your system's package manager."));
         }
 
         await MinGitInstaller.InstallAsync(progress, cancellationToken);
@@ -62,13 +62,13 @@ public static partial class GitService
     {
         if (string.IsNullOrWhiteSpace(path))
         {
-            throw new BusinessException("Bitte wähle einen Ordner.", "path");
+            throw new BusinessException(T("Bitte wähle einen Ordner.", "Please choose a folder."), "path");
         }
 
         var folder = GitParsers.NormalizePath(path);
         if (!Directory.Exists(folder))
         {
-            throw new BusinessException("Den Ordner gibt es nicht.", "path");
+            throw new BusinessException(T("Den Ordner gibt es nicht.", "The folder does not exist."), "path");
         }
 
         var probe = await GitCli.RunAsync(folder, ["rev-parse", "--is-bare-repository", "--absolute-git-dir"], ReadOptions with { Check = false }, cancellationToken);
@@ -80,7 +80,7 @@ public static partial class GitService
                 throw new BusinessException(failure.Message, "path");
             }
 
-            throw new BusinessException("Das ist kein Git-Repository.", "path");
+            throw new BusinessException(T("Das ist kein Git-Repository.", "This is not a Git repository."), "path");
         }
 
         var lines = probe.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -92,7 +92,7 @@ public static partial class GitService
             var top = await GitCli.RunAsync(folder, ["rev-parse", "--show-toplevel"], ReadOptions with { Check = false }, cancellationToken);
             if (!top.Succeeded || top.Output.Trim().Length == 0)
             {
-                throw new BusinessException("Das ist kein Git-Repository.", "path");
+                throw new BusinessException(T("Das ist kein Git-Repository.", "This is not a Git repository."), "path");
             }
 
             root = GitParsers.NormalizePath(top.Output.Trim());
@@ -359,7 +359,7 @@ public static partial class GitService
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.Path))
         {
-            throw new BusinessException("Bitte wähle eine Datei.", "path");
+            throw new BusinessException(T("Bitte wähle eine Datei.", "Please choose a file."), "path");
         }
 
         var common = new List<string> { "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "--no-relative", $"-U{Math.Max(0, request.ContextLines)}" };
@@ -420,7 +420,7 @@ public static partial class GitService
         EnsureRoot(root);
         if (string.IsNullOrWhiteSpace(path))
         {
-            throw new BusinessException("Bitte wähle eine Datei.", "path");
+            throw new BusinessException(T("Bitte wähle eine Datei.", "Please choose a file."), "path");
         }
 
         var arguments = new List<string> { "blame", "--porcelain" };
@@ -435,7 +435,7 @@ public static partial class GitService
         {
             var failure = GitErrors.ToException(result);
             throw failure.Failure == GitFailure.NotFound || result.Error.Contains("no such path", StringComparison.OrdinalIgnoreCase)
-                ? new BusinessException("Diese Datei gibt es in dieser Version nicht.", "path")
+                ? new BusinessException(T("Diese Datei gibt es in dieser Version nicht.", "This file does not exist in this version."), "path")
                 : failure;
         }
 
@@ -447,14 +447,14 @@ public static partial class GitService
         EnsureRoot(root);
         if (string.IsNullOrWhiteSpace(path))
         {
-            throw new BusinessException("Bitte wähle eine Datei.", "path");
+            throw new BusinessException(T("Bitte wähle eine Datei.", "Please choose a file."), "path");
         }
 
         var spec = (revision ?? "").EndsWith(':') ? revision + path : $"{revision}:{path}";
         var result = await GitCli.RunAsync(root, ["cat-file", "blob", spec], ReadOptions with { Check = false }, cancellationToken);
         if (!result.Succeeded)
         {
-            throw new BusinessException("Diese Datei gibt es in dieser Version nicht.", "path");
+            throw new BusinessException(T("Diese Datei gibt es in dieser Version nicht.", "This file does not exist in this version."), "path");
         }
 
         return result.OutputBytes;
@@ -473,7 +473,7 @@ public static partial class GitService
         EnsureRoot(root);
         if (string.IsNullOrWhiteSpace(key))
         {
-            throw new BusinessException("Bitte gib einen Schlüssel an.", "key");
+            throw new BusinessException(T("Bitte gib einen Schlüssel an.", "Please enter a key."), "key");
         }
 
         var result = await GitCli.RunAsync(root, ["config", "--get", key], ReadOptions with { Check = false }, cancellationToken);
@@ -486,7 +486,7 @@ public static partial class GitService
     {
         if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
         {
-            throw new BusinessException("Den Ordner des Repositories gibt es nicht.", "root");
+            throw new BusinessException(T("Den Ordner des Repositories gibt es nicht.", "The repository's folder does not exist."), "root");
         }
     }
 
@@ -553,18 +553,18 @@ public static partial class GitService
     {
         if (string.IsNullOrWhiteSpace(revision))
         {
-            throw new BusinessException("Bitte wähle einen Commit.", field);
+            throw new BusinessException(T("Bitte wähle einen Commit.", "Please choose a commit."), field);
         }
 
         if (revision.StartsWith('-'))
         {
-            throw new BusinessException($"„{revision}“ ist kein Commit.", field);
+            throw new BusinessException(F("„{0}“ ist kein Commit.", "“{0}” is not a commit.", revision), field);
         }
 
         var result = await GitCli.RunAsync(root, ["rev-parse", "--verify", "-q", revision.Trim() + "^{commit}"], ReadOptions with { Check = false }, cancellationToken);
         if (!result.Succeeded)
         {
-            throw new BusinessException($"Den Commit „{revision}“ gibt es nicht.", field);
+            throw new BusinessException(F("Den Commit „{0}“ gibt es nicht.", "The commit “{0}” does not exist.", revision), field);
         }
 
         return result.Output.Trim();
@@ -574,7 +574,7 @@ public static partial class GitService
     {
         var resolved = await ResolveCommitAsync(root, sha, "sha", cancellationToken);
         var result = await GitCli.RunAsync(root, ["log", "-1", "-z", GitParsers.LogFormat, resolved, "--"], ReadOptions, cancellationToken);
-        return GitParsers.ParseLog(result.Output).FirstOrDefault() ?? throw new BusinessException($"Den Commit „{sha}“ gibt es nicht.", "sha");
+        return GitParsers.ParseLog(result.Output).FirstOrDefault() ?? throw new BusinessException(F("Den Commit „{0}“ gibt es nicht.", "The commit “{0}” does not exist.", sha), "sha");
     }
 
     /// <summary>The empty tree of this repository's hash (SHA-1 or SHA-256) – the "parent" of a root commit.</summary>

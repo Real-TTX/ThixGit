@@ -78,7 +78,7 @@ internal static partial class Snapshot
     private static IEnumerable<string> DrawDialogs(RepositoryView view, SampleRepositories sample, string folder, string theme)
     {
         var commit = view.Commits.First(item => item.Sha == sample.DetailsSha);
-        var label = $"{commit.ShortSha} „{commit.Subject}“";
+        var label = F("{0} „{1}“", "{0} “{1}”", commit.ShortSha, commit.Subject);
         var remotes = view.Remotes.Select(remote => remote.Name).ToList();
         var locals = view.Refs.Where(item => item.Kind == RefKind.LocalBranch).Select(item => item.Name).ToList();
 

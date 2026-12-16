@@ -48,31 +48,31 @@ internal static class RepositoryMenus
     {
         var actions = view.Actions;
         var current = view.CurrentBranch;
-        var label = $"{Short(commit.Sha)} „{Trim(commit.Subject)}“";
+        var label = F("{0} „{1}“", "{0} “{1}”", Short(commit.Sha), Trim(commit.Subject));
         var isHead = commit.Sha == view.Status?.HeadSha;
         return Menu(
         [
-            RepoUi.Item("Checkout (losgelöster HEAD)", "login", () => _ = actions.CheckoutAsync(commit.Sha, Short(commit.Sha)), !isHead),
-            RepoUi.Item("Branch hier erstellen …", "git", () => _ = actions.CreateBranchAsync(commit.Sha, label)),
-            RepoUi.Item("Tag hier erstellen …", "tag", () => _ = actions.CreateTagAsync(commit.Sha, label)),
+            RepoUi.Item(T("Checkout (losgelöster HEAD)", "Check out (detached HEAD)"), "login", () => _ = actions.CheckoutAsync(commit.Sha, Short(commit.Sha)), !isHead),
+            RepoUi.Item(T("Branch hier erstellen …", "Create branch here…"), "git", () => _ = actions.CreateBranchAsync(commit.Sha, label)),
+            RepoUi.Item(T("Tag hier erstellen …", "Create tag here…"), "tag", () => _ = actions.CreateTagAsync(commit.Sha, label)),
             RepoUi.Separator(),
-            RepoUi.Item("Cherry-Pick", "copy", () => _ = actions.CherryPickAsync(commit.Sha), !isHead),
+            RepoUi.Item(T("Cherry-Pick", "Cherry-pick"), "copy", () => _ = actions.CherryPickAsync(commit.Sha), !isHead),
             RepoUi.Item("Revert", "undo", () => _ = actions.RevertAsync(commit.Sha)),
-            current is null ? null : RepoUi.Item($"In „{current}“ mergen", "merge-cells", () => _ = actions.MergeAsync(commit.Sha), !isHead),
-            current is null ? null : RepoUi.Item($"„{current}“ hierauf rebasen", "route", () => _ = actions.RebaseAsync(commit.Sha, Short(commit.Sha)), !isHead),
-            RepoUi.Item("Interaktives Rebase ab hier …", "list-ordered", () => _ = actions.InteractiveRebaseAsync(commit.Sha), !isHead),
+            current is null ? null : RepoUi.Item(F("In „{0}“ mergen", "Merge into “{0}”", current), "merge-cells", () => _ = actions.MergeAsync(commit.Sha), !isHead),
+            current is null ? null : RepoUi.Item(F("„{0}“ hierauf rebasen", "Rebase “{0}” onto this", current), "route", () => _ = actions.RebaseAsync(commit.Sha, Short(commit.Sha)), !isHead),
+            RepoUi.Item(T("Interaktives Rebase ab hier …", "Interactive rebase from here…"), "list-ordered", () => _ = actions.InteractiveRebaseAsync(commit.Sha), !isHead),
             RepoUi.Separator(),
-            RepoUi.Sub(current is null ? "HEAD auf diesen Commit zurücksetzen" : $"„{current}“ auf diesen Commit zurücksetzen", "restore",
-                RepoUi.Item("Soft – Änderungen bleiben gestaged", null, () => _ = actions.ResetAsync(commit.Sha, ResetMode.Soft)),
-                RepoUi.Item("Mixed – Änderungen bleiben in der Arbeitskopie", null, () => _ = actions.ResetAsync(commit.Sha, ResetMode.Mixed)),
-                RepoUi.Item("Hard – Änderungen verwerfen …", null, () => _ = actions.ResetAsync(commit.Sha, ResetMode.Hard)),
+            RepoUi.Sub(current is null ? T("HEAD auf diesen Commit zurücksetzen", "Reset HEAD to this commit") : F("„{0}“ auf diesen Commit zurücksetzen", "Reset “{0}” to this commit", current), "restore",
+                RepoUi.Item(T("Soft – Änderungen bleiben gestaged", "Soft – changes stay staged"), null, () => _ = actions.ResetAsync(commit.Sha, ResetMode.Soft)),
+                RepoUi.Item(T("Mixed – Änderungen bleiben in der Arbeitskopie", "Mixed – changes stay in the working tree"), null, () => _ = actions.ResetAsync(commit.Sha, ResetMode.Mixed)),
+                RepoUi.Item(T("Hard – Änderungen verwerfen …", "Hard – discard changes…"), null, () => _ = actions.ResetAsync(commit.Sha, ResetMode.Hard)),
                 RepoUi.Separator(),
-                RepoUi.Item("Erklärt …", "help-circle", () => _ = actions.ResetWithDialogAsync(commit.Sha, label))),
-            RepoUi.Item("Mit HEAD vergleichen", "columns", () => _ = actions.CompareWithHeadAsync(commit.Sha), !isHead),
-            RepoUi.Item("In neuem Tab öffnen", "external", () => _ = view.OpenCommitTabAsync(commit.Sha)),
+                RepoUi.Item(T("Erklärt …", "Explained…"), "help-circle", () => _ = actions.ResetWithDialogAsync(commit.Sha, label))),
+            RepoUi.Item(T("Mit HEAD vergleichen", "Compare with HEAD"), "columns", () => _ = actions.CompareWithHeadAsync(commit.Sha), !isHead),
+            RepoUi.Item(T("In neuem Tab öffnen", "Open in new tab"), "external", () => _ = view.OpenCommitTabAsync(commit.Sha)),
             RepoUi.Separator(),
-            RepoUi.Item("SHA kopieren", "copy", () => _ = actions.CopyAsync(commit.Sha)),
-            RepoUi.Item("Nachricht kopieren", "clipboard", () => _ = actions.CopyAsync(string.IsNullOrWhiteSpace(commit.Body) ? commit.Subject : $"{commit.Subject}\n\n{commit.Body.Trim()}")),
+            RepoUi.Item(T("SHA kopieren", "Copy SHA"), "copy", () => _ = actions.CopyAsync(commit.Sha)),
+            RepoUi.Item(T("Nachricht kopieren", "Copy message"), "clipboard", () => _ = actions.CopyAsync(string.IsNullOrWhiteSpace(commit.Body) ? commit.Subject : $"{commit.Subject}\n\n{commit.Body.Trim()}")),
         ]);
     }
 
@@ -84,11 +84,11 @@ internal static class RepositoryMenus
         var unstaged = status?.Unstaged ?? [];
         return Menu(
         [
-            RepoUi.Item("Alle stagen", "plus", () => _ = actions.StageAllAsync(), unstaged.Count > 0),
-            RepoUi.Item("Alle zurücknehmen", "minus", () => _ = actions.UnstageAllAsync(), status?.Staged.Count > 0),
-            RepoUi.Item("Stashen …", "archive", () => _ = actions.StashAsync(), status is { IsClean: false }),
+            RepoUi.Item(T("Alle stagen", "Stage all"), "plus", () => _ = actions.StageAllAsync(), unstaged.Count > 0),
+            RepoUi.Item(T("Alle zurücknehmen", "Unstage all"), "minus", () => _ = actions.UnstageAllAsync(), status?.Staged.Count > 0),
+            RepoUi.Item(T("Stashen …", "Stash…"), "archive", () => _ = actions.StashAsync(), status is { IsClean: false }),
             RepoUi.Separator(),
-            RepoUi.Item(status?.Staged.Count > 0 ? "Alle Änderungen verwerfen (auch gestagte) …" : "Alle Änderungen verwerfen …", "trash", () => _ = actions.DiscardAllAsync(),
+            RepoUi.Item(status?.Staged.Count > 0 ? T("Alle Änderungen verwerfen (auch gestagte) …", "Discard all changes (staged too)…") : T("Alle Änderungen verwerfen …", "Discard all changes…"), "trash", () => _ = actions.DiscardAllAsync(),
                 status is { IsClean: false } && status.Conflicted.Count == 0),
         ]);
     }
@@ -104,32 +104,32 @@ internal static class RepositoryMenus
         if (branch.Upstream is not null)
         {
             upstreamItems.Add(RepoUi.Separator());
-            upstreamItems.Add(RepoUi.Item("Upstream entfernen", "x", () => _ = actions.SetUpstreamAsync(branch.Name, null)));
+            upstreamItems.Add(RepoUi.Item(T("Upstream entfernen", "Remove upstream"), "x", () => _ = actions.SetUpstreamAsync(branch.Name, null)));
         }
 
         if (upstreamItems.Count == 0)
         {
-            upstreamItems.Add(RepoUi.Item("Keine Remote-Branches", null, null, enabled: false));
+            upstreamItems.Add(RepoUi.Item(T("Keine Remote-Branches", "No remote branches"), null, null, enabled: false));
         }
 
         return Menu(
         [
-            RepoUi.Item($"„{branch.Name}“ auschecken", "login", () => _ = actions.CheckoutAsync(branch.Name), !isCurrent),
+            RepoUi.Item(F("„{0}“ auschecken", "Check out “{0}”", branch.Name), "login", () => _ = actions.CheckoutAsync(branch.Name), !isCurrent),
             isCurrent && branch.Upstream is not null ? RepoUi.Item("Pull", "download", () => _ = actions.PullAsync(SettingsService.Get().PullMode)) : null,
-            isCurrent && branch.Upstream is not null ? RepoUi.Item("Pull (nur Fast-Forward)", "download", () => _ = actions.PullAsync(PullMode.FastForwardOnly)) : null,
+            isCurrent && branch.Upstream is not null ? RepoUi.Item(T("Pull (nur Fast-Forward)", "Pull (fast-forward only)"), "download", () => _ = actions.PullAsync(PullMode.FastForwardOnly)) : null,
             RepoUi.Item("Push", "upload", () => _ = actions.PushBranchAsync(branch.Name, branch.Upstream, showDialog: false), view.Remotes.Count > 0 && !AccessPolicy.IsNetworkDisabled),
-            RepoUi.Item("Push …", "upload", () => _ = actions.PushBranchAsync(branch.Name, branch.Upstream, showDialog: true), view.Remotes.Count > 0 && !AccessPolicy.IsNetworkDisabled),
+            RepoUi.Item(T("Push …", "Push…"), "upload", () => _ = actions.PushBranchAsync(branch.Name, branch.Upstream, showDialog: true), view.Remotes.Count > 0 && !AccessPolicy.IsNetworkDisabled),
             RepoUi.Separator(),
-            current is null || isCurrent ? null : RepoUi.Item($"In „{current}“ mergen", "merge-cells", () => _ = actions.MergeAsync(branch.Name)),
-            current is null || isCurrent ? null : RepoUi.Item($"„{current}“ auf „{branch.Name}“ rebasen", "route", () => _ = actions.RebaseAsync(branch.Name, branch.Name)),
-            RepoUi.Item("Branch hier erstellen …", "git", () => _ = actions.CreateBranchAsync(branch.Name, $"„{branch.Name}“")),
-            RepoUi.Item("Umbenennen …", "edit", () => _ = actions.RenameBranchAsync(branch.Name), !AccessPolicy.IsBranchProtected(branch.Name)),
-            RepoUi.Sub("Upstream setzen", "link", [.. upstreamItems]),
-            view.Hosted is null ? null : RepoUi.Item("Pull Request erstellen …", "share", () => _ = actions.CreatePullRequestAsync(branch.Name)),
+            current is null || isCurrent ? null : RepoUi.Item(F("In „{0}“ mergen", "Merge into “{0}”", current), "merge-cells", () => _ = actions.MergeAsync(branch.Name)),
+            current is null || isCurrent ? null : RepoUi.Item(F("„{0}“ auf „{1}“ rebasen", "Rebase “{0}” onto “{1}”", current, branch.Name), "route", () => _ = actions.RebaseAsync(branch.Name, branch.Name)),
+            RepoUi.Item(T("Branch hier erstellen …", "Create branch here…"), "git", () => _ = actions.CreateBranchAsync(branch.Name, F("„{0}“", "“{0}”", branch.Name))),
+            RepoUi.Item(T("Umbenennen …", "Rename…"), "edit", () => _ = actions.RenameBranchAsync(branch.Name), !AccessPolicy.IsBranchProtected(branch.Name)),
+            RepoUi.Sub(T("Upstream setzen", "Set upstream"), "link", [.. upstreamItems]),
+            view.Hosted is null ? null : RepoUi.Item(T("Pull Request erstellen …", "Create pull request…"), "share", () => _ = actions.CreatePullRequestAsync(branch.Name)),
             RepoUi.Separator(),
-            RepoUi.Item("Name kopieren", "copy", () => _ = actions.CopyAsync(branch.Name)),
+            RepoUi.Item(T("Name kopieren", "Copy name"), "copy", () => _ = actions.CopyAsync(branch.Name)),
             RepoUi.Separator(),
-            RepoUi.Item("Löschen …", "trash", () => _ = actions.DeleteBranchAsync(branch.Name), !isCurrent && !AccessPolicy.IsBranchProtected(branch.Name)),
+            RepoUi.Item(T("Löschen …", "Delete…"), "trash", () => _ = actions.DeleteBranchAsync(branch.Name), !isCurrent && !AccessPolicy.IsBranchProtected(branch.Name)),
         ]);
     }
 
@@ -142,15 +142,15 @@ internal static class RepositoryMenus
         var name = branch.Name.StartsWith(remote + "/", StringComparison.Ordinal) ? branch.Name[(remote.Length + 1)..] : branch.Name;
         return Menu(
         [
-            RepoUi.Item($"„{name}“ auschecken (lokaler Branch)", "login", () => _ = actions.CheckoutAsync(branch.Name)),
-            current is null ? null : RepoUi.Item($"In „{current}“ mergen", "merge-cells", () => _ = actions.MergeAsync(branch.Name)),
-            current is null ? null : RepoUi.Item($"„{current}“ auf „{branch.Name}“ rebasen", "route", () => _ = actions.RebaseAsync(branch.Name, branch.Name)),
-            RepoUi.Item("Branch hier erstellen …", "git", () => _ = actions.CreateBranchAsync(branch.Name, $"„{branch.Name}“")),
-            view.Hosted is null ? null : RepoUi.Item("Pull Request erstellen …", "share", () => _ = actions.CreatePullRequestAsync(name)),
+            RepoUi.Item(F("„{0}“ auschecken (lokaler Branch)", "Check out “{0}” (local branch)", name), "login", () => _ = actions.CheckoutAsync(branch.Name)),
+            current is null ? null : RepoUi.Item(F("In „{0}“ mergen", "Merge into “{0}”", current), "merge-cells", () => _ = actions.MergeAsync(branch.Name)),
+            current is null ? null : RepoUi.Item(F("„{0}“ auf „{1}“ rebasen", "Rebase “{0}” onto “{1}”", current, branch.Name), "route", () => _ = actions.RebaseAsync(branch.Name, branch.Name)),
+            RepoUi.Item(T("Branch hier erstellen …", "Create branch here…"), "git", () => _ = actions.CreateBranchAsync(branch.Name, F("„{0}“", "“{0}”", branch.Name))),
+            view.Hosted is null ? null : RepoUi.Item(T("Pull Request erstellen …", "Create pull request…"), "share", () => _ = actions.CreatePullRequestAsync(name)),
             RepoUi.Separator(),
-            RepoUi.Item("Name kopieren", "copy", () => _ = actions.CopyAsync(branch.Name)),
+            RepoUi.Item(T("Name kopieren", "Copy name"), "copy", () => _ = actions.CopyAsync(branch.Name)),
             RepoUi.Separator(),
-            RepoUi.Item("Auf dem Remote löschen …", "trash", () => _ = actions.DeleteRemoteBranchAsync(remote, name),
+            RepoUi.Item(T("Auf dem Remote löschen …", "Delete on the remote…"), "trash", () => _ = actions.DeleteRemoteBranchAsync(remote, name),
                 !AccessPolicy.IsNetworkDisabled && !AccessPolicy.IsBranchProtected(name)),
         ]);
     }
@@ -162,18 +162,18 @@ internal static class RepositoryMenus
         var network = !AccessPolicy.IsNetworkDisabled && remotes.Count > 0;
         return Menu(
         [
-            RepoUi.Item($"„{tag.Name}“ auschecken (losgelöster HEAD)", "login", () => _ = actions.CheckoutAsync(tag.Name)),
-            RepoUi.Item("Branch hier erstellen …", "git", () => _ = actions.CreateBranchAsync(tag.Name, $"„{tag.Name}“")),
+            RepoUi.Item(F("„{0}“ auschecken (losgelöster HEAD)", "Check out “{0}” (detached HEAD)", tag.Name), "login", () => _ = actions.CheckoutAsync(tag.Name)),
+            RepoUi.Item(T("Branch hier erstellen …", "Create branch here…"), "git", () => _ = actions.CreateBranchAsync(tag.Name, F("„{0}“", "“{0}”", tag.Name))),
             remotes.Count == 1
-                ? RepoUi.Item($"Nach „{remotes[0]}“ pushen", "upload", () => _ = actions.PushTagAsync(remotes[0], tag.Name), network)
-                : RepoUi.Sub("Pushen", "upload", [.. remotes.Select(remote => (Control)RepoUi.Item(remote, null, () => _ = actions.PushTagAsync(remote, tag.Name), network))]),
+                ? RepoUi.Item(F("Nach „{0}“ pushen", "Push to “{0}”", remotes[0]), "upload", () => _ = actions.PushTagAsync(remotes[0], tag.Name), network)
+                : RepoUi.Sub(T("Pushen", "Push"), "upload", [.. remotes.Select(remote => (Control)RepoUi.Item(remote, null, () => _ = actions.PushTagAsync(remote, tag.Name), network))]),
             RepoUi.Separator(),
-            RepoUi.Item("Name kopieren", "copy", () => _ = actions.CopyAsync(tag.Name)),
+            RepoUi.Item(T("Name kopieren", "Copy name"), "copy", () => _ = actions.CopyAsync(tag.Name)),
             RepoUi.Separator(),
-            RepoUi.Item("Löschen …", "trash", () => _ = actions.DeleteTagAsync(tag.Name)),
+            RepoUi.Item(T("Löschen …", "Delete…"), "trash", () => _ = actions.DeleteTagAsync(tag.Name)),
             remotes.Count == 1
-                ? RepoUi.Item($"Auf „{remotes[0]}“ löschen …", "trash", () => _ = actions.DeleteRemoteTagAsync(remotes[0], tag.Name), network)
-                : RepoUi.Sub("Auf dem Remote löschen", "trash", [.. remotes.Select(remote => (Control)RepoUi.Item(remote, null, () => _ = actions.DeleteRemoteTagAsync(remote, tag.Name), network))]),
+                ? RepoUi.Item(F("Auf „{0}“ löschen …", "Delete on “{0}”…", remotes[0]), "trash", () => _ = actions.DeleteRemoteTagAsync(remotes[0], tag.Name), network)
+                : RepoUi.Sub(T("Auf dem Remote löschen", "Delete on the remote"), "trash", [.. remotes.Select(remote => (Control)RepoUi.Item(remote, null, () => _ = actions.DeleteRemoteTagAsync(remote, tag.Name), network))]),
         ]);
     }
 
@@ -182,11 +182,11 @@ internal static class RepositoryMenus
         var actions = view.Actions;
         return Menu(
         [
-            RepoUi.Item("Anwenden", "check", () => _ = actions.ApplyStashAsync(stash, pop: false)),
-            RepoUi.Item("Pop (anwenden und löschen)", "folder-open", () => _ = actions.ApplyStashAsync(stash, pop: true)),
-            RepoUi.Item("In neuem Tab öffnen", "external", () => _ = view.ShowStashAsync(stash)),
+            RepoUi.Item(T("Anwenden", "Apply"), "check", () => _ = actions.ApplyStashAsync(stash, pop: false)),
+            RepoUi.Item(T("Pop (anwenden und löschen)", "Pop (apply and delete)"), "folder-open", () => _ = actions.ApplyStashAsync(stash, pop: true)),
+            RepoUi.Item(T("In neuem Tab öffnen", "Open in new tab"), "external", () => _ = view.ShowStashAsync(stash)),
             RepoUi.Separator(),
-            RepoUi.Item("Löschen …", "trash", () => _ = actions.DropStashAsync(stash)),
+            RepoUi.Item(T("Löschen …", "Delete…"), "trash", () => _ = actions.DropStashAsync(stash)),
         ]);
     }
 
@@ -197,11 +197,11 @@ internal static class RepositoryMenus
         var remote = view.Refs.FirstOrDefault(item => item.Kind == RefKind.RemoteBranch && item.Name == $"origin/{pull.SourceBranch}");
         return Menu(
         [
-            RepoUi.Item("Im Browser öffnen", "external", () => actions.OpenPullRequest(pull)),
+            RepoUi.Item(T("Im Browser öffnen", "Open in browser"), "external", () => actions.OpenPullRequest(pull)),
             local is not null || remote is not null
-                ? RepoUi.Item($"„{pull.SourceBranch}“ auschecken", "login", () => _ = actions.CheckoutAsync(local?.Name ?? remote!.Name), local?.IsCurrent != true)
+                ? RepoUi.Item(F("„{0}“ auschecken", "Check out “{0}”", pull.SourceBranch), "login", () => _ = actions.CheckoutAsync(local?.Name ?? remote!.Name), local?.IsCurrent != true)
                 : null,
-            RepoUi.Item("Adresse kopieren", "copy", () => _ = actions.CopyAsync(pull.WebUrl)),
+            RepoUi.Item(T("Adresse kopieren", "Copy address"), "copy", () => _ = actions.CopyAsync(pull.WebUrl)),
         ]);
     }
 
@@ -210,11 +210,11 @@ internal static class RepositoryMenus
         var actions = view.Actions;
         return Menu(
         [
-            RepoUi.Item("Öffnen", "folder-open", () => view.OpenRepository(worktree.Path), !worktree.IsCurrent),
-            RepoUi.Item("Im Ordner zeigen", "folder", () => Ui.OpenExternal(worktree.Path)),
-            RepoUi.Item("Pfad kopieren", "copy", () => _ = actions.CopyAsync(worktree.Path)),
+            RepoUi.Item(T("Öffnen", "Open"), "folder-open", () => view.OpenRepository(worktree.Path), !worktree.IsCurrent),
+            RepoUi.Item(T("Im Ordner zeigen", "Show in folder"), "folder", () => Ui.OpenExternal(worktree.Path)),
+            RepoUi.Item(T("Pfad kopieren", "Copy path"), "copy", () => _ = actions.CopyAsync(worktree.Path)),
             RepoUi.Separator(),
-            RepoUi.Item("Entfernen …", "trash", () => _ = actions.RemoveWorktreeAsync(worktree.Path), !worktree.IsMain && !worktree.IsCurrent),
+            RepoUi.Item(T("Entfernen …", "Remove…"), "trash", () => _ = actions.RemoveWorktreeAsync(worktree.Path), !worktree.IsMain && !worktree.IsCurrent),
         ]);
     }
 
@@ -224,9 +224,9 @@ internal static class RepositoryMenus
         var folder = Path.Combine(view.Root, module.Path.Replace('/', Path.DirectorySeparatorChar));
         return Menu(
         [
-            RepoUi.Item("Öffnen", "folder-open", () => view.OpenRepository(folder), module.State != SubmoduleState.NotInitialized),
-            RepoUi.Item("Alle Submodule aktualisieren", "refresh", () => _ = actions.UpdateSubmodulesAsync(), !AccessPolicy.IsNetworkDisabled),
-            RepoUi.Item("Adresse kopieren", "copy", () => _ = actions.CopyAsync(module.Url)),
+            RepoUi.Item(T("Öffnen", "Open"), "folder-open", () => view.OpenRepository(folder), module.State != SubmoduleState.NotInitialized),
+            RepoUi.Item(T("Alle Submodule aktualisieren", "Update all submodules"), "refresh", () => _ = actions.UpdateSubmodulesAsync(), !AccessPolicy.IsNetworkDisabled),
+            RepoUi.Item(T("Adresse kopieren", "Copy address"), "copy", () => _ = actions.CopyAsync(module.Url)),
         ]);
     }
 
@@ -237,20 +237,20 @@ internal static class RepositoryMenus
         var folder = Path.GetDirectoryName(Path.Combine(view.Root, file.Path.Replace('/', Path.DirectorySeparatorChar))) ?? view.Root;
         return Menu(
         [
-            RepoUi.Item("Diff anzeigen", "file-text", () => _ = view.ShowFileDiffAsync(file, kind, sha)),
-            kind == ChangeListKind.Unstaged ? RepoUi.Item("Stagen", "plus", () => _ = actions.StageAsync([file.Path])) : null,
-            kind == ChangeListKind.Staged ? RepoUi.Item("Zurücknehmen", "minus", () => _ = actions.UnstageAsync([file.Path])) : null,
-            kind == ChangeListKind.Conflicted ? RepoUi.Item("Konflikt lösen …", "edit", () => _ = actions.ResolveInEditorAsync(file.Path)) : null,
-            kind == ChangeListKind.Conflicted ? RepoUi.Item("Ours nehmen", "chevron-left", () => _ = actions.ResolveWithAsync(file.Path, ConflictSide.Ours)) : null,
-            kind == ChangeListKind.Conflicted ? RepoUi.Item("Theirs nehmen", "chevron-right", () => _ = actions.ResolveWithAsync(file.Path, ConflictSide.Theirs)) : null,
-            kind == ChangeListKind.Conflicted ? RepoUi.Item("Als gelöst markieren", "check", () => _ = actions.MarkResolvedAsync(file.Path)) : null,
+            RepoUi.Item(T("Diff anzeigen", "Show diff"), "file-text", () => _ = view.ShowFileDiffAsync(file, kind, sha)),
+            kind == ChangeListKind.Unstaged ? RepoUi.Item(T("Stagen", "Stage"), "plus", () => _ = actions.StageAsync([file.Path])) : null,
+            kind == ChangeListKind.Staged ? RepoUi.Item(T("Zurücknehmen", "Unstage"), "minus", () => _ = actions.UnstageAsync([file.Path])) : null,
+            kind == ChangeListKind.Conflicted ? RepoUi.Item(T("Konflikt lösen …", "Resolve conflict…"), "edit", () => _ = actions.ResolveInEditorAsync(file.Path)) : null,
+            kind == ChangeListKind.Conflicted ? RepoUi.Item(T("Ours nehmen", "Take ours"), "chevron-left", () => _ = actions.ResolveWithAsync(file.Path, ConflictSide.Ours)) : null,
+            kind == ChangeListKind.Conflicted ? RepoUi.Item(T("Theirs nehmen", "Take theirs"), "chevron-right", () => _ = actions.ResolveWithAsync(file.Path, ConflictSide.Theirs)) : null,
+            kind == ChangeListKind.Conflicted ? RepoUi.Item(T("Als gelöst markieren", "Mark as resolved"), "check", () => _ = actions.MarkResolvedAsync(file.Path)) : null,
             RepoUi.Separator(),
-            RepoUi.Item("Dateiverlauf", "clock", () => _ = view.ShowFileHistoryAsync(file.Path), file.Kind != FileChangeKind.Untracked),
+            RepoUi.Item(T("Dateiverlauf", "File history"), "clock", () => _ = view.ShowFileHistoryAsync(file.Path), file.Kind != FileChangeKind.Untracked),
             RepoUi.Item("Blame", "user", () => _ = view.ShowBlameAsync(file.Path, sha), file.Kind is not FileChangeKind.Untracked and not FileChangeKind.Deleted),
-            RepoUi.Item("Im Ordner zeigen", "folder", () => Ui.OpenExternal(folder)),
-            RepoUi.Item("Pfad kopieren", "copy", () => _ = actions.CopyAsync(file.Path)),
+            RepoUi.Item(T("Im Ordner zeigen", "Show in folder"), "folder", () => Ui.OpenExternal(folder)),
+            RepoUi.Item(T("Pfad kopieren", "Copy path"), "copy", () => _ = actions.CopyAsync(file.Path)),
             kind == ChangeListKind.Unstaged ? RepoUi.Separator() : null,
-            kind == ChangeListKind.Unstaged ? RepoUi.Item("Änderungen verwerfen …", "trash", () => _ = actions.DiscardAsync([file])) : null,
+            kind == ChangeListKind.Unstaged ? RepoUi.Item(T("Änderungen verwerfen …", "Discard changes…"), "trash", () => _ = actions.DiscardAsync([file])) : null,
         ]);
     }
 
@@ -262,12 +262,12 @@ internal static class RepositoryMenus
         var folder = Path.GetDirectoryName(Path.Combine(view.Root, file.Path.Replace('/', Path.DirectorySeparatorChar))) ?? view.Root;
         return Menu(
         [
-            RepoUi.Item("Diff anzeigen", "file-text", () => _ = inspector.ShowFileAsync(file)),
+            RepoUi.Item(T("Diff anzeigen", "Show diff"), "file-text", () => _ = inspector.ShowFileAsync(file)),
             RepoUi.Separator(),
-            RepoUi.Item("Dateiverlauf", "clock", () => _ = view.ShowFileHistoryAsync(file.Path)),
+            RepoUi.Item(T("Dateiverlauf", "File history"), "clock", () => _ = view.ShowFileHistoryAsync(file.Path)),
             RepoUi.Item("Blame", "user", () => _ = view.ShowBlameAsync(file.Path, sha), file.Kind != FileChangeKind.Deleted),
-            RepoUi.Item("Im Ordner zeigen", "folder", () => Ui.OpenExternal(folder)),
-            RepoUi.Item("Pfad kopieren", "copy", () => _ = actions.CopyAsync(file.Path)),
+            RepoUi.Item(T("Im Ordner zeigen", "Show in folder"), "folder", () => Ui.OpenExternal(folder)),
+            RepoUi.Item(T("Pfad kopieren", "Copy path"), "copy", () => _ = actions.CopyAsync(file.Path)),
         ]);
     }
 
@@ -288,28 +288,28 @@ internal static class RepositoryMenus
         var draggedIsLocal = dragged.Kind == RefKind.LocalBranch;
         return Menu(
         [
-            targetBranch is null ? null : RepoUi.Item(targetBranch == current ? $"„{source}“ in „{targetBranch}“ mergen" : $"„{source}“ in „{targetBranch}“ mergen (checkt „{targetBranch}“ aus)",
+            targetBranch is null ? null : RepoUi.Item(targetBranch == current ? F("„{0}“ in „{1}“ mergen", "Merge “{0}” into “{1}”", source, targetBranch) : F("„{0}“ in „{1}“ mergen (checkt „{1}“ aus)", "Merge “{0}” into “{1}” (checks out “{1}”)", source, targetBranch),
                 "merge-cells", () => _ = MergeIntoAsync(view, source, targetBranch)),
-            draggedIsLocal ? RepoUi.Item(dragged.Name == current ? $"„{source}“ auf „{targetName}“ rebasen" : $"„{source}“ auf „{targetName}“ rebasen (checkt „{source}“ aus)",
+            draggedIsLocal ? RepoUi.Item(dragged.Name == current ? F("„{0}“ auf „{1}“ rebasen", "Rebase “{0}” onto “{1}”", source, targetName) : F("„{0}“ auf „{1}“ rebasen (checkt „{0}“ aus)", "Rebase “{0}” onto “{1}” (checks out “{0}”)", source, targetName),
                 "route", () => _ = RebaseOntoAsync(view, source, targetBranch ?? targetSha, targetName)) : null,
             targetBranch == current && current is not null
-                ? RepoUi.Sub($"„{current}“ auf „{source}“ zurücksetzen", "restore",
+                ? RepoUi.Sub(F("„{0}“ auf „{1}“ zurücksetzen", "Reset “{0}” to “{1}”", current, source), "restore",
                     RepoUi.Item("Soft", null, () => _ = actions.ResetAsync(source, ResetMode.Soft)),
                     RepoUi.Item("Mixed", null, () => _ = actions.ResetAsync(source, ResetMode.Mixed)),
-                    RepoUi.Item("Hard …", null, () => _ = actions.ResetAsync(source, ResetMode.Hard)))
+                    RepoUi.Item(T("Hard …", "Hard…"), null, () => _ = actions.ResetAsync(source, ResetMode.Hard)))
                 : null,
             dragged.Name == current && targetBranch != current
-                ? RepoUi.Sub($"„{current}“ auf „{targetName}“ zurücksetzen", "restore",
+                ? RepoUi.Sub(F("„{0}“ auf „{1}“ zurücksetzen", "Reset “{0}” to “{1}”", current, targetName), "restore",
                     RepoUi.Item("Soft", null, () => _ = actions.ResetAsync(targetSha, ResetMode.Soft)),
                     RepoUi.Item("Mixed", null, () => _ = actions.ResetAsync(targetSha, ResetMode.Mixed)),
-                    RepoUi.Item("Hard …", null, () => _ = actions.ResetAsync(targetSha, ResetMode.Hard)))
+                    RepoUi.Item(T("Hard …", "Hard…"), null, () => _ = actions.ResetAsync(targetSha, ResetMode.Hard)))
                 : null,
         ]);
     }
 
     private static async Task MergeIntoAsync(RepositoryView view, string source, string target)
     {
-        if (target != view.CurrentBranch && !await view.Actions.RunAsync($"Checkout von „{target}“", token => GitService.CheckoutAsync(view.Root, target, token)))
+        if (target != view.CurrentBranch && !await view.Actions.RunAsync(F("Checkout von „{0}“", "Checkout of “{0}”", target), token => GitService.CheckoutAsync(view.Root, target, token)))
         {
             return;
         }
@@ -319,7 +319,7 @@ internal static class RepositoryMenus
 
     private static async Task RebaseOntoAsync(RepositoryView view, string branch, string onto, string ontoName)
     {
-        if (branch != view.CurrentBranch && !await view.Actions.RunAsync($"Checkout von „{branch}“", token => GitService.CheckoutAsync(view.Root, branch, token)))
+        if (branch != view.CurrentBranch && !await view.Actions.RunAsync(F("Checkout von „{0}“", "Checkout of “{0}”", branch), token => GitService.CheckoutAsync(view.Root, branch, token)))
         {
             return;
         }

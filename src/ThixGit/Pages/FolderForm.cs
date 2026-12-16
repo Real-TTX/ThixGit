@@ -33,27 +33,27 @@ public sealed class FolderForm : UserControl
     private readonly InfoBar _message = new();
     private readonly TabControl _tabs = new();
     private readonly InfoBar _hereNote = new();
-    private readonly TextBox _name = FormFields.TextBox("Wie der Ordner");
-    private readonly TextBox _folder = FormFields.TextBox("Ordner auf diesem Computer");
-    private readonly Button _pickFolder = PageLayout.Button("folder-open", "Auswählen …");
-    private readonly TextBox _description = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 72, Watermark = "Was liegt in diesem Ordner? (optional)" };
-    private readonly ComboBox _group = new() { IsEditable = true, HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "Keine Gruppe" };
+    private readonly TextBox _name = FormFields.TextBox(T("Wie der Ordner", "Same as the folder"));
+    private readonly TextBox _folder = FormFields.TextBox(T("Ordner auf diesem Computer", "Folder on this computer"));
+    private readonly Button _pickFolder = PageLayout.Button("folder-open", T("Auswählen …", "Choose …"));
+    private readonly TextBox _description = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 72, Watermark = T("Was liegt in diesem Ordner? (optional)", "What is in this folder? (optional)") };
+    private readonly ComboBox _group = new() { IsEditable = true, HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = T("Keine Gruppe", "No group") };
     private readonly ComboBox _profile = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox _depth = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly WrapPanel _excludeChips = new() { Orientation = Orientation.Horizontal };
-    private readonly TextBox _excludeBox = FormFields.TextBox("z. B. node_modules oder *.tmp", mono: true);
-    private readonly Button _addExclude = PageLayout.Button("plus", "Hinzufügen");
-    private readonly Button _resetExcludes = PageLayout.Button("restore", "Standard");
-    private readonly CheckBox _autoAdd = FormFields.Check("Neue Repositories automatisch aufnehmen");
-    private readonly CheckBox _removeMissing = FormFields.Check("Verschwundene Repositories aus der Liste nehmen");
-    private readonly Button _scanButton = PageLayout.Button("search", "Jetzt durchsuchen");
+    private readonly TextBox _excludeBox = FormFields.TextBox(T("z. B. node_modules oder *.tmp", "e.g. node_modules or *.tmp"), mono: true);
+    private readonly Button _addExclude = PageLayout.Button("plus", T("Hinzufügen", "Add"));
+    private readonly Button _resetExcludes = PageLayout.Button("restore", T("Standard", "Default"));
+    private readonly CheckBox _autoAdd = FormFields.Check(T("Neue Repositories automatisch aufnehmen", "Add new repositories automatically"));
+    private readonly CheckBox _removeMissing = FormFields.Check(T("Verschwundene Repositories aus der Liste nehmen", "Take vanished repositories off the list"));
+    private readonly Button _scanButton = PageLayout.Button("search", T("Jetzt durchsuchen", "Scan now"));
     private readonly TextBlock _lastScan = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     private readonly FolderScanLine _scanLine = new();
     private readonly Grid _tiles = new() { ColumnSpacing = 8, Margin = new Thickness(0, 0, 0, 18), IsVisible = false };
     private readonly StackPanel _sections = new() { Spacing = 18 };
-    private readonly Button _saveButton = PageLayout.Primary("save", "Speichern");
+    private readonly Button _saveButton = PageLayout.Primary("save", T("Speichern", "Save"));
     private readonly Button _backButton = PageLayout.Back();
-    private readonly Button _deleteButton = PageLayout.Delete("Entfernen");
+    private readonly Button _deleteButton = PageLayout.Delete(T("Entfernen", "Remove"));
     private readonly TabItem _repositoriesTab;
     private readonly List<string> _excludes = [];
     private RepositoryFolder? _record;
@@ -69,15 +69,15 @@ public sealed class FolderForm : UserControl
     {
         this.Use(BackgroundProperty, "Mat.Surface");
         _name.Named("Name");
-        _folder.Named("Ordner auf diesem Computer");
-        _description.Named("Beschreibung");
-        _group.Named("Gruppe");
-        _profile.Named("Profil");
-        _depth.Named("Suchtiefe");
-        _excludeBox.Named("Ausschluss");
+        _folder.Named(T("Ordner auf diesem Computer", "Folder on this computer"));
+        _description.Named(T("Beschreibung", "Description"));
+        _group.Named(T("Gruppe", "Group"));
+        _profile.Named(T("Profil", "Profile"));
+        _depth.Named(T("Suchtiefe", "Scan depth"));
+        _excludeBox.Named(T("Ausschluss", "Exclusion"));
         _lastScan.Themed("MatText.Muted");
         _depth.ItemsSource = Enumerable.Range(RepositoryFolder.MinScanDepth, RepositoryFolder.MaxScanDepth).Select(Texts.ScanDepthName).ToList();
-        PickFolder = Pickers.For(this, "Projektordner wählen");
+        PickFolder = Pickers.For(this, T("Projektordner wählen", "Choose project folder"));
 
         var folderRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { _folder } };
         Grid.SetColumn(_pickFolder, 1);
@@ -89,12 +89,12 @@ public sealed class FolderForm : UserControl
 
         var general = FormFields.Column(
             _hereNote,
-            FormFields.Field("Name", _name, nameof(RepositoryFolderInput.Name), "Leer: der Name des Ordners."),
-            FormFields.Field("Ordner auf diesem Computer", folderRow, nameof(RepositoryFolderInput.LocalPath),
-                "Hier sucht ThixGit nach Repositories. Jeder Computer hat seinen eigenen Ordner – die anderen behalten ihren."),
-            FormFields.Field("Beschreibung", _description, nameof(RepositoryFolderInput.Description)),
-            FormFields.Field("Gruppe", _group, nameof(RepositoryFolderInput.Group), "Die Gruppe, die neu gefundene Repositories bekommen. Leer: keine."),
-            FormFields.Field("Profil", _profile, nameof(RepositoryFolderInput.ProfileId), "Name, E-Mail und Signatur der Commits in neu gefundenen Repositories."));
+            FormFields.Field(T("Name", "Name"), _name, nameof(RepositoryFolderInput.Name), T("Leer: der Name des Ordners.", "Empty: the folder's name.")),
+            FormFields.Field(T("Ordner auf diesem Computer", "Folder on this computer"), folderRow, nameof(RepositoryFolderInput.LocalPath),
+                T("Hier sucht ThixGit nach Repositories. Jeder Computer hat seinen eigenen Ordner – die anderen behalten ihren.", "This is where ThixGit looks for repositories. Each computer has its own folder – the others keep theirs.")),
+            FormFields.Field(T("Beschreibung", "Description"), _description, nameof(RepositoryFolderInput.Description)),
+            FormFields.Field(T("Gruppe", "Group"), _group, nameof(RepositoryFolderInput.Group), T("Die Gruppe, die neu gefundene Repositories bekommen. Leer: keine.", "The group newly found repositories get. Empty: none.")),
+            FormFields.Field(T("Profil", "Profile"), _profile, nameof(RepositoryFolderInput.ProfileId), T("Name, E-Mail und Signatur der Commits in neu gefundenen Repositories.", "Name, email and signature of the commits in newly found repositories.")));
 
         _addExclude.Click += (_, _) => AddExclude();
         _excludeBox.KeyDown += (_, e) =>
@@ -111,7 +111,7 @@ public sealed class FolderForm : UserControl
             _excludes.AddRange(RepositoryFolder.DefaultExcludes);
             BuildExcludes();
         };
-        ToolTip.SetTip(_resetExcludes, "Die Ausschlüsse von ThixGit wiederherstellen (node_modules, bin, obj …)");
+        ToolTip.SetTip(_resetExcludes, T("Die Ausschlüsse von ThixGit wiederherstellen (node_modules, bin, obj …)", "Restore ThixGit's exclusions (node_modules, bin, obj …)"));
         var excludeRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8, Children = { _excludeBox } };
         Grid.SetColumn(_addExclude, 1);
         excludeRow.Children.Add(_addExclude);
@@ -119,14 +119,14 @@ public sealed class FolderForm : UserControl
         excludeRow.Children.Add(_resetExcludes);
         var excludes = new StackPanel { Spacing = 8, Children = { _excludeChips, excludeRow } };
         var scan = FormFields.Column(
-            FormFields.Field("Suchtiefe", _depth, nameof(RepositoryFolderInput.ScanDepth),
-                "Wie viele Ordnerebenen unter dem Projektordner ThixGit nach Repositories sucht. In ein Repository geht es nie hinein."),
-            FormFields.Field("Nicht durchsuchen", excludes, nameof(RepositoryFolderInput.Excludes),
-                "Ordnernamen, in die ThixGit nicht hineinschaut – * und ? sind erlaubt. Versteckte Ordner (mit Punkt) bleiben immer außen vor."),
+            FormFields.Field(T("Suchtiefe", "Scan depth"), _depth, nameof(RepositoryFolderInput.ScanDepth),
+                T("Wie viele Ordnerebenen unter dem Projektordner ThixGit nach Repositories sucht. In ein Repository geht es nie hinein.", "How many folder levels below the project folder ThixGit searches for repositories. It never goes into a repository.")),
+            FormFields.Field(T("Nicht durchsuchen", "Don't scan"), excludes, nameof(RepositoryFolderInput.Excludes),
+                T("Ordnernamen, in die ThixGit nicht hineinschaut – * und ? sind erlaubt. Versteckte Ordner (mit Punkt) bleiben immer außen vor.", "Folder names ThixGit doesn't look into – * and ? are allowed. Hidden folders (with a dot) are always left out.")),
             FormFields.Field("", _autoAdd, nameof(RepositoryFolderInput.AutoAdd),
-                "Aus: ThixGit meldet neue Repositories nur – „Jetzt durchsuchen“ nimmt sie auf."),
+                T("Aus: ThixGit meldet neue Repositories nur – „Jetzt durchsuchen“ nimmt sie auf.", "Off: ThixGit only reports new repositories – “Scan now” adds them.")),
             FormFields.Field("", _removeMissing, nameof(RepositoryFolderInput.RemoveMissing),
-                "Aus: sie bleiben in der Liste und sind als „fehlt“ markiert. An: dieser Computer vergisst ihren Ordner, die anderen behalten ihren."));
+                T("Aus: sie bleiben in der Liste und sind als „fehlt“ markiert. An: dieser Computer vergisst ihren Ordner, die anderen behalten ihren.", "Off: they stay in the list, marked “missing”. On: this computer forgets their folder, the others keep theirs.")));
         general.Width = scan.Width = FormWidth;
         _autoAdd.Margin = _removeMissing.Margin = new Thickness(0);
 
@@ -142,8 +142,8 @@ public sealed class FolderForm : UserControl
             Margin = new Thickness(0, 12, 0, 0),
             Children = { scanBar, _scanLine, _tiles, _sections },
         };
-        _repositoriesTab = PageLayout.Tab("Repositories", repositories);
-        _tabs.ItemsSource = new[] { PageLayout.Tab("Allgemein", general), PageLayout.Tab("Durchsuchen", scan), _repositoriesTab };
+        _repositoriesTab = PageLayout.Tab(T("Repositories", "Repositories"), repositories);
+        _tabs.ItemsSource = new[] { PageLayout.Tab(T("Allgemein", "General"), general), PageLayout.Tab(T("Durchsuchen", "Scan"), scan), _repositoriesTab };
 
         _saveButton.IsDefault = true;
         _saveButton.Click += async (_, _) => await SaveAndCloseAsync();
@@ -329,7 +329,7 @@ public sealed class FolderForm : UserControl
         _groupTouched = folder is not null;
         _profiles = ProfileService.List();
         var defaultProfile = ProfileService.Default();
-        var choices = new List<string> { defaultProfile is null ? "Standardprofil (noch keins angelegt)" : $"Standardprofil ({defaultProfile.DisplayName})" };
+        var choices = new List<string> { defaultProfile is null ? T("Standardprofil (noch keins angelegt)", "Default profile (none yet)") : F("Standardprofil ({0})", "Default profile ({0})", defaultProfile.DisplayName) };
         choices.AddRange(_profiles.Select(each => $"{each.DisplayName} · {each.Email}"));
         _profile.ItemsSource = choices;
         var index = input.ProfileId is { } id ? _profiles.ToList().FindIndex(each => each.Id == id) : -1;
@@ -396,11 +396,11 @@ public sealed class FolderForm : UserControl
 
         if (!isNew)
         {
-            Closed?.Invoke(this, new FormResult($"„{saved.Name}“ ist gespeichert.", saved.Id));
+            Closed?.Invoke(this, new FormResult(F("„{0}“ ist gespeichert.", "“{0}” was saved.", saved.Name), saved.Id));
             return;
         }
 
-        _message.Show($"„{saved.Name}“ ist angelegt. ThixGit durchsucht den Ordner jetzt.", InfoSeverity.Success);
+        _message.Show(F("„{0}“ ist angelegt. ThixGit durchsucht den Ordner jetzt.", "“{0}” was created. ThixGit is scanning the folder now.", saved.Name), InfoSeverity.Success);
         _tabs.SelectedItem = _repositoriesTab;
         await ScanCoreAsync();
     }
@@ -467,7 +467,7 @@ public sealed class FolderForm : UserControl
         await ScanCoreAsync();
         if (_record?.Id == saved.Id && Result?.Added.Concat(Result.Adopted).Any() == true)
         {
-            _message.Show($"„{relative}“ ist wieder in der Liste.", InfoSeverity.Success);
+            _message.Show(F("„{0}“ ist wieder in der Liste.", "“{0}” is back in the list.", relative), InfoSeverity.Success);
         }
     }
 
@@ -480,7 +480,7 @@ public sealed class FolderForm : UserControl
 
         if (RepositoryFolderService.LocalPath(folder) is null)
         {
-            _message.Show("Wähle unter „Allgemein“ zuerst den Ordner auf diesem Computer.", InfoSeverity.Warning);
+            _message.Show(T("Wähle unter „Allgemein“ zuerst den Ordner auf diesem Computer.", "First choose the folder on this computer under “General”."), InfoSeverity.Warning);
             return;
         }
 
@@ -521,7 +521,7 @@ public sealed class FolderForm : UserControl
         }
         else if (result is null)
         {
-            _message.Show("Das Durchsuchen ist abgebrochen.", InfoSeverity.Info);
+            _message.Show(T("Das Durchsuchen ist abgebrochen.", "The scan was canceled."), InfoSeverity.Info);
         }
         else if (result.Problem is { } problem)
         {
@@ -589,7 +589,7 @@ public sealed class FolderForm : UserControl
 
         if (_excludes.Count == 0)
         {
-            _excludeChips.Children.Add(RepoUi.Muted("Keine – ThixGit schaut in jeden Ordner (außer versteckten)."));
+            _excludeChips.Children.Add(RepoUi.Muted(T("Keine – ThixGit schaut in jeden Ordner (außer versteckten).", "None – ThixGit looks into every folder (except hidden ones).")));
         }
     }
 
@@ -603,8 +603,8 @@ public sealed class FolderForm : UserControl
             Height = 20,
             VerticalAlignment = VerticalAlignment.Center,
         }.Themed("MatButton.Icon");
-        AutomationProperties.SetName(remove, $"{pattern} entfernen");
-        ToolTip.SetTip(remove, $"„{pattern}“ wieder durchsuchen");
+        AutomationProperties.SetName(remove, F("{0} entfernen", "Remove {0}", pattern));
+        ToolTip.SetTip(remove, F("„{0}“ wieder durchsuchen", "Scan “{0}” again", pattern));
         remove.Click += (_, _) =>
         {
             _excludes.Remove(pattern);
@@ -628,13 +628,13 @@ public sealed class FolderForm : UserControl
         var folder = _record;
         var path = folder is null ? null : RepositoryFolderService.LocalPath(folder);
         var members = folder is null ? [] : RepositoryFolderService.Repositories(folder.Id);
-        _title.Text = folder is null ? "Projektordner hinzufügen" : folder.Name;
+        _title.Text = folder is null ? T("Projektordner hinzufügen", "Add project folder") : folder.Name;
         _subtitle.Text = folder is null
-            ? "Ein Ordner, in dem deine Repositories liegen – ThixGit findet sie dort selbst, auch neue, und nimmt sie in die Liste."
-            : $"{(path is null ? "Auf diesem Computer nicht eingerichtet" : PathDisplay(path))} · {Texts.Count(members.Count, "Repository", "Repositories")} · {Texts.CloudState(folder.SyncState)}";
+            ? T("Ein Ordner, in dem deine Repositories liegen – ThixGit findet sie dort selbst, auch neue, und nimmt sie in die Liste.", "A folder your repositories are in – ThixGit finds them there itself, new ones too, and adds them to the list.")
+            : $"{(path is null ? T("Auf diesem Computer nicht eingerichtet", "Not set up on this computer") : PathDisplay(path))} · {Texts.Count(members.Count, T("Repository", "repository"), T("Repositories", "repositories"))} · {Texts.CloudState(folder.SyncState)}";
         if (folder is not null && path is null)
         {
-            _hereNote.Show($"„{folder.Name}“ ist auf einem anderen Computer eingerichtet. Wähle, wo der Ordner auf diesem Computer liegt – dann findet ThixGit seine Repositories auch hier.", InfoSeverity.Warning);
+            _hereNote.Show(F("„{0}“ ist auf einem anderen Computer eingerichtet. Wähle, wo der Ordner auf diesem Computer liegt – dann findet ThixGit seine Repositories auch hier.", "“{0}” is set up on another computer. Choose where the folder is on this computer – then ThixGit finds its repositories here too.", folder.Name), InfoSeverity.Warning);
         }
         else
         {
@@ -642,10 +642,10 @@ public sealed class FolderForm : UserControl
         }
 
         _repositoriesTab.IsVisible = folder is not null;
-        ToolTip.SetTip(_scanButton, path is null ? "Erst den Ordner auf diesem Computer wählen (Allgemein)" : "Speichern und den Ordner jetzt durchsuchen – neue Repositories kommen in die Liste");
+        ToolTip.SetTip(_scanButton, path is null ? T("Erst den Ordner auf diesem Computer wählen (Allgemein)", "Choose the folder on this computer first (General)") : T("Speichern und den Ordner jetzt durchsuchen – neue Repositories kommen in die Liste", "Save and scan the folder now – new repositories go into the list"));
         _lastScan.Text = Result is { } result
-            ? $"Zuletzt durchsucht {Texts.Ago(result.ScannedAt)} · {Texts.FolderScanSummary(result)}"
-            : path is null ? "Auf diesem Computer noch nicht eingerichtet." : $"{Texts.NotScannedYet}.";
+            ? F("Zuletzt durchsucht {0} · {1}", "Last scanned {0} · {1}", Texts.Ago(result.ScannedAt), Texts.FolderScanSummary(result))
+            : path is null ? T("Auf diesem Computer noch nicht eingerichtet.", "Not set up on this computer yet.") : $"{Texts.NotScannedYet}.";
         ShowRepositories(folder, path, members);
         UpdateActions();
     }
@@ -680,9 +680,9 @@ public sealed class FolderForm : UserControl
             // Aufgenommen and Bekannt always, the others only when they have something – a row of zeros says nothing
             var tiles = new[]
                 {
-                    ("plus", "Aufgenommen", result.Added.Count, true), ("download", "Übernommen", result.Adopted.Count, false),
-                    ("check", "Bekannt", result.Known.Count, true), ("alert", "Fehlen", result.Missing.Count + result.Removed.Count, false),
-                    ("eye-off", "Ausgelassen", result.Ignored.Count, false), ("x-circle", "Fehler", result.Errors.Count, false),
+                    ("plus", T("Aufgenommen", "Added"), result.Added.Count, true), ("download", T("Übernommen", "Adopted"), result.Adopted.Count, false),
+                    ("check", T("Bekannt", "Known"), result.Known.Count, true), ("alert", T("Fehlen", "Missing"), result.Missing.Count + result.Removed.Count, false),
+                    ("eye-off", T("Ausgelassen", "Skipped"), result.Ignored.Count, false), ("x-circle", T("Fehler", "Errors"), result.Errors.Count, false),
                 }
                 .Where(tile => tile.Item4 || tile.Item3 > 0)
                 .ToList();
@@ -710,16 +710,16 @@ public sealed class FolderForm : UserControl
         // the folder's repositories with their state
         var memberRows = members.OrderBy(record => record.Name, StringComparer.CurrentCultureIgnoreCase).Select(record =>
         {
-            var (state, look) = record.IsMissingHere ? ("fehlt", "Warning")
-                : RepositoryService.LocalPath(record) is null ? ("nicht auf diesem Computer", "")
-                : RepositoryService.ExistsHere(record) ? ("vorhanden", "Success") : ("fehlt", "Warning");
+            var (state, look) = record.IsMissingHere ? (T("fehlt", "missing"), "Warning")
+                : RepositoryService.LocalPath(record) is null ? (T("nicht auf diesem Computer", "not on this computer"), "")
+                : RepositoryService.ExistsHere(record) ? (T("vorhanden", "present"), "Success") : (T("fehlt", "missing"), "Warning");
             rows.Add(("Repositories", record.Name, state));
             var detail = RepositoryFolderService.RelativePath(folder, record) ?? (RepositoryService.LocalPath(record) is { } path ? PathDisplay(path) : record.RemoteUrl);
             return Row("git", record.Name, detail, StateBadge(state, look));
         }).ToList();
-        _sections.Children.Add(Section("Im Projektordner",
+        _sections.Children.Add(Section(T("Im Projektordner", "In the project folder"),
             memberRows.Count == 0 ? null : memberRows,
-            root is null ? "Noch keine – auf diesem Computer ist der Ordner nicht eingerichtet." : "Noch keine. „Jetzt durchsuchen“ findet die Repositories im Ordner."));
+            root is null ? T("Noch keine – auf diesem Computer ist der Ordner nicht eingerichtet.", "None yet – the folder isn't set up on this computer.") : T("Noch keine. „Jetzt durchsuchen“ findet die Repositories im Ordner.", "None yet. “Scan now” finds the repositories in the folder.")));
 
         // found but not taken in (a scan in the background with "automatisch aufnehmen" off, or under the lock)
         if (Result is { NotAdded.Count: > 0 } found && root is not null)
@@ -728,8 +728,8 @@ public sealed class FolderForm : UserControl
             var waiting = found.NotAdded.Where(path => !known.Contains(path) && RepositoryService.FindByPath(path) is null).ToList();
             if (waiting.Count > 0)
             {
-                var takeIn = PageLayout.Button("plus", waiting.Count == 1 ? "Aufnehmen" : "Alle aufnehmen");
-                ToolTip.SetTip(takeIn, locked ? Texts.LockedNote : "Den Ordner jetzt durchsuchen – was er findet, kommt in die Liste");
+                var takeIn = PageLayout.Button("plus", waiting.Count == 1 ? T("Aufnehmen", "Add") : T("Alle aufnehmen", "Add all"));
+                ToolTip.SetTip(takeIn, locked ? Texts.LockedNote : T("Den Ordner jetzt durchsuchen – was er findet, kommt in die Liste", "Scan the folder now – what it finds goes into the list"));
                 ToolTip.SetShowOnDisabled(takeIn, true); // the lock's reason shows on the button it turns off
                 takeIn.Click += async (_, _) => await ScanAsync();
                 var foundRows = waiting.Select(path =>
@@ -738,10 +738,10 @@ public sealed class FolderForm : UserControl
                     rows.Add(("Gefunden", relative, "nicht aufgenommen"));
                     return Row("folder", Path.GetFileName(path), relative, null);
                 }).ToList<Control>();
-                _sections.Children.Add(Section("Gefunden, noch nicht aufgenommen", foundRows, "", takeIn,
-                    locked ? $"{Texts.LockedNote} ThixGit nimmt neue Repositories deshalb nicht auf."
-                    : folder.AutoAdd ? "ThixGit hat sie gefunden, aber noch nicht aufgenommen."
-                    : "„Neue Repositories automatisch aufnehmen“ ist aus – ThixGit nimmt sie erst auf, wenn du es sagst."));
+                _sections.Children.Add(Section(T("Gefunden, noch nicht aufgenommen", "Found, not added yet"), foundRows, "", takeIn,
+                    locked ? F("{0} ThixGit nimmt neue Repositories deshalb nicht auf.", "{0} So ThixGit doesn't add new repositories.", Texts.LockedNote)
+                    : folder.AutoAdd ? T("ThixGit hat sie gefunden, aber noch nicht aufgenommen.", "ThixGit found them but hasn't added them yet.")
+                    : T("„Neue Repositories automatisch aufnehmen“ ist aus – ThixGit nimmt sie erst auf, wenn du es sagst.", "“Add new repositories automatically” is off – ThixGit adds them only when you say so.")));
             }
         }
 
@@ -749,7 +749,7 @@ public sealed class FolderForm : UserControl
         var ignoredRows = folder.Ignored.Select(relative =>
         {
             rows.Add(("Nicht mehr aufnehmen", relative, "ausgelassen"));
-            var back = PageLayout.Button("restore", "Wieder aufnehmen");
+            var back = PageLayout.Button("restore", T("Wieder aufnehmen", "Add again"));
             ToolTip.SetTip(back, locked ? Texts.LockedNote : null);
             ToolTip.SetShowOnDisabled(back, true);
             back.Click += async (_, _) => await TakeBackAsync(relative);
@@ -757,8 +757,8 @@ public sealed class FolderForm : UserControl
         }).ToList<Control>();
         if (ignoredRows.Count > 0)
         {
-            _sections.Children.Add(Section("Nicht mehr aufnehmen", ignoredRows, "", null,
-                "Aus der Liste entfernt – ThixGit nimmt sie nicht wieder auf, auf keinem deiner Computer."));
+            _sections.Children.Add(Section(T("Nicht mehr aufnehmen", "Don't add again"), ignoredRows, "", null,
+                T("Aus der Liste entfernt – ThixGit nimmt sie nicht wieder auf, auf keinem deiner Computer.", "Removed from the list – ThixGit won't add them again, on any of your computers.")));
         }
 
         if (Result is { Errors.Count: > 0 } failed)
@@ -769,7 +769,7 @@ public sealed class FolderForm : UserControl
                 return Row("alert", root is not null && error.Path.StartsWith(root, StringComparison.OrdinalIgnoreCase)
                     ? Path.GetRelativePath(root, error.Path).Replace('\\', '/') : PathDisplay(error.Path), error.Message, null);
             }).ToList<Control>();
-            _sections.Children.Add(Section("Nicht durchsucht oder nicht aufgenommen", errorRows, ""));
+            _sections.Children.Add(Section(T("Nicht durchsucht oder nicht aufgenommen", "Not scanned or not added"), errorRows, ""));
         }
 
         Rows = rows;

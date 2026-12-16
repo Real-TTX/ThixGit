@@ -106,7 +106,9 @@ public partial class App : Application
     {
         if (await Task.Run(() => SyncService.ConnectFromLauncherAsync()) is { } account)
         {
-            Ui.Post(() => _trayIcon?.ShowNotification("Mit der MatCloud verbunden", $"ThixGit gleicht deine Repository-Liste, Profile und Konten jetzt mit der MatCloud ab (Konto {account}, angemeldet von MatLauncher)."));
+            Ui.Post(() => _trayIcon?.ShowNotification(T("Mit der MatCloud verbunden", "Connected to MatCloud"),
+                F("ThixGit gleicht deine Repository-Liste, Profile und Konten jetzt mit der MatCloud ab (Konto {0}, angemeldet von MatLauncher).",
+                    "ThixGit now syncs your repository list, profiles and accounts with MatCloud (account {0}, signed in by MatLauncher).", account)));
         }
     }
 
@@ -159,7 +161,8 @@ public partial class App : Application
             _trayIcon?.SetUpdateAvailable(result.IsUpdateAvailable);
             if (result is { IsUpdateAvailable: true, Manifest: { } manifest } && !SettingsService.Get().InstallUpdatesAutomatically)
             {
-                _trayIcon?.ShowNotification("Update verfügbar", $"ThixGit {manifest.Version} kann installiert werden (Einstellungen › Updates).");
+                _trayIcon?.ShowNotification(T("Update verfügbar", "Update available"),
+                    F("ThixGit {0} kann installiert werden (Einstellungen › Updates).", "ThixGit {0} can be installed (Settings › Updates).", manifest.Version));
             }
         };
         UpdateCoordinator.Start();
@@ -223,7 +226,7 @@ public partial class App : Application
     {
         var record = RepositoryService.FindByPath(root);
         var name = record?.Name ?? Path.GetFileName(root.TrimEnd('/', '\\'));
-        Notify($"{name} – ThixGit", count == 1 ? $"1 neuer Commit auf {branch}" : $"{count} neue Commits auf {branch}",
+        Notify($"{name} – ThixGit", count == 1 ? F("1 neuer Commit auf {0}", "1 new commit on {0}", branch) : F("{0} neue Commits auf {1}", "{0} new commits on {1}", count, branch),
             navigate: window => window.OpenRepository(root, record));
     }
 
@@ -480,6 +483,7 @@ public partial class App : Application
             return;
         }
 
-        _trayIcon?.ShowNotification("Unerwarteter Fehler", $"{e.Exception.Message} – Details im Protokoll ({AppPaths.LogDirectory}).", isWarning: true);
+        _trayIcon?.ShowNotification(T("Unerwarteter Fehler", "Unexpected error"),
+            F("{0} – Details im Protokoll ({1}).", "{0} – details in the log ({1}).", e.Exception.Message, AppPaths.LogDirectory), isWarning: true);
     }
 }

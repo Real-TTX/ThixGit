@@ -25,7 +25,7 @@ public sealed class PullRequestView : UserControl
         var heading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { number } };
         if (pull.IsDraft)
         {
-            heading.Children.Add(NavEntry.Pill("Entwurf"));
+            heading.Children.Add(NavEntry.Pill(T("Entwurf", "Draft")));
         }
 
         var branches = new StackPanel
@@ -40,19 +40,21 @@ public sealed class PullRequestView : UserControl
             },
         };
         var facts = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("Auto,Auto,Auto"), ColumnSpacing = 18, RowSpacing = 8 };
-        AddFact(facts, 0, "Autor", pull.Author);
+        AddFact(facts, 0, T("Autor", "Author"), pull.Author);
         // "vor 12 Min. · Heute, 10:12" – once the relative words name the day themselves, the date and time alone
         var ago = Texts.Ago(pull.UpdatedAt);
         var full = Ui.FormatDateTime(pull.UpdatedAt);
-        AddFact(facts, 1, "Stand", ago.StartsWith("vor ", StringComparison.Ordinal) || ago == "gerade eben" ? $"{ago} · {full}" : full);
-        AddFact(facts, 2, "Adresse", pull.WebUrl);
+        // Texts.Ago uses relative words ("gerade eben", "vor … s", "vor … Min.") below one hour – decided by the time, not by its words
+        var relative = ThixGit.Core.Infrastructure.AppClock.UtcNow - pull.UpdatedAt.ToUniversalTime() < TimeSpan.FromHours(1);
+        AddFact(facts, 1, T("Stand", "Updated"), relative ? $"{ago} · {full}" : full);
+        AddFact(facts, 2, T("Adresse", "Address"), pull.WebUrl);
 
-        OpenButton = PageLayout.Primary("external", "Im Browser öffnen");
-        CheckoutButton = PageLayout.Button("login", $"„{pull.SourceBranch}“ auschecken");
+        OpenButton = PageLayout.Primary("external", T("Im Browser öffnen", "Open in browser"));
+        CheckoutButton = PageLayout.Button("login", F("„{0}“ auschecken", "Check out “{0}”", pull.SourceBranch));
         CheckoutButton.IsEnabled = canCheckout;
-        ShowButton = PageLayout.Button("commit-graph", "Im Verlauf zeigen");
+        ShowButton = PageLayout.Button("commit-graph", T("Im Verlauf zeigen", "Show in history"));
         ShowButton.IsEnabled = canCheckout;
-        CopyButton = PageLayout.Button("copy", "Adresse kopieren");
+        CopyButton = PageLayout.Button("copy", T("Adresse kopieren", "Copy address"));
         OpenButton.Click += (_, _) => OpenRequested?.Invoke(this, EventArgs.Empty);
         CheckoutButton.Click += (_, _) => CheckoutRequested?.Invoke(this, EventArgs.Empty);
         ShowButton.Click += (_, _) => ShowRequested?.Invoke(this, EventArgs.Empty);
@@ -72,7 +74,7 @@ public sealed class PullRequestView : UserControl
             Content = new StackPanel { Margin = PageLayout.PageMargin, Spacing = 18, Children = { card, actions } },
         };
         this.Use(BackgroundProperty, "Mat.Surface2");
-        AutomationProperties.SetName(this, $"Pull Request #{pull.Number}");
+        AutomationProperties.SetName(this, F("Pull Request #{0}", "Pull request #{0}", pull.Number));
     }
 
     public PullRequestInfo PullRequest { get; }

@@ -94,7 +94,7 @@ internal sealed class TrayIcon : IDisposable
     {
         var status = SyncService.Status;
         _menu.State = State;
-        _menu.TooltipText = status.State is CloudState.SignedOut or CloudState.Offline ? status.Message : "Bereit";
+        _menu.TooltipText = status.State is CloudState.SignedOut or CloudState.Offline ? status.Message : T("Bereit", "Ready");
         _menu.InstallUpdate = _updateAvailable ? () => _app.ShowMainWindow(window => window.ShowSettings(Pages.SettingsPage.UpdatesTab)) : null;
         _menu.ClearOwn();
 
@@ -106,8 +106,8 @@ internal sealed class TrayIcon : IDisposable
         }
 
         _menu.AddOwnSeparator();
-        _menu.AddOwn(IsFetching ? "Rufe ab …" : "Alle abrufen", AccessPolicy.IsNetworkDisabled || IsFetching ? null : () => _ = FetchAllAsync());
-        _menu.AddOwn(AutoFetchService.IsPaused ? "Auto-Fetch fortsetzen" : "Auto-Fetch pausieren", ToggleAutoFetch);
+        _menu.AddOwn(IsFetching ? T("Rufe ab …", "Fetching …") : T("Alle abrufen", "Fetch all"), AccessPolicy.IsNetworkDisabled || IsFetching ? null : () => _ = FetchAllAsync());
+        _menu.AddOwn(AutoFetchService.IsPaused ? T("Auto-Fetch fortsetzen", "Resume auto-fetch") : T("Auto-Fetch pausieren", "Pause auto-fetch"), ToggleAutoFetch);
     }
 
     /// <summary>"Alle abrufen" runs right now (tests).</summary>
@@ -134,34 +134,35 @@ internal sealed class TrayIcon : IDisposable
     {
         if (round.NetworkDisabled)
         {
-            return "Das Netzwerk ist per Richtlinie ausgeschaltet – es wurde nichts abgerufen.";
+            return T("Das Netzwerk ist per Richtlinie ausgeschaltet – es wurde nichts abgerufen.", "The network is turned off by policy – nothing was fetched.");
         }
 
         if (round.AlreadyRunning)
         {
-            return "Es wird gerade schon abgerufen – gleich sind das geöffnete Repository und die zuletzt benutzten auf dem neuesten Stand.";
+            return T("Es wird gerade schon abgerufen – gleich sind das geöffnete Repository und die zuletzt benutzten auf dem neuesten Stand.",
+                "A fetch is already running – the open repository and the ones used last will be up to date in a moment.");
         }
 
         if (round.Repositories == 0)
         {
-            return "Kein offenes Repository zum Abrufen – öffne eins in ThixGit.";
+            return T("Kein offenes Repository zum Abrufen – öffne eins in ThixGit.", "No open repository to fetch – open one in ThixGit.");
         }
 
-        static string Repositories(int count) => count == 1 ? "1 Repository" : $"{count} Repositories";
+        static string Repositories(int count) => count == 1 ? T("1 Repository", "1 repository") : F("{0} Repositories", "{0} repositories", count);
         var parts = new List<string>();
         if (round.Fetched > 0 || (round.Failed == 0 && round.Skipped == 0))
         {
-            parts.Add($"{Repositories(round.Fetched)} abgerufen");
+            parts.Add(F("{0} abgerufen", "{0} fetched", Repositories(round.Fetched)));
         }
 
         if (round.Failed > 0)
         {
-            parts.Add($"{Repositories(round.Failed)} fehlgeschlagen (Details im Protokoll)");
+            parts.Add(F("{0} fehlgeschlagen (Details im Protokoll)", "{0} failed (details in the log)", Repositories(round.Failed)));
         }
 
         if (round.Skipped > 0)
         {
-            parts.Add($"{Repositories(round.Skipped)} übersprungen (kein Remote, oder gerade ein Vorgang)");
+            parts.Add(F("{0} übersprungen (kein Remote, oder gerade ein Vorgang)", "{0} skipped (no remote, or an operation in progress)", Repositories(round.Skipped)));
         }
 
         return string.Join(", ", parts) + ".";
@@ -181,7 +182,7 @@ internal sealed class TrayIcon : IDisposable
         {
             // the person asked: runs even while the auto fetch is paused – without touching the pause (it may be toggled meanwhile)
             var round = await AutoFetchService.FetchAllAsync();
-            ShowNotification("Abgerufen", FetchAllText(round));
+            ShowNotification(T("Abgerufen", "Fetched"), FetchAllText(round));
         }
         finally
         {

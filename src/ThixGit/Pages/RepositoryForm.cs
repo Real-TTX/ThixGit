@@ -26,13 +26,13 @@ public sealed class RepositoryForm : UserControl
     private readonly TextBlock _subtitle = new();
     private readonly InfoBar _message = new();
     private readonly TabControl _tabs = new();
-    private readonly TextBox _name = FormFields.TextBox("z. B. ThixGit");
-    private readonly TextBox _description = new() { AcceptsReturn = true, TextWrapping = Avalonia.Media.TextWrapping.Wrap, MinHeight = 72, Watermark = "Wofür ist dieses Repository? (optional)" };
-    private readonly ComboBox _group = new() { IsEditable = true, HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "Keine Gruppe" };
+    private readonly TextBox _name = FormFields.TextBox(T("z. B. ThixGit", "e.g. ThixGit"));
+    private readonly TextBox _description = new() { AcceptsReturn = true, TextWrapping = Avalonia.Media.TextWrapping.Wrap, MinHeight = 72, Watermark = T("Wofür ist dieses Repository? (optional)", "What is this repository for? (optional)") };
+    private readonly ComboBox _group = new() { IsEditable = true, HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = T("Keine Gruppe", "No group") };
     private readonly WrapPanel _colors = new() { Orientation = Orientation.Horizontal };
-    private readonly CheckBox _favorite = FormFields.Check("Favorit – steht oben in der Liste");
-    private readonly TextBox _folder = FormFields.TextBox("Ordner auf diesem Computer");
-    private readonly Button _pickFolder = PageLayout.Button("folder-open", "Auswählen …");
+    private readonly CheckBox _favorite = FormFields.Check(T("Favorit – steht oben in der Liste", "Favorite – shown at the top of the list"));
+    private readonly TextBox _folder = FormFields.TextBox(T("Ordner auf diesem Computer", "Folder on this computer"));
+    private readonly Button _pickFolder = PageLayout.Button("folder-open", T("Auswählen …", "Choose …"));
     private readonly TextBox _remote = FormFields.TextBox("https://github.com/name/repository.git", mono: true);
     private readonly TextBox _defaultBranch = FormFields.TextBox("main");
     private readonly ComboBox _profile = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -40,10 +40,10 @@ public sealed class RepositoryForm : UserControl
     private readonly TextBlock _profileIdentity = new() { FontWeight = Avalonia.Media.FontWeight.SemiBold, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly TextBlock _profileSigning = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly StackPanel _profileFacts = new() { Spacing = 3 };
-    private readonly Button _applyProfileButton = PageLayout.Button("user-circle", "Profil jetzt anwenden");
-    private readonly Button _saveButton = PageLayout.Primary("save", "Speichern");
-    private readonly Button _openButton = PageLayout.Button("folder-open", "Öffnen");
-    private readonly Button _deleteButton = PageLayout.Delete("Entfernen");
+    private readonly Button _applyProfileButton = PageLayout.Button("user-circle", T("Profil jetzt anwenden", "Apply profile now"));
+    private readonly Button _saveButton = PageLayout.Primary("save", T("Speichern", "Save"));
+    private readonly Button _openButton = PageLayout.Button("folder-open", T("Öffnen", "Open"));
+    private readonly Button _deleteButton = PageLayout.Delete(T("Entfernen", "Remove"));
     private RepositoryRecord? _record;
     private string _color = "";
     private IReadOnlyList<GitProfile> _profiles = [];
@@ -52,18 +52,18 @@ public sealed class RepositoryForm : UserControl
     {
         this.Use(BackgroundProperty, "Mat.Surface");
         _name.Named("Name");
-        _description.Named("Beschreibung");
-        _group.Named("Gruppe");
-        _folder.Named("Ordner");
-        _remote.Named("Remote-Adresse");
-        _defaultBranch.Named("Standard-Branch");
-        _profile.Named("Profil");
+        _description.Named(T("Beschreibung", "Description"));
+        _group.Named(T("Gruppe", "Group"));
+        _folder.Named(T("Ordner", "Folder"));
+        _remote.Named(T("Remote-Adresse", "Remote address"));
+        _defaultBranch.Named(T("Standard-Branch", "Default branch"));
+        _profile.Named(T("Profil", "Profile"));
         _profileNote.Themed("MatText.Muted");
         _profileSigning.Themed("MatText.Muted");
         _profileFacts.Children.Add(_profileIdentity);
         _profileFacts.Children.Add(_profileSigning);
         Grid.SetColumn(_profileFacts, 1);
-        PickFolder = Pickers.For(this, "Repository-Ordner wählen");
+        PickFolder = Pickers.For(this, T("Repository-Ordner wählen", "Choose repository folder"));
 
         var folderRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { _folder } };
         Grid.SetColumn(_pickFolder, 1);
@@ -77,20 +77,20 @@ public sealed class RepositoryForm : UserControl
         };
 
         var general = FormFields.Column(
-            FormFields.Field("Name", _name, nameof(RepositoryInput.Name)),
-            FormFields.Field("Beschreibung", _description, nameof(RepositoryInput.Description)),
-            FormFields.Field("Gruppe", _group, nameof(RepositoryInput.Group), "Eine vorhandene wählen oder eine neue eintippen – die Liste filtert und sortiert danach."),
-            FormFields.Field("Farbe", _colors, nameof(RepositoryInput.Color), "Markiert das Repository in der Liste und in der Auswahl oben in der Titelleiste."),
+            FormFields.Field(T("Name", "Name"), _name, nameof(RepositoryInput.Name)),
+            FormFields.Field(T("Beschreibung", "Description"), _description, nameof(RepositoryInput.Description)),
+            FormFields.Field(T("Gruppe", "Group"), _group, nameof(RepositoryInput.Group), T("Eine vorhandene wählen oder eine neue eintippen – die Liste filtert und sortiert danach.", "Choose an existing one or type a new one – the list filters and sorts by it.")),
+            FormFields.Field(T("Farbe", "Color"), _colors, nameof(RepositoryInput.Color), T("Markiert das Repository in der Liste und in der Auswahl oben in der Titelleiste.", "Marks the repository in the list and in the picker in the title bar at the top.")),
             _favorite,
-            FormFields.Field("Ordner auf diesem Computer", folderRow, nameof(RepositoryInput.LocalPath),
-                "Jeder Computer hat seinen eigenen Ordner – die anderen behalten ihren. Leer: nicht auf diesem Computer."));
+            FormFields.Field(T("Ordner auf diesem Computer", "Folder on this computer"), folderRow, nameof(RepositoryInput.LocalPath),
+                T("Jeder Computer hat seinen eigenen Ordner – die anderen behalten ihren. Leer: nicht auf diesem Computer.", "Each computer has its own folder – the others keep theirs. Empty: not on this computer.")));
         var remote = FormFields.Column(
-            FormFields.Field("Remote-Adresse (origin)", _remote, nameof(RepositoryInput.RemoteUrl),
-                "Damit klonen deine anderen Computer das Repository. Ohne Passwort oder Token – die Anmeldung übernimmt ein Konto."),
-            FormFields.Field("Standard-Branch", _defaultBranch, nameof(RepositoryInput.DefaultBranch), "Der Haupt-Branch, z. B. main – Ziel von Pull Requests."));
+            FormFields.Field(T("Remote-Adresse (origin)", "Remote address (origin)"), _remote, nameof(RepositoryInput.RemoteUrl),
+                T("Damit klonen deine anderen Computer das Repository. Ohne Passwort oder Token – die Anmeldung übernimmt ein Konto.", "Your other computers clone the repository from it. No password or token – an account takes care of signing in.")),
+            FormFields.Field(T("Standard-Branch", "Default branch"), _defaultBranch, nameof(RepositoryInput.DefaultBranch), T("Der Haupt-Branch, z. B. main – Ziel von Pull Requests.", "The main branch, e.g. main – the target of pull requests.")));
         _applyProfileButton.Click += async (_, _) => await ApplyProfileAsync();
         var profile = FormFields.Column(
-            FormFields.Field("Profil", _profile, nameof(RepositoryInput.ProfileId), "Name, E-Mail und Signatur der Commits in diesem Repository."),
+            FormFields.Field(T("Profil", "Profile"), _profile, nameof(RepositoryInput.ProfileId), T("Name, E-Mail und Signatur der Commits in diesem Repository.", "Name, email and signature of the commits in this repository.")),
             new Border
             {
                 Margin = new Thickness(0, 4, 0, 16),
@@ -107,7 +107,7 @@ public sealed class RepositoryForm : UserControl
             }.Themed("MatCard"),
             _profileNote,
             new ActionBar { Margin = new Thickness(0, 10, 0, 0), Children = { _applyProfileButton } });
-        _tabs.ItemsSource = new[] { PageLayout.Tab("Allgemein", general), PageLayout.Tab("Remote", remote), PageLayout.Tab("Profil", profile) };
+        _tabs.ItemsSource = new[] { PageLayout.Tab(T("Allgemein", "General"), general), PageLayout.Tab(T("Remote", "Remote"), remote), PageLayout.Tab(T("Profil", "Profile"), profile) };
         _profile.SelectionChanged += (_, _) => ShowProfileNote();
 
         _saveButton.IsDefault = true;
@@ -115,7 +115,7 @@ public sealed class RepositoryForm : UserControl
         {
             if (await SaveAsync() is { } saved)
             {
-                Closed?.Invoke(this, new FormResult($"„{saved.Name}“ ist gespeichert.", saved.Id));
+                Closed?.Invoke(this, new FormResult(F("„{0}“ ist gespeichert.", "“{0}” was saved.", saved.Name), saved.Id));
             }
         };
         _openButton.Click += (_, _) =>
@@ -203,18 +203,18 @@ public sealed class RepositoryForm : UserControl
         Color = input.Color;
         _profiles = ProfileService.List();
         var defaultProfile = ProfileService.Default();
-        var choices = new List<string> { defaultProfile is null ? "Standardprofil (noch keins angelegt)" : $"Standardprofil ({defaultProfile.DisplayName})" };
+        var choices = new List<string> { defaultProfile is null ? T("Standardprofil (noch keins angelegt)", "Default profile (none yet)") : F("Standardprofil ({0})", "Default profile ({0})", defaultProfile.DisplayName) };
         choices.AddRange(_profiles.Select(each => $"{each.DisplayName} · {each.Email}"));
         _profile.ItemsSource = choices;
         var index = input.ProfileId is { } id ? _profiles.ToList().FindIndex(each => each.Id == id) : -1;
         _profile.SelectedIndex = index + 1;
 
         var here = record is not null && RepositoryService.ExistsHere(record);
-        _title.Text = record is null ? "Repository hinzufügen" : record.Name;
+        _title.Text = record is null ? T("Repository hinzufügen", "Add repository") : record.Name;
         _subtitle.Text = record is null
-            ? "Ein Ordner dieses Computers – oder nur der Eintrag mit seiner Remote-Adresse, zum Klonen auf einem anderen Computer."
+            ? T("Ein Ordner dieses Computers – oder nur der Eintrag mit seiner Remote-Adresse, zum Klonen auf einem anderen Computer.", "A folder of this computer – or just the entry with its remote address, to clone on another computer.")
             : here ? $"{PathDisplay(RepositoryService.LocalPath(record)!)} · {Texts.CloudState(record.SyncState)}"
-            : $"Nicht auf diesem Computer · {Texts.CloudState(record.SyncState)}";
+            : F("Nicht auf diesem Computer · {0}", "Not on this computer · {0}", Texts.CloudState(record.SyncState));
         _deleteButton.IsVisible = record is not null;
         _openButton.IsVisible = here;
         var locked = AccessPolicy.IsConfigurationLocked;
@@ -272,7 +272,7 @@ public sealed class RepositoryForm : UserControl
         {
             await RepositoryService.ApplyProfileAsync(record.Id);
             var profile = (record.ProfileId is { } id ? ProfileService.Get(id) : null) ?? ProfileService.Default();
-            _message.Show($"„{profile?.DisplayName}“ gilt jetzt in „{record.Name}“ (user.name, user.email{(profile?.SigningFormat is SigningFormat.None or null ? "" : ", Signierschlüssel")}).", InfoSeverity.Success);
+            _message.Show(F("„{0}“ gilt jetzt in „{1}“ (user.name, user.email{2}).", "“{0}” now applies in “{1}” (user.name, user.email{2}).", profile?.DisplayName, record.Name, profile?.SigningFormat is SigningFormat.None or null ? "" : T(", Signierschlüssel", ", signing key")), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -287,11 +287,11 @@ public sealed class RepositoryForm : UserControl
     private void ShowProfileNote()
     {
         var chosen = _profile.SelectedIndex > 0 && _profile.SelectedIndex - 1 < _profiles.Count ? _profiles[_profile.SelectedIndex - 1] : ProfileService.Default();
-        _profileIdentity.Text = chosen is null ? "Noch kein Profil" : $"{chosen.UserName} <{chosen.Email}>";
+        _profileIdentity.Text = chosen is null ? T("Noch kein Profil", "No profile yet") : $"{chosen.UserName} <{chosen.Email}>";
         _profileSigning.Text = chosen is null
-            ? "Unter „Profile“ legst du deine Git-Identitäten an. Bis dahin gilt die globale Git-Konfiguration."
-            : chosen.SigningFormat == SigningFormat.None ? "Commits werden nicht signiert." : $"Commits werden signiert ({Texts.SigningFormatName(chosen.SigningFormat)}).";
-        _profileNote.Text = "„Profil jetzt anwenden“ schreibt Name, E-Mail und Signatur in die Git-Konfiguration dieses Repositorys.";
+            ? T("Unter „Profile“ legst du deine Git-Identitäten an. Bis dahin gilt die globale Git-Konfiguration.", "You create your Git identities under “Profiles”. Until then the global Git configuration applies.")
+            : chosen.SigningFormat == SigningFormat.None ? T("Commits werden nicht signiert.", "Commits are not signed.") : F("Commits werden signiert ({0}).", "Commits are signed ({0}).", Texts.SigningFormatName(chosen.SigningFormat));
+        _profileNote.Text = T("„Profil jetzt anwenden“ schreibt Name, E-Mail und Signatur in die Git-Konfiguration dieses Repositorys.", "“Apply profile now” writes name, email and signature into this repository's Git configuration.");
         _applyProfileButton.IsEnabled = chosen is not null && _record is not null && RepositoryService.ExistsHere(_record);
     }
 
@@ -338,7 +338,7 @@ public sealed class RepositoryForm : UserControl
         var ring = new Border { Padding = new Thickness(3), CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(2), Child = face };
         ring.Use(Border.BorderBrushProperty, selected ? "Mat.FocusRing" : "Mat.Surface");
         var button = new Button { Content = ring, Padding = new Thickness(1), Margin = new Thickness(0, 0, 4, 4) }.Themed("MatButton.Icon");
-        var name = color?.Name ?? "Keine Farbe";
+        var name = color?.Name ?? T("Keine Farbe", "No color");
         ToolTip.SetTip(button, name);
         AutomationProperties.SetName(button, name);
         button.Click += (_, _) => Color = value;
@@ -353,7 +353,7 @@ public sealed class RepositoryForm : UserControl
         }
 
         var question = RepositoryRemoval.Question([record]);
-        if (!await (ConfirmRemove ?? (text => ConfirmDialog.AskAsync(Ui.WindowOf(this), "Aus der Liste entfernen?", text, "Entfernen", isDestructive: true)))(question))
+        if (!await (ConfirmRemove ?? (text => ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Aus der Liste entfernen?", "Remove from the list?"), text, T("Entfernen", "Remove"), isDestructive: true)))(question))
         {
             return;
         }

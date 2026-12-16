@@ -56,7 +56,7 @@ public abstract class RepositoryDialog : MatWindow
 
     public Button AcceptButton { get; } = PageLayout.Primary("check", "OK");
 
-    public Button CancelButton { get; } = PageLayout.Named(new Button { Content = new IconLabel { Icon = "x", Text = "Abbrechen" }, IsCancel = true }, "Abbrechen");
+    public Button CancelButton { get; } = PageLayout.Named(new Button { Content = new IconLabel { Icon = "x", Text = MatLanguage.T("Abbrechen", "Cancel") }, IsCancel = true }, MatLanguage.T("Abbrechen", "Cancel"));
 
     /// <summary>The control that gets the focus when the dialog opens.</summary>
     protected Control? FirstFocus { get; set; }
@@ -190,17 +190,17 @@ public sealed class BranchDialog : RepositoryDialog
     private int _checkVersion;
 
     public BranchDialog(string root, string startPoint, string startLabel, IEnumerable<string> existingBranches)
-        : base(root, "Branch erstellen", $"Der neue Branch beginnt bei {startLabel}.")
+        : base(root, T("Branch erstellen", "Create branch"), F("Der neue Branch beginnt bei {0}.", "The new branch starts at {0}.", startLabel))
     {
         _existing = new HashSet<string>(existingBranches, StringComparer.Ordinal);
         AutomationProperties.SetName(NameBox, "Name");
-        AutomationProperties.SetName(StartBox, "Startpunkt");
+        AutomationProperties.SetName(StartBox, T("Startpunkt", "Start point"));
         StartBox.Text = startPoint;
         StartBox.FontFamily = MatTheme.MonoFont();
-        AddField("Name", NameBox, "name", "z. B. feature/anmeldung – Schrägstriche gruppieren Branches.");
-        AddField("Startpunkt", StartBox, "startPoint", "Ein Branch, ein Tag oder ein Commit (SHA).");
+        AddField("Name", NameBox, "name", T("z. B. feature/anmeldung – Schrägstriche gruppieren Branches.", "e.g. feature/sign-in – slashes group branches."));
+        AddField(T("Startpunkt", "Start point"), StartBox, "startPoint", T("Ein Branch, ein Tag oder ein Commit (SHA).", "A branch, a tag or a commit (SHA)."));
         Add(CheckoutBox);
-        SetAccept("plus", "Branch erstellen");
+        SetAccept("plus", T("Branch erstellen", "Create branch"));
         FirstFocus = NameBox;
         NameBox.TextChanged += (_, _) =>
         {
@@ -214,11 +214,11 @@ public sealed class BranchDialog : RepositoryDialog
         };
     }
 
-    public TextBox NameBox { get; } = FormFields.TextBox("Name des Branches");
+    public TextBox NameBox { get; } = FormFields.TextBox(T("Name des Branches", "Branch name"));
 
     public TextBox StartBox { get; } = FormFields.TextBox();
 
-    public CheckBox CheckoutBox { get; } = Check("Danach auschecken", true);
+    public CheckBox CheckoutBox { get; } = Check(T("Danach auschecken", "Check out afterwards"), true);
 
     /// <summary>The branch that was created (after <see cref="RepositoryDialog.AcceptAsync"/>).</summary>
     public string? CreatedName { get; private set; }
@@ -233,11 +233,11 @@ public sealed class BranchDialog : RepositoryDialog
         {
             if (_existing.Contains(name))
             {
-                error = $"Den Branch „{name}“ gibt es schon.";
+                error = F("Den Branch „{0}“ gibt es schon.", "The branch “{0}” already exists.", name);
             }
             else if (!await GitService.IsValidBranchNameAsync(Root, name))
             {
-                error = "Das ist kein gültiger Branch-Name (keine Leerzeichen, kein „..“, „~“, „^“, „:“ oder „\\“).";
+                error = T("Das ist kein gültiger Branch-Name (keine Leerzeichen, kein „..“, „~“, „^“, „:“ oder „\\“).", "That is not a valid branch name (no spaces, no “..”, “~”, “^”, “:” or “\\”).");
             }
         }
 
@@ -260,13 +260,13 @@ public sealed class BranchDialog : RepositoryDialog
 public sealed class RenameBranchDialog : RepositoryDialog
 {
     public RenameBranchDialog(string root, string branch)
-        : base(root, "Branch umbenennen", $"Neuer Name für „{branch}“. Der Branch auf dem Remote behält seinen Namen.")
+        : base(root, T("Branch umbenennen", "Rename branch"), F("Neuer Name für „{0}“. Der Branch auf dem Remote behält seinen Namen.", "New name for “{0}”. The branch on the remote keeps its name.", branch))
     {
         OldName = branch;
         NameBox.Text = branch;
-        AutomationProperties.SetName(NameBox, "Neuer Name");
-        AddField("Neuer Name", NameBox, "newName");
-        SetAccept("edit", "Umbenennen");
+        AutomationProperties.SetName(NameBox, T("Neuer Name", "New name"));
+        AddField(T("Neuer Name", "New name"), NameBox, "newName");
+        SetAccept("edit", T("Umbenennen", "Rename"));
         FirstFocus = NameBox;
         Opened += (_, _) => NameBox.SelectAll();
     }

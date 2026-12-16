@@ -19,7 +19,7 @@ public sealed class RepositoryMessage : Grid
     private readonly InfoBar _bar = new() { Margin = new Thickness(0) };
     private readonly Expander _details = new() { Header = "Details", Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly SelectableTextBlock _detailsText = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button _close = RepoUi.IconButton("x", "Meldung schließen", 26, 14);
+    private readonly Button _close = RepoUi.IconButton("x", T("Meldung schließen", "Close message"), 26, 14);
 
     public RepositoryMessage()
     {
@@ -70,7 +70,7 @@ public sealed class RepositoryMessage : Grid
                 break;
             default:
                 Log.Error($"Repository view: {exception}");
-                Show($"Das hat nicht geklappt: {exception.Message}", InfoSeverity.Error);
+                Show(F("Das hat nicht geklappt: {0}", "That didn’t work: {0}", exception.Message), InfoSeverity.Error);
                 break;
         }
     }

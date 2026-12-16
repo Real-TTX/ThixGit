@@ -38,11 +38,11 @@ public sealed class RepositoryToolbar : UserControl
             Placement = PlacementMode.BottomEdgeAlignedLeft,
             Items =
             {
-                RepoUi.Item("Abrufen (alle Remotes)", "refresh", () => FetchRequested?.Invoke(this, EventArgs.Empty)),
+                RepoUi.Item(T("Abrufen (alle Remotes)", "Fetch (all remotes)"), "refresh", () => FetchRequested?.Invoke(this, EventArgs.Empty)),
                 RepoUi.Separator(),
-                RepoUi.Item("Pull (nur Fast-Forward)", "download", () => PullRequested?.Invoke(this, PullMode.FastForwardOnly)),
-                RepoUi.Item("Pull (Merge)", "download", () => PullRequested?.Invoke(this, PullMode.Merge)),
-                RepoUi.Item("Pull (Rebase)", "download", () => PullRequested?.Invoke(this, PullMode.Rebase)),
+                RepoUi.Item(T("Pull (nur Fast-Forward)", "Pull (fast-forward only)"), "download", () => PullRequested?.Invoke(this, PullMode.FastForwardOnly)),
+                RepoUi.Item(T("Pull (Merge)", "Pull (merge)"), "download", () => PullRequested?.Invoke(this, PullMode.Merge)),
+                RepoUi.Item(T("Pull (Rebase)", "Pull (rebase)"), "download", () => PullRequested?.Invoke(this, PullMode.Rebase)),
             },
         };
         // a split button: the chevron sits against Pull, one frame around both lights up together under the pointer
@@ -83,8 +83,8 @@ public sealed class RepositoryToolbar : UserControl
                 SearchBox.Text = "";
             }
         };
-        AutomationProperties.SetName(SearchBox, "Commits suchen");
-        ToolTip.SetTip(SearchBox, $"Nachricht, Autor oder SHA – Enter springt zum nächsten Treffer ({Ui.CommandKey.Name}+F)");
+        AutomationProperties.SetName(SearchBox, T("Commits suchen", "Search commits"));
+        ToolTip.SetTip(SearchBox, F("Nachricht, Autor oder SHA – Enter springt zum nächsten Treffer ({0}+F)", "Message, author or SHA – Enter jumps to the next match ({0}+F)", Ui.CommandKey.Name));
 
         foreach (var button in new[] { UndoButton, RedoButton, FetchButton, BranchCreateButton, MergeButton, StashButton, PopButton, TagButton, RevealButton, TerminalButton })
         {
@@ -134,39 +134,39 @@ public sealed class RepositoryToolbar : UserControl
         SizeChanged += (_, e) => IsCompact = e.NewSize.Width < CompactWidth;
     }
 
-    public Button UndoButton { get; } = RepoUi.ToolButton("undo", "Rückgängig");
+    public Button UndoButton { get; } = RepoUi.ToolButton("undo", T("Rückgängig", "Undo"));
 
-    public Button RedoButton { get; } = RepoUi.ToolButton("redo", "Wiederholen");
+    public Button RedoButton { get; } = RepoUi.ToolButton("redo", T("Wiederholen", "Redo"));
 
-    public Button FetchButton { get; } = RepoUi.ToolButton("refresh", "Abrufen", "Abrufen (alle Remotes, ohne die Arbeitskopie zu ändern)");
+    public Button FetchButton { get; } = RepoUi.ToolButton("refresh", T("Abrufen", "Fetch"), T("Abrufen (alle Remotes, ohne die Arbeitskopie zu ändern)", "Fetch (all remotes, without changing the working tree)"));
 
-    public Button PullButton { get; } = RepoUi.ToolButton("download", "Pull", "Pull (Merge, Fast-Forward wenn möglich)");
+    public Button PullButton { get; } = RepoUi.ToolButton("download", "Pull", T("Pull (Merge, Fast-Forward wenn möglich)", "Pull (merge, fast-forward when possible)"));
 
     public Button PullMenuButton { get; } = PullMenu();
 
     public Button PushButton { get; } = RepoUi.ToolButton("upload", "Push");
 
-    public Button BranchCreateButton { get; } = RepoUi.ToolButton("git", "Branch", "Neuen Branch erstellen");
+    public Button BranchCreateButton { get; } = RepoUi.ToolButton("git", "Branch", T("Neuen Branch erstellen", "Create new branch"));
 
-    public Button MergeButton { get; } = RepoUi.ToolButton("merge-cells", "Merge", "Einen Branch in den aktuellen mergen …");
+    public Button MergeButton { get; } = RepoUi.ToolButton("merge-cells", "Merge", T("Einen Branch in den aktuellen mergen …", "Merge a branch into the current one…"));
 
-    public Button StashButton { get; } = RepoUi.ToolButton("archive", "Stash", "Änderungen stashen");
+    public Button StashButton { get; } = RepoUi.ToolButton("archive", "Stash", T("Änderungen stashen", "Stash changes"));
 
-    public Button PopButton { get; } = RepoUi.ToolButton("folder-open", "Pop", "Letzten Stash zurückholen (Pop)");
+    public Button PopButton { get; } = RepoUi.ToolButton("folder-open", "Pop", T("Letzten Stash zurückholen (Pop)", "Bring back the last stash (pop)"));
 
-    public Button TagButton { get; } = RepoUi.ToolButton("tag", "Tag", "Tag am gewählten Commit erstellen …");
+    public Button TagButton { get; } = RepoUi.ToolButton("tag", "Tag", T("Tag am gewählten Commit erstellen …", "Create tag at the chosen commit…"));
 
-    public Button RevealButton { get; } = RepoUi.ToolButton("folder", "Im Ordner", "Den Ordner des Repositorys zeigen");
+    public Button RevealButton { get; } = RepoUi.ToolButton("folder", T("Im Ordner", "Show in folder"), T("Den Ordner des Repositorys zeigen", "Show the repository’s folder"));
 
-    public Button TerminalButton { get; } = RepoUi.ToolButton("terminal", "Terminal", OperatingSystem.IsMacOS() ? "Terminal im Repository öffnen" : "Terminal (PowerShell) im Repository öffnen");
+    public Button TerminalButton { get; } = RepoUi.ToolButton("terminal", "Terminal", OperatingSystem.IsMacOS() ? T("Terminal im Repository öffnen", "Open Terminal in the repository") : T("Terminal (PowerShell) im Repository öffnen", "Open Terminal (PowerShell) in the repository"));
 
-    public TextBox SearchBox { get; } = new TextBox { Width = 230, Watermark = "Commits suchen" }.Themed("MatSearchBox");
+    public TextBox SearchBox { get; } = new TextBox { Width = 230, Watermark = T("Commits suchen", "Search commits") }.Themed("MatSearchBox");
 
     public ProgressBar Progress { get; } = new ProgressBar { Minimum = 0, Maximum = 100 }.Themed("MatProgress");
 
     public TextBlock ProgressText { get; } = RepoUi.Muted();
 
-    public Button CancelButton { get; } = RepoUi.SmallButton("x", "Abbrechen");
+    public Button CancelButton { get; } = RepoUi.SmallButton("x", T("Abbrechen", "Cancel"));
 
     public bool IsProgressVisible => _progressLine.IsVisible;
 
@@ -222,8 +222,8 @@ public sealed class RepositoryToolbar : UserControl
         SearchBox.IsEnabled = enabled;
         SearchBox.IsVisible = enabled;
         ToolTip.SetTip(SearchBox, enabled
-            ? $"Nachricht, Autor oder SHA – Enter springt zum nächsten Treffer ({Ui.CommandKey.Name}+F)"
-            : "Die Suche gilt dem Verlauf");
+            ? F("Nachricht, Autor oder SHA – Enter springt zum nächsten Treffer ({0}+F)", "Message, author or SHA – Enter jumps to the next match ({0}+F)", Ui.CommandKey.Name)
+            : T("Die Suche gilt dem Verlauf", "The search applies to the history"));
     }
 
     /// <summary>"Pull ↓2" and "Push ↑1" – what is waiting on either side.</summary>
@@ -233,8 +233,8 @@ public sealed class RepositoryToolbar : UserControl
         _pushLabel.Text = ahead > 0 ? $"Push ↑{ahead}" : "Push";
         AutomationProperties.SetName(PullButton, _pullLabel.Text);
         AutomationProperties.SetName(PushButton, _pushLabel.Text);
-        ToolTip.SetTip(PullButton, behind > 0 ? $"Pull: {Texts.Count(behind, "Commit", "Commits")} holen" : "Pull (Merge, Fast-Forward wenn möglich)");
-        ToolTip.SetTip(PushButton, hasUpstream ? ahead > 0 ? $"{Texts.Count(ahead, "Commit", "Commits")} pushen" : "Push" : "Push … (noch kein Upstream)");
+        ToolTip.SetTip(PullButton, behind > 0 ? F("Pull: {0} holen", "Pull: get {0}", Texts.Count(behind, T("Commit", "commit"), T("Commits", "commits"))) : T("Pull (Merge, Fast-Forward wenn möglich)", "Pull (merge, fast-forward when possible)"));
+        ToolTip.SetTip(PushButton, hasUpstream ? ahead > 0 ? F("{0} pushen", "Push {0}", Texts.Count(ahead, T("Commit", "commit"), T("Commits", "commits"))) : "Push" : T("Push … (noch kein Upstream)", "Push… (no upstream yet)"));
     }
 
     /// <summary>Rückgängig / Wiederholen: what they would do, or why they cannot.</summary>
@@ -242,8 +242,8 @@ public sealed class RepositoryToolbar : UserControl
     {
         UndoButton.IsEnabled = undo is not null && whyNotUndo is null;
         RedoButton.IsEnabled = redo is not null && whyNotRedo is null;
-        ToolTip.SetTip(UndoButton, undo is null ? "Nichts rückgängig zu machen" : whyNotUndo is null ? $"Rückgängig: {undo}" : $"Rückgängig: {undo}\n{whyNotUndo}");
-        ToolTip.SetTip(RedoButton, redo is null ? "Nichts zu wiederholen" : whyNotRedo is null ? $"Wiederholen: {redo}" : $"Wiederholen: {redo}\n{whyNotRedo}");
+        ToolTip.SetTip(UndoButton, undo is null ? T("Nichts rückgängig zu machen", "Nothing to undo") : whyNotUndo is null ? F("Rückgängig: {0}", "Undo: {0}", undo) : F("Rückgängig: {0}\n{1}", "Undo: {0}\n{1}", undo, whyNotUndo));
+        ToolTip.SetTip(RedoButton, redo is null ? T("Nichts zu wiederholen", "Nothing to redo") : whyNotRedo is null ? F("Wiederholen: {0}", "Redo: {0}", redo) : F("Wiederholen: {0}\n{1}", "Redo: {0}\n{1}", redo, whyNotRedo));
     }
 
     public void ShowProgress(string text, int? percent, bool cancellable)
@@ -292,8 +292,8 @@ public sealed class RepositoryToolbar : UserControl
             Height = 50,
             VerticalAlignment = VerticalAlignment.Center,
         }.Themed("MatButton.Ghost");
-        AutomationProperties.SetName(button, "Weitere Pull-Arten");
-        ToolTip.SetTip(button, "Abrufen, Fast-Forward, Merge oder Rebase");
+        AutomationProperties.SetName(button, T("Weitere Pull-Arten", "More kinds of pull"));
+        ToolTip.SetTip(button, T("Abrufen, Fast-Forward, Merge oder Rebase", "Fetch, fast-forward, merge or rebase"));
         return button;
     }
 

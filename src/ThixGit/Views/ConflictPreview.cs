@@ -39,14 +39,14 @@ public sealed class ConflictPreview : UserControl
     {
         _root = root;
         _name.Use(TextBlock.FontSizeProperty, "Mat.FontSizeLg").Use(TextBlock.ForegroundProperty, "Mat.Text");
-        ResolveButton = PageLayout.Primary("edit", "Konflikt lösen …");
-        OursButton = PageLayout.Button("chevron-left", "Unsere Seite nehmen");
-        TheirsButton = PageLayout.Button("chevron-right", "Ihre Seite nehmen");
-        ResolvedButton = PageLayout.Button("check", "Als gelöst markieren");
-        ToolTip.SetTip(ResolveButton, "Im Konflikt-Editor Block für Block wählen oder von Hand ändern");
-        ToolTip.SetTip(OursButton, "Die ganze Datei so, wie sie auf dem aktuellen Branch war (ours)");
-        ToolTip.SetTip(TheirsButton, "Die ganze Datei so, wie sie auf dem anderen Branch war (theirs)");
-        ToolTip.SetTip(ResolvedButton, "Die Datei ist von Hand gelöst – so übernehmen");
+        ResolveButton = PageLayout.Primary("edit", T("Konflikt lösen …", "Resolve conflict…"));
+        OursButton = PageLayout.Button("chevron-left", T("Unsere Seite nehmen", "Take ours"));
+        TheirsButton = PageLayout.Button("chevron-right", T("Ihre Seite nehmen", "Take theirs"));
+        ResolvedButton = PageLayout.Button("check", T("Als gelöst markieren", "Mark as resolved"));
+        ToolTip.SetTip(ResolveButton, T("Im Konflikt-Editor Block für Block wählen oder von Hand ändern", "Choose block by block in the conflict editor or edit by hand"));
+        ToolTip.SetTip(OursButton, T("Die ganze Datei so, wie sie auf dem aktuellen Branch war (ours)", "The whole file as it was on the current branch (ours)"));
+        ToolTip.SetTip(TheirsButton, T("Die ganze Datei so, wie sie auf dem anderen Branch war (theirs)", "The whole file as it was on the other branch (theirs)"));
+        ToolTip.SetTip(ResolvedButton, T("Die Datei ist von Hand gelöst – so übernehmen", "The file was resolved by hand – take it as it is"));
         ResolveButton.Click += (_, _) => Raise(ResolveRequested);
         OursButton.Click += (_, _) => RaiseSide(ConflictSide.Ours);
         TheirsButton.Click += (_, _) => RaiseSide(ConflictSide.Theirs);
@@ -82,7 +82,7 @@ public sealed class ConflictPreview : UserControl
         grid.Children.Add(scroll);
         Content = grid;
         this.Use(BackgroundProperty, "Mat.Surface");
-        AutomationProperties.SetName(this, "Konflikt");
+        AutomationProperties.SetName(this, T("Konflikt", "Conflict"));
     }
 
     /// <summary>The conflicted file shown (null: none).</summary>
@@ -167,9 +167,9 @@ public sealed class ConflictPreview : UserControl
         var kind = RepoUi.ConflictName(file.Conflict);
         _summary.Text = regions.Count switch
         {
-            0 => $"Keine Konfliktmarker mehr in der Datei · {kind} – als gelöst markieren, wenn sie so stimmt",
-            1 => $"1 Konfliktblock · {kind}",
-            _ => $"{regions.Count} Konfliktblöcke · {kind}",
+            0 => F("Keine Konfliktmarker mehr in der Datei · {0} – als gelöst markieren, wenn sie so stimmt", "No conflict markers left in the file · {0} – mark as resolved if it is right", kind),
+            1 => F("1 Konfliktblock · {0}", "1 conflict block · {0}", kind),
+            _ => F("{0} Konfliktblöcke · {1}", "{0} conflict blocks · {1}", regions.Count, kind),
         };
 
         var total = conflict.Blocks.Sum(block => block switch
@@ -180,7 +180,7 @@ public sealed class ConflictPreview : UserControl
         });
         if (total > MaxLines)
         {
-            _blocks.Children.Add(RepoUi.Muted($"Die Datei hat {total} Zeilen – der Konflikt-Editor zeigt sie ganz.", small: false));
+            _blocks.Children.Add(RepoUi.Muted(F("Die Datei hat {0} Zeilen – der Konflikt-Editor zeigt sie ganz.", "The file has {0} lines – the conflict editor shows all of it.", total), small: false));
             return;
         }
 
@@ -221,7 +221,7 @@ public sealed class ConflictPreview : UserControl
         }
 
         var hidden = lines.Count - head - tail;
-        _blocks.Children.Add(RepoUi.Faint(hidden == 1 ? "… 1 unveränderte Zeile …" : $"… {hidden} unveränderte Zeilen …"));
+        _blocks.Children.Add(RepoUi.Faint(hidden == 1 ? T("… 1 unveränderte Zeile …", "… 1 unchanged line …") : F("… {0} unveränderte Zeilen …", "… {0} unchanged lines …", hidden)));
         if (tail > 0)
         {
             _blocks.Children.Add(Code(lines.Skip(lines.Count - tail).ToList(), null));
@@ -232,14 +232,14 @@ public sealed class ConflictPreview : UserControl
     private static Border Region(ConflictRegion region, int number, int count)
     {
         var parts = new StackPanel { Spacing = 0 };
-        parts.Children.Add(Part($"Unsere Seite{Label(region.OursLabel)}", region.Ours, "Mat.AccentSoft", "Mat.AccentText"));
+        parts.Children.Add(Part(T("Unsere Seite", "Ours") + Label(region.OursLabel), region.Ours, "Mat.AccentSoft", "Mat.AccentText"));
         if (region.Base is { } bases)
         {
-            parts.Children.Add(Part($"Basis{Label(region.BaseLabel)}", bases, "Mat.Surface2", "Mat.TextMuted"));
+            parts.Children.Add(Part(T("Basis", "Base") + Label(region.BaseLabel), bases, "Mat.Surface2", "Mat.TextMuted"));
         }
 
-        parts.Children.Add(Part($"Ihre Seite{Label(region.TheirsLabel)}", region.Theirs, "Mat.InfoBg", "Mat.InfoText"));
-        var caption = RepoUi.Caption(count == 1 ? "Konflikt" : $"Konflikt {number} von {count}");
+        parts.Children.Add(Part(T("Ihre Seite", "Theirs") + Label(region.TheirsLabel), region.Theirs, "Mat.InfoBg", "Mat.InfoText"));
+        var caption = RepoUi.Caption(count == 1 ? T("Konflikt", "Conflict") : F("Konflikt {0} von {1}", "Conflict {0} of {1}", number, count));
         caption.Margin = new Thickness(12, 8, 12, 6);
         var card = new Border
         {
@@ -247,7 +247,7 @@ public sealed class ConflictPreview : UserControl
             ClipToBounds = true,
             Child = new StackPanel { Children = { caption, parts } },
         }.Use(Border.BorderBrushProperty, "Mat.WarningText").Use(Border.CornerRadiusProperty, "Mat.Radius").Use(Border.BackgroundProperty, "Mat.Surface");
-        AutomationProperties.SetName(card, $"Konflikt {number} von {count}");
+        AutomationProperties.SetName(card, F("Konflikt {0} von {1}", "Conflict {0} of {1}", number, count));
         return card;
     }
 
@@ -257,7 +257,7 @@ public sealed class ConflictPreview : UserControl
     {
         var heading = new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, Margin = new Thickness(12, 6, 12, 2) }
             .Use(TextBlock.FontSizeProperty, "Mat.FontSizeXs").Use(TextBlock.ForegroundProperty, foreground);
-        var code = lines.Count == 0 ? RepoUi.Faint("(leer)") : Code(lines, null);
+        var code = lines.Count == 0 ? RepoUi.Faint(T("(leer)", "(empty)")) : Code(lines, null);
         code.Margin = new Thickness(12, 0, 12, 8);
         return new Border { Child = new StackPanel { Children = { heading, code } } }.Use(Border.BackgroundProperty, background);
     }

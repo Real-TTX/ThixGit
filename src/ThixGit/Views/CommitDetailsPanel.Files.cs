@@ -97,10 +97,10 @@ public sealed class ChangeList : UserControl
         }, supportsRecycling: false);
         AutomationProperties.SetName(_list, kind switch
         {
-            ChangeListKind.Unstaged => "Nicht gestagte Dateien",
-            ChangeListKind.Staged => "Gestagte Dateien",
-            ChangeListKind.Conflicted => "Dateien mit Konflikten",
-            _ => "Geänderte Dateien",
+            ChangeListKind.Unstaged => T("Nicht gestagte Dateien", "Unstaged files"),
+            ChangeListKind.Staged => T("Gestagte Dateien", "Staged files"),
+            ChangeListKind.Conflicted => T("Dateien mit Konflikten", "Files with conflicts"),
+            _ => T("Geänderte Dateien", "Changed files"),
         });
         Content = _list;
     }
@@ -314,24 +314,24 @@ public sealed class ChangeList : UserControl
         {
             case ChangeListKind.Unstaged:
                 panel.Classes.Add(HoverActions);
-                panel.Children.Add(Action("undo", "Änderungen verwerfen", () => DiscardRequested?.Invoke(this, file)));
-                panel.Children.Add(Action("plus", "Stagen", () => PrimaryRequested?.Invoke(this, file)));
+                panel.Children.Add(Action("undo", T("Änderungen verwerfen", "Discard changes"), () => DiscardRequested?.Invoke(this, file)));
+                panel.Children.Add(Action("plus", T("Stagen", "Stage"), () => PrimaryRequested?.Invoke(this, file)));
                 return panel;
             case ChangeListKind.Staged:
                 panel.Classes.Add(HoverActions);
-                panel.Children.Add(Action("minus", "Zurücknehmen (unstage)", () => PrimaryRequested?.Invoke(this, file)));
+                panel.Children.Add(Action("minus", T("Zurücknehmen (unstage)", "Unstage"), () => PrimaryRequested?.Invoke(this, file)));
                 return panel;
             case ChangeListKind.Conflicted:
                 // the quick choices show on hover (with their tooltips); "Lösen …" always – the diff beside offers them with words too
                 var quick = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
                 quick.Classes.Add(HoverActions);
-                quick.Children.Add(Action("chevron-left", "Unsere Seite nehmen (ours)", () => SideRequested?.Invoke(this, (file, ConflictSide.Ours))));
-                quick.Children.Add(Action("chevron-right", "Ihre Seite nehmen (theirs)", () => SideRequested?.Invoke(this, (file, ConflictSide.Theirs))));
-                quick.Children.Add(Action("check", "Als gelöst markieren", () => ResolvedRequested?.Invoke(this, file)));
-                var resolve = new Button { Content = "Lösen …", Padding = new Thickness(10, 0), Height = 26, MinHeight = 26, Margin = new Thickness(6, 0, 0, 0) }
+                quick.Children.Add(Action("chevron-left", T("Unsere Seite nehmen (ours)", "Take ours"), () => SideRequested?.Invoke(this, (file, ConflictSide.Ours))));
+                quick.Children.Add(Action("chevron-right", T("Ihre Seite nehmen (theirs)", "Take theirs"), () => SideRequested?.Invoke(this, (file, ConflictSide.Theirs))));
+                quick.Children.Add(Action("check", T("Als gelöst markieren", "Mark as resolved"), () => ResolvedRequested?.Invoke(this, file)));
+                var resolve = new Button { Content = T("Lösen …", "Resolve…"), Padding = new Thickness(10, 0), Height = 26, MinHeight = 26, Margin = new Thickness(6, 0, 0, 0) }
                     .Themed("MatButton.Primary").Use(Button.FontSizeProperty, "Mat.FontSizeSm");
-                AutomationProperties.SetName(resolve, "Konflikt lösen …");
-                ToolTip.SetTip(resolve, "Konflikt lösen … (im Konflikt-Editor)");
+                AutomationProperties.SetName(resolve, T("Konflikt lösen …", "Resolve conflict…"));
+                ToolTip.SetTip(resolve, T("Konflikt lösen … (im Konflikt-Editor)", "Resolve conflict… (in the conflict editor)"));
                 resolve.Click += (_, e) =>
                 {
                     e.Handled = true;

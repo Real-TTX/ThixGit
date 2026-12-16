@@ -22,8 +22,8 @@ public sealed class GitSetupPage : UserControl, IThixGitPage
     private readonly TextBlock _reason = new() { TextWrapping = TextWrapping.Wrap };
     private readonly ShellMessage _message = new();
     private readonly Button _installButton;
-    private readonly Button _pickButton = PageLayout.Button("folder-open", "Git-Programm wählen …");
-    private readonly Button _searchButton = PageLayout.Button("refresh", "Erneut suchen");
+    private readonly Button _pickButton = PageLayout.Button("folder-open", T("Git-Programm wählen …", "Choose Git program …"));
+    private readonly Button _searchButton = PageLayout.Button("refresh", T("Erneut suchen", "Search again"));
     private readonly Button _websiteButton = PageLayout.Button("external", "git-scm.com");
     private readonly StackPanel _progress = new() { Spacing = 6, IsVisible = false, Margin = new Thickness(0, 0, 0, 16) };
     private readonly ProgressBar _progressBar = new() { Minimum = 0, Maximum = 100, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -32,9 +32,9 @@ public sealed class GitSetupPage : UserControl, IThixGitPage
 
     public GitSetupPage()
     {
-        PickProgram = () => Pickers.FileAsync(this, "Git-Programm wählen");
+        PickProgram = () => Pickers.FileAsync(this, T("Git-Programm wählen", "Choose Git program"));
         this.Use(BackgroundProperty, "Mat.Surface");
-        _installButton = PageLayout.Primary("download", OperatingSystem.IsMacOS() ? "Befehlszeilenwerkzeuge installieren" : "Git installieren");
+        _installButton = PageLayout.Primary("download", OperatingSystem.IsMacOS() ? T("Befehlszeilenwerkzeuge installieren", "Install command line tools") : T("Git installieren", "Install Git"));
         _progressBar.Theme = Ui.Theme("MatProgress");
         _progressText.Themed("MatText.Muted");
         _progress.Children.Add(_progressBar);
@@ -68,13 +68,13 @@ public sealed class GitSetupPage : UserControl, IThixGitPage
                 Spacing = 6,
                 Children =
                 {
-                    new TextBlock { Text = "Was passiert beim Installieren?", FontWeight = FontWeight.SemiBold },
+                    new TextBlock { Text = T("Was passiert beim Installieren?", "What happens when you install?"), FontWeight = FontWeight.SemiBold },
                     new TextBlock
                     {
                         TextWrapping = TextWrapping.Wrap,
                         Text = OperatingSystem.IsMacOS()
-                            ? "macOS fragt, ob es die Xcode-Befehlszeilenwerkzeuge installieren soll – darin ist Git. Nach der Installation hier „Erneut suchen“."
-                            : "ThixGit lädt MinGit (das offizielle, schlanke Git für Windows, rund 30 MB) von GitHub, prüft die Prüfsumme und legt es nur für ThixGit in seinen Datenordner. Hast du Git schon woanders installiert, wähle das Programm.",
+                            ? T("macOS fragt, ob es die Xcode-Befehlszeilenwerkzeuge installieren soll – darin ist Git. Nach der Installation hier „Erneut suchen“.", "macOS asks whether to install the Xcode command line tools – Git is part of them. After the installation, click “Search again” here.")
+                            : T("ThixGit lädt MinGit (das offizielle, schlanke Git für Windows, rund 30 MB) von GitHub, prüft die Prüfsumme und legt es nur für ThixGit in seinen Datenordner. Hast du Git schon woanders installiert, wähle das Programm.", "ThixGit downloads MinGit (the official, lean Git for Windows, about 30 MB) from GitHub, checks its checksum and puts it in its data folder, for ThixGit only. If you already installed Git elsewhere, choose the program."),
                     }.Themed("MatText.Muted"),
                 },
             },
@@ -92,10 +92,10 @@ public sealed class GitSetupPage : UserControl, IThixGitPage
                 Children =
                 {
                     icon,
-                    new TextBlock { Text = "Git einrichten", Margin = new Thickness(0, 0, 0, 8) }.Themed("MatText.PageTitle"),
+                    new TextBlock { Text = T("Git einrichten", "Set up Git"), Margin = new Thickness(0, 0, 0, 8) }.Themed("MatText.PageTitle"),
                     new TextBlock
                     {
-                        Text = $"ThixGit arbeitet mit dem Git-Programm deines Computers (mindestens Version {GitLocator.MinimumVersion}). Es wurde keins gefunden, das passt.",
+                        Text = F("ThixGit arbeitet mit dem Git-Programm deines Computers (mindestens Version {0}). Es wurde keins gefunden, das passt.", "ThixGit works with your computer's Git program (version {0} or later). None that fits was found.", GitLocator.MinimumVersion),
                         TextWrapping = TextWrapping.Wrap,
                         Margin = new Thickness(0, 0, 0, 10),
                         FontSize = MatTokens.Type.FsLg,
@@ -133,9 +133,9 @@ public sealed class GitSetupPage : UserControl, IThixGitPage
 
     public void Refresh()
     {
-        _reason.Text = ReasonOverride ?? GitService.MissingGitReason ?? "Git wurde auf diesem Computer nicht gefunden.";
+        _reason.Text = ReasonOverride ?? GitService.MissingGitReason ?? T("Git wurde auf diesem Computer nicht gefunden.", "Git was not found on this computer.");
         _installButton.IsEnabled = _installing is null && !AccessPolicy.IsNetworkDisabled && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS());
-        ToolTip.SetTip(_installButton, AccessPolicy.IsNetworkDisabled ? "Von deiner Organisation ausgeschaltet (Richtlinie DisableNetwork)." : null);
+        ToolTip.SetTip(_installButton, AccessPolicy.IsNetworkDisabled ? T("Von deiner Organisation ausgeschaltet (Richtlinie DisableNetwork).", "Turned off by your organization (policy DisableNetwork).") : null);
     }
 
     /// <summary>Shows an installation in progress (also the snapshots).</summary>
@@ -144,7 +144,7 @@ public sealed class GitSetupPage : UserControl, IThixGitPage
         _progress.IsVisible = true;
         _progressBar.IsIndeterminate = progress.Percent is null;
         _progressBar.Value = progress.Percent ?? 0;
-        _progressText.Text = progress.Phase.Length > 0 ? (progress.Percent is { } percent ? $"{progress.Phase} {percent} %" : progress.Phase) : "Lade MinGit …";
+        _progressText.Text = progress.Phase.Length > 0 ? (progress.Percent is { } percent ? $"{progress.Phase} {percent} %" : progress.Phase) : T("Lade MinGit …", "Downloading MinGit …");
     }
 
     public async Task InstallAsync()
@@ -168,12 +168,12 @@ public sealed class GitSetupPage : UserControl, IThixGitPage
             }
 
             _message.Show(OperatingSystem.IsMacOS()
-                ? "Folge dem Dialog von macOS. Ist die Installation fertig, klicke „Erneut suchen“."
-                : GitService.MissingGitReason ?? "Git ist noch nicht da.", InfoSeverity.Info);
+                ? T("Folge dem Dialog von macOS. Ist die Installation fertig, klicke „Erneut suchen“.", "Follow the macOS dialog. When the installation is done, click “Search again”.")
+                : GitService.MissingGitReason ?? T("Git ist noch nicht da.", "Git isn't there yet."), InfoSeverity.Info);
         }
         catch (OperationCanceledException)
         {
-            _message.Show("Abgebrochen.", InfoSeverity.Info);
+            _message.Show(T("Abgebrochen.", "Canceled."), InfoSeverity.Info);
         }
         catch (Exception exception) when (exception is BusinessException or GitException or HttpRequestException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -198,7 +198,7 @@ public sealed class GitSetupPage : UserControl, IThixGitPage
         }
 
         Refresh();
-        _message.Show("Noch immer kein passendes Git gefunden.", InfoSeverity.Warning);
+        _message.Show(T("Noch immer kein passendes Git gefunden.", "Still no suitable Git found."), InfoSeverity.Warning);
     }
 
     /// <summary>The program the person chose: kept in the settings (Einstellungen › Git), then searched again.</summary>

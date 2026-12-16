@@ -72,7 +72,7 @@ public static class ConflictService
         var regions = file.Regions;
         if (choices.Count != regions.Count)
         {
-            throw new BusinessException($"Für jeden der {regions.Count} Konflikte braucht es eine Wahl.", "choices");
+            throw new BusinessException(F("Für jeden der {0} Konflikte braucht es eine Wahl.", "Each of the {0} conflicts needs a choice.", regions.Count), "choices");
         }
 
         var lines = new List<string>();
@@ -122,7 +122,7 @@ public static class ConflictService
         var file = WorkingFile(root, path);
         if (!File.Exists(file))
         {
-            throw new BusinessException($"Die Datei „{path}“ gibt es im Arbeitsverzeichnis nicht.", "path");
+            throw new BusinessException(F("Die Datei „{0}“ gibt es im Arbeitsverzeichnis nicht.", "The file “{0}” does not exist in the working tree.", path), "path");
         }
 
         var bytes = await File.ReadAllBytesAsync(file, cancellationToken);
@@ -247,7 +247,7 @@ public static class ConflictService
         ConflictChoice.Theirs => region.Theirs,
         ConflictChoice.OursThenTheirs => region.Ours.Concat(region.Theirs),
         ConflictChoice.TheirsThenOurs => region.Theirs.Concat(region.Ours),
-        ConflictChoice.Base => region.Base ?? throw new BusinessException("Für diesen Konflikt gibt es keinen gemeinsamen Ausgangsstand.", "choices"),
+        ConflictChoice.Base => region.Base ?? throw new BusinessException(T("Für diesen Konflikt gibt es keinen gemeinsamen Ausgangsstand.", "This conflict has no common base."), "choices"),
         _ => WithMarkers(region, markerSize),
     };
 
@@ -286,12 +286,12 @@ public static class ConflictService
     {
         if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
         {
-            throw new BusinessException("Den Ordner des Repositories gibt es nicht.", "root");
+            throw new BusinessException(T("Den Ordner des Repositories gibt es nicht.", "The repository's folder does not exist."), "root");
         }
 
         if (string.IsNullOrWhiteSpace(path))
         {
-            throw new BusinessException("Bitte wähle eine Datei.", "path");
+            throw new BusinessException(T("Bitte wähle eine Datei.", "Please choose a file."), "path");
         }
 
         var fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
@@ -299,7 +299,7 @@ public static class ConflictService
         var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         if (!file.StartsWith(fullRoot, comparison))
         {
-            throw new BusinessException("Die Datei liegt nicht im Repository.", "path");
+            throw new BusinessException(T("Die Datei liegt nicht im Repository.", "The file is not inside the repository."), "path");
         }
 
         return file;

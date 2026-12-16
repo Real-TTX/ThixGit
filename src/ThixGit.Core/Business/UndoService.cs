@@ -111,7 +111,7 @@ public static class UndoService
         var item = Peek(root, redo);
         if (item is null)
         {
-            return redo ? "Es gibt nichts wiederherzustellen." : "Es gibt nichts rückgängig zu machen.";
+            return redo ? T("Es gibt nichts wiederherzustellen.", "There is nothing to redo.") : T("Es gibt nichts rückgängig zu machen.", "There is nothing to undo.");
         }
 
         try
@@ -132,17 +132,17 @@ public static class UndoService
     {
         if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
         {
-            throw new BusinessException("Den Ordner des Repositories gibt es nicht.", "root");
+            throw new BusinessException(T("Den Ordner des Repositories gibt es nicht.", "The repository's folder does not exist."), "root");
         }
 
         await Running.WaitAsync(cancellationToken);
         try
         {
-            var item = Peek(root, redo, out var version) ?? throw new BusinessException(redo ? "Es gibt nichts wiederherzustellen." : "Es gibt nichts rückgängig zu machen.");
+            var item = Peek(root, redo, out var version) ?? throw new BusinessException(redo ? T("Es gibt nichts wiederherzustellen.", "There is nothing to redo.") : T("Es gibt nichts rückgängig zu machen.", "There is nothing to undo."));
             var plan = await PlanAsync(root, item, redo, cancellationToken);
             if (plan.Reason is not null || plan.Run is null)
             {
-                throw new BusinessException(plan.Reason ?? "Das lässt sich nicht rückgängig machen.");
+                throw new BusinessException(plan.Reason ?? T("Das lässt sich nicht rückgängig machen.", "This cannot be undone."));
             }
 
             Item done;
@@ -242,7 +242,7 @@ public static class UndoService
         var state = await ReadStateAsync(root, cancellationToken);
         if (state.Operation != RepositoryOperation.None)
         {
-            return Plan.Refuse("Es läuft gerade ein Vorgang (Merge, Rebase …). Schließe ihn zuerst ab oder brich ihn ab.");
+            return Plan.Refuse(T("Es läuft gerade ein Vorgang (Merge, Rebase …). Schließe ihn zuerst ab oder brich ihn ab.", "An operation is in progress (merge, rebase …). Finish it or abort it first."));
         }
 
         var action = item.Action;
@@ -260,7 +260,7 @@ public static class UndoService
             UndoKind.Reset => await MoveHeadAsync(root, item, state, redo, ResetModeOf(action.OtherName), cancellationToken),
             UndoKind.Merge or UndoKind.Rebase or UndoKind.CherryPick or UndoKind.Revert => await MoveHeadAsync(root, item, state, redo, "keep", cancellationToken),
             UndoKind.Stash => redo ? await StashAgainAsync(root, item, state, cancellationToken) : await PopStashAsync(root, item, state, cancellationToken),
-            _ => Plan.Refuse("Das lässt sich nicht rückgängig machen."),
+            _ => Plan.Refuse(T("Das lässt sich nicht rückgängig machen.", "This cannot be undone.")),
         };
     }
 
@@ -276,7 +276,7 @@ public static class UndoService
         {
             if (action.Kind == UndoKind.Amend || action.BranchBefore is null || action.HeadAfter is null)
             {
-                return Plan.Refuse("Das lässt sich nicht rückgängig machen.");
+                return Plan.Refuse(T("Das lässt sich nicht rückgängig machen.", "This cannot be undone."));
             }
 
             // the first commit: the branch goes back to "no commit yet", the files stay staged
@@ -300,7 +300,7 @@ public static class UndoService
         var action = item.Action;
         if (action.HeadAfter is null)
         {
-            return Plan.Refuse("Das lässt sich nicht wiederherstellen.");
+            return Plan.Refuse(T("Das lässt sich nicht wiederherstellen.", "This cannot be redone."));
         }
 
         if (SameHead(state, action.HeadBefore, action.BranchBefore) is { } moved)
@@ -310,7 +310,7 @@ public static class UndoService
 
         if (!await ObjectExistsAsync(root, action.HeadAfter, cancellationToken))
         {
-            return Plan.Refuse("Den Commit von damals gibt es nicht mehr.");
+            return Plan.Refuse(T("Den Commit von damals gibt es nicht mehr.", "The commit of back then no longer exists."));
         }
 
         // no check of the index: a soft reset loses nothing – what is staged now simply shows against the commit again
@@ -340,7 +340,7 @@ public static class UndoService
 
         if (action.HeadBefore is null)
         {
-            return Plan.Refuse("Vorher war ein Branch ohne Commit ausgecheckt: Dorthin geht es nicht zurück.");
+            return Plan.Refuse(T("Vorher war ein Branch ohne Commit ausgecheckt: Dorthin geht es nicht zurück.", "Before, a branch without a commit was checked out: there is no way back to it."));
         }
 
         string target;
@@ -348,7 +348,7 @@ public static class UndoService
         {
             if (await BranchShaAsync(root, action.BranchBefore, cancellationToken) is not { } branchSha)
             {
-                return Plan.Refuse($"Den Branch „{action.BranchBefore}“ gibt es nicht mehr.");
+                return Plan.Refuse(F("Den Branch „{0}“ gibt es nicht mehr.", "The branch “{0}” no longer exists.", action.BranchBefore));
             }
 
             target = branchSha;
@@ -388,7 +388,7 @@ public static class UndoService
 
         if (action.HeadAfter is null)
         {
-            return Plan.Refuse("Das lässt sich nicht wiederherstellen.");
+            return Plan.Refuse(T("Das lässt sich nicht wiederherstellen.", "This cannot be redone."));
         }
 
         var branchSha = action.RefName is null ? null : await BranchShaAsync(root, action.RefName, cancellationToken);
@@ -428,12 +428,12 @@ public static class UndoService
         var name = action.RefName ?? "";
         if (await BranchShaAsync(root, name, cancellationToken) is not { } sha)
         {
-            return Plan.Refuse($"Den Branch „{name}“ gibt es nicht mehr.");
+            return Plan.Refuse(F("Den Branch „{0}“ gibt es nicht mehr.", "The branch “{0}” no longer exists.", name));
         }
 
         if (sha != action.RefSha)
         {
-            return Plan.Refuse($"Der Branch „{name}“ zeigt inzwischen auf einen anderen Commit.");
+            return Plan.Refuse(F("Der Branch „{0}“ zeigt inzwischen auf einen anderen Commit.", "The branch “{0}” points to another commit now.", name));
         }
 
         AccessPolicy.EnsureBranchChangeAllowed(name);
@@ -449,13 +449,13 @@ public static class UndoService
 
         if (action.HeadBefore is null)
         {
-            return Plan.Refuse("Vorher war ein Branch ohne Commit ausgecheckt: Dorthin geht es nicht zurück.");
+            return Plan.Refuse(T("Vorher war ein Branch ohne Commit ausgecheckt: Dorthin geht es nicht zurück.", "Before, a branch without a commit was checked out: there is no way back to it."));
         }
 
         var back = action.BranchBefore is null ? action.HeadBefore : await BranchShaAsync(root, action.BranchBefore, cancellationToken);
         if (back is null)
         {
-            return Plan.Refuse($"Den Branch „{action.BranchBefore}“ gibt es nicht mehr.");
+            return Plan.Refuse(F("Den Branch „{0}“ gibt es nicht mehr.", "The branch “{0}” no longer exists.", action.BranchBefore));
         }
 
         if (await LostChangesAsync(root, back, cancellationToken) is { } lost)
@@ -477,12 +477,12 @@ public static class UndoService
         var name = action.RefName ?? "";
         if (await BranchShaAsync(root, name, cancellationToken) is not null)
         {
-            return Plan.Refuse($"Es gibt schon wieder einen Branch „{name}“.");
+            return Plan.Refuse(F("Es gibt schon wieder einen Branch „{0}“.", "There is a branch “{0}” again.", name));
         }
 
         if (action.RefSha is null || !await ObjectExistsAsync(root, action.RefSha, cancellationToken))
         {
-            return Plan.Refuse("Den Commit des Branches gibt es nicht mehr.");
+            return Plan.Refuse(T("Den Commit des Branches gibt es nicht mehr.", "The branch's commit no longer exists."));
         }
 
         if (!item.WasCurrent)
@@ -517,12 +517,12 @@ public static class UndoService
         var name = action.RefName ?? "";
         if (await BranchShaAsync(root, name, cancellationToken) is not null)
         {
-            return Plan.Refuse($"Es gibt schon wieder einen Branch „{name}“.");
+            return Plan.Refuse(F("Es gibt schon wieder einen Branch „{0}“.", "There is a branch “{0}” again.", name));
         }
 
         if (action.RefSha is null || !await ObjectExistsAsync(root, action.RefSha, cancellationToken))
         {
-            return Plan.Refuse("Den Commit des Branches gibt es nicht mehr.");
+            return Plan.Refuse(T("Den Commit des Branches gibt es nicht mehr.", "The branch's commit no longer exists."));
         }
 
         return Plan.Of(async token =>
@@ -544,17 +544,17 @@ public static class UndoService
         var sha = await BranchShaAsync(root, name, cancellationToken);
         if (sha is null)
         {
-            return Plan.Refuse($"Den Branch „{name}“ gibt es nicht mehr.");
+            return Plan.Refuse(F("Den Branch „{0}“ gibt es nicht mehr.", "The branch “{0}” no longer exists.", name));
         }
 
         if (sha != action.RefSha)
         {
-            return Plan.Refuse($"Der Branch „{name}“ zeigt inzwischen auf einen anderen Commit.");
+            return Plan.Refuse(F("Der Branch „{0}“ zeigt inzwischen auf einen anderen Commit.", "The branch “{0}” points to another commit now.", name));
         }
 
         if (state.Branch == name)
         {
-            return Plan.Refuse($"„{name}“ ist gerade ausgecheckt.");
+            return Plan.Refuse(F("„{0}“ ist gerade ausgecheckt.", "“{0}” is checked out right now.", name));
         }
 
         AccessPolicy.EnsureBranchChangeAllowed(name);
@@ -569,17 +569,17 @@ public static class UndoService
     {
         if (from is null || to is null)
         {
-            return Plan.Refuse("Das lässt sich nicht rückgängig machen.");
+            return Plan.Refuse(T("Das lässt sich nicht rückgängig machen.", "This cannot be undone."));
         }
 
         if (await BranchShaAsync(root, from, cancellationToken) is null)
         {
-            return Plan.Refuse($"Den Branch „{from}“ gibt es nicht mehr.");
+            return Plan.Refuse(F("Den Branch „{0}“ gibt es nicht mehr.", "The branch “{0}” no longer exists.", from));
         }
 
         if (await BranchShaAsync(root, to, cancellationToken) is not null)
         {
-            return Plan.Refuse($"Es gibt schon einen Branch „{to}“.");
+            return Plan.Refuse(F("Es gibt schon einen Branch „{0}“.", "There already is a branch “{0}”.", to));
         }
 
         AccessPolicy.EnsureBranchChangeAllowed(from);
@@ -597,13 +597,13 @@ public static class UndoService
         var tagObject = await ReadAsync(root, ["rev-parse", "--verify", "-q", "refs/tags/" + name], cancellationToken);
         if (!tagObject.Succeeded)
         {
-            return Plan.Refuse($"Den Tag „{name}“ gibt es nicht mehr.");
+            return Plan.Refuse(F("Den Tag „{0}“ gibt es nicht mehr.", "The tag “{0}” no longer exists.", name));
         }
 
         var commit = await ReadAsync(root, ["rev-parse", "--verify", "-q", $"refs/tags/{name}^{{commit}}"], cancellationToken);
         if (!commit.Succeeded || commit.Output.Trim() != action.RefSha)
         {
-            return Plan.Refuse($"Der Tag „{name}“ zeigt inzwischen auf einen anderen Commit.");
+            return Plan.Refuse(F("Der Tag „{0}“ zeigt inzwischen auf einen anderen Commit.", "The tag “{0}” points to another commit now.", name));
         }
 
         return Plan.Of(async token =>
@@ -619,7 +619,7 @@ public static class UndoService
         var name = action.RefName ?? "";
         if (await TagExistsAsync(root, name, cancellationToken))
         {
-            return Plan.Refuse($"Es gibt schon wieder einen Tag „{name}“.");
+            return Plan.Refuse(F("Es gibt schon wieder einen Tag „{0}“.", "There is a tag “{0}” again.", name));
         }
 
         if (item.TagObject is { } tagObject && await ObjectExistsAsync(root, tagObject, cancellationToken))
@@ -633,7 +633,7 @@ public static class UndoService
 
         if (action.RefSha is null || !await ObjectExistsAsync(root, action.RefSha, cancellationToken))
         {
-            return Plan.Refuse("Den Commit des Tags gibt es nicht mehr.");
+            return Plan.Refuse(T("Den Commit des Tags gibt es nicht mehr.", "The tag's commit no longer exists."));
         }
 
         return Plan.Of(async token =>
@@ -657,12 +657,12 @@ public static class UndoService
         var name = action.RefName ?? "";
         if (await TagExistsAsync(root, name, cancellationToken))
         {
-            return Plan.Refuse($"Es gibt schon wieder einen Tag „{name}“.");
+            return Plan.Refuse(F("Es gibt schon wieder einen Tag „{0}“.", "There is a tag “{0}” again.", name));
         }
 
         if (action.RefSha is null || !await ObjectExistsAsync(root, action.RefSha, cancellationToken))
         {
-            return Plan.Refuse($"Den Tag „{name}“ gibt es nicht mehr im Repository (aufgeräumt).");
+            return Plan.Refuse(F("Den Tag „{0}“ gibt es nicht mehr im Repository (aufgeräumt).", "The tag “{0}” no longer exists in the repository (cleaned up).", name));
         }
 
         return Plan.Of(async token =>
@@ -679,12 +679,12 @@ public static class UndoService
         var current = await ReadAsync(root, ["rev-parse", "--verify", "-q", "refs/tags/" + name], cancellationToken);
         if (!current.Succeeded)
         {
-            return Plan.Refuse($"Den Tag „{name}“ gibt es nicht mehr.");
+            return Plan.Refuse(F("Den Tag „{0}“ gibt es nicht mehr.", "The tag “{0}” no longer exists.", name));
         }
 
         if (current.Output.Trim() != action.RefSha)
         {
-            return Plan.Refuse($"Der Tag „{name}“ zeigt inzwischen auf einen anderen Commit.");
+            return Plan.Refuse(F("Der Tag „{0}“ zeigt inzwischen auf einen anderen Commit.", "The tag “{0}” points to another commit now.", name));
         }
 
         return Plan.Of(async token =>
@@ -707,7 +707,7 @@ public static class UndoService
 
         if (target is null || !await ObjectExistsAsync(root, target, cancellationToken))
         {
-            return Plan.Refuse("Den Commit von damals gibt es nicht mehr.");
+            return Plan.Refuse(T("Den Commit von damals gibt es nicht mehr.", "The commit of back then no longer exists."));
         }
 
         if (mode == "keep" && await LostChangesAsync(root, target, cancellationToken) is { } lost)
@@ -742,7 +742,7 @@ public static class UndoService
         var top = await ReadAsync(root, ["rev-parse", "--verify", "-q", "refs/stash"], cancellationToken);
         if (!top.Succeeded || top.Output.Trim() != action.RefSha)
         {
-            return Plan.Refuse("Der Stash ist nicht mehr der oberste (oder es gibt ihn nicht mehr).");
+            return Plan.Refuse(T("Der Stash ist nicht mehr der oberste (oder es gibt ihn nicht mehr).", "The stash is no longer the top one (or it no longer exists)."));
         }
 
         if (SameHead(state, action.HeadAfter, action.BranchBefore) is { } moved)
@@ -753,7 +753,7 @@ public static class UndoService
         var local = await ReadAsync(root, ["status", "--porcelain", "--untracked-files=no"], cancellationToken);
         if (local.Output.Trim().Length > 0)
         {
-            return Plan.Refuse("Es gibt inzwischen lokale Änderungen: Der Stash ließe sich nicht sicher zurückholen. Committe oder stashe sie zuerst.");
+            return Plan.Refuse(T("Es gibt inzwischen lokale Änderungen: Der Stash ließe sich nicht sicher zurückholen. Committe oder stashe sie zuerst.", "There are local changes now: the stash could not be brought back safely. Commit or stash them first."));
         }
 
         return Plan.Of(async token =>
@@ -776,7 +776,7 @@ public static class UndoService
         var local = await ReadAsync(root, ["status", "--porcelain", item.StashUntracked ? "--untracked-files=all" : "--untracked-files=no"], cancellationToken);
         if (local.Output.Trim().Length == 0)
         {
-            return Plan.Refuse("Es gibt keine Änderungen mehr, die gestasht werden könnten.");
+            return Plan.Refuse(T("Es gibt keine Änderungen mehr, die gestasht werden könnten.", "There are no changes left that could be stashed."));
         }
 
         return Plan.Of(async token =>
@@ -816,14 +816,14 @@ public static class UndoService
     {
         if (!string.Equals(state.Head, expectedHead, StringComparison.Ordinal))
         {
-            return "HEAD hat sich seitdem bewegt: Es gibt neuere Änderungen, die zuerst rückgängig gemacht werden müssten.";
+            return T("HEAD hat sich seitdem bewegt: Es gibt neuere Änderungen, die zuerst rückgängig gemacht werden müssten.", "HEAD has moved since: there are newer changes that would have to be undone first.");
         }
 
         if (!string.Equals(state.Branch, expectedBranch, StringComparison.Ordinal))
         {
             return expectedBranch is null
-                ? "Inzwischen ist ein Branch ausgecheckt."
-                : $"Inzwischen ist nicht mehr „{expectedBranch}“ ausgecheckt.";
+                ? T("Inzwischen ist ein Branch ausgecheckt.", "A branch is checked out now.")
+                : F("Inzwischen ist nicht mehr „{0}“ ausgecheckt.", "“{0}” is no longer checked out.", expectedBranch);
         }
 
         return null;
@@ -851,8 +851,8 @@ public static class UndoService
             return null;
         }
 
-        var names = string.Join(", ", lost.Take(3).Select(path => $"„{path}“")) + (lost.Count > 3 ? $" und {lost.Count - 3} weitere" : "");
-        return $"Lokale Änderungen in {names} gingen verloren. Committe oder stashe sie zuerst.";
+        var names = string.Join(", ", lost.Take(3).Select(path => F("„{0}“", "“{0}”", path))) + (lost.Count > 3 ? F(" und {0} weitere", " and {0} more", lost.Count - 3) : "");
+        return F("Lokale Änderungen in {0} gingen verloren. Committe oder stashe sie zuerst.", "Local changes in {0} would be lost. Commit or stash them first.", names);
     }
 
     /// <summary>
@@ -872,8 +872,8 @@ public static class UndoService
             return null;
         }
 
-        var names = string.Join(", ", lost.Take(3).Select(path => $"„{path}“")) + (lost.Count > 3 ? $" und {lost.Count - 3} weitere" : "");
-        return $"Vorgemerkte Änderungen in {names} gingen verloren (sie stehen so weder im Commit noch in der Datei). Committe sie oder nimm sie zuerst zurück.";
+        var names = string.Join(", ", lost.Take(3).Select(path => F("„{0}“", "“{0}”", path))) + (lost.Count > 3 ? F(" und {0} weitere", " and {0} more", lost.Count - 3) : "");
+        return F("Vorgemerkte Änderungen in {0} gingen verloren (sie stehen so weder im Commit noch in der Datei). Committe sie oder nimm sie zuerst zurück.", "Staged changes in {0} would be lost (they are in neither the commit nor the file). Commit or unstage them first.", names);
     }
 
     private static IEnumerable<string> Split(string output) => output.Split('\0', StringSplitOptions.RemoveEmptyEntries);

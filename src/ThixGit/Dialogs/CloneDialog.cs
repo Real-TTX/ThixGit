@@ -20,18 +20,18 @@ namespace ThixGit.Dialogs;
 public sealed class CloneDialog : ShellDialog
 {
     private readonly TabControl _source = new();
-    private readonly TextBox _url = FormFields.TextBox("https://github.com/name/repository.git oder git@github.com:name/repository.git");
+    private readonly TextBox _url = FormFields.TextBox(T("https://github.com/name/repository.git oder git@github.com:name/repository.git", "https://github.com/name/repository.git or git@github.com:name/repository.git"));
     private readonly ComboBox _account = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly TextBox _search = new() { Watermark = "Repositories durchsuchen" };
+    private readonly TextBox _search = new() { Watermark = T("Repositories durchsuchen", "Search repositories") };
     private readonly ListBox _repositories = new() { MaxHeight = 236, MinHeight = 120 };
     private readonly TextBlock _repositoriesNote = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 8, 0, 0) };
     private readonly TextBox _target = FormFields.TextBox();
-    private readonly Button _pickTarget = PageLayout.Button("folder-open", "Auswählen …");
+    private readonly Button _pickTarget = PageLayout.Button("folder-open", T("Auswählen …", "Choose …"));
     private readonly StackPanel _progress = new() { Spacing = 6, IsVisible = false, Margin = new Thickness(0, 4, 0, 14) };
     private readonly ProgressBar _progressBar = new() { Minimum = 0, Maximum = 100, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _progressText = new();
     private readonly ShellMessage _message = new();
-    private readonly Button _cloneButton = PageLayout.Primary("download", "Klonen");
+    private readonly Button _cloneButton = PageLayout.Primary("download", T("Klonen", "Clone"));
     private readonly Button _cancelButton = CancelButton();
     private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private CancellationTokenSource? _running;
@@ -42,17 +42,17 @@ public sealed class CloneDialog : ShellDialog
     /// <param name="url">An address to start with ("Hier klonen" of a repository that is not on this computer).</param>
     /// <param name="target">The folder to clone into (else the clone folder + the name).</param>
     public CloneDialog(string? url = null, string? target = null)
-        : base("Repository klonen", 600)
+        : base(T("Repository klonen", "Clone repository"), 600)
     {
-        _url.Named("Adresse");
-        _target.Named("Zielordner");
+        _url.Named(T("Adresse", "Address"));
+        _target.Named(T("Zielordner", "Target folder"));
         _search.Theme = Ui.Theme("MatSearchBox");
-        _search.Named("Repositories durchsuchen");
-        _account.Named("Konto");
+        _search.Named(T("Repositories durchsuchen", "Search repositories"));
+        _account.Named(T("Konto", "Account"));
         _repositories.Theme = Ui.Theme("MatList");
         _repositories.ItemContainerTheme = Ui.Theme("MatChoiceRow");
         _repositories.ItemTemplate = new FuncDataTemplate<RemoteRepository>((repository, _) => repository is null ? new Panel() : RepositoryRow(repository), supportsRecycling: false);
-        _repositories.Named("Repositories des Kontos");
+        _repositories.Named(T("Repositories des Kontos", "Repositories of the account"));
         _repositoriesNote.Themed("MatText.Muted");
         _progressText.Themed("MatText.Muted");
         _progressBar.Theme = Ui.Theme("MatProgress");
@@ -63,7 +63,7 @@ public sealed class CloneDialog : ShellDialog
         _account.ItemsSource = accounts;
         _account.ItemTemplate = new FuncDataTemplate<HostingAccount>((account, _) => new TextBlock { Text = account is null ? "" : $"{account.Name} · {Texts.HostingKindName(account.Kind)}" }, supportsRecycling: false);
 
-        var byAddress = FormFields.Column(FormFields.Field("Adresse", _url, "url", "HTTPS oder SSH. Für private Repositories meldet ThixGit sich mit dem passenden Konto an."));
+        var byAddress = FormFields.Column(FormFields.Field(T("Adresse", "Address"), _url, "url", T("HTTPS oder SSH. Für private Repositories meldet ThixGit sich mit dem passenden Konto an.", "HTTPS or SSH. For private repositories ThixGit signs in with the matching account.")));
         byAddress.Margin = new Thickness(0, 12, 0, 0);
         byAddress.MaxWidth = double.PositiveInfinity;
         byAddress.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -72,13 +72,13 @@ public sealed class CloneDialog : ShellDialog
             Margin = new Thickness(0, 12, 0, 0),
             Children =
             {
-                FormFields.Field("Konto", _account, "Account"),
+                FormFields.Field(T("Konto", "Account"), _account, "Account"),
                 _search,
                 new Border { Margin = new Thickness(0, 10, 0, 0), Child = _repositories },
                 _repositoriesNote,
             },
         };
-        _source.ItemsSource = new[] { PageLayout.Tab("Adresse", byAddress, scroll: false), PageLayout.Tab("Aus einem Konto", fromAccount, scroll: false) };
+        _source.ItemsSource = new[] { PageLayout.Tab(T("Adresse", "Address"), byAddress, scroll: false), PageLayout.Tab(T("Aus einem Konto", "From an account"), fromAccount, scroll: false) };
         _source.Margin = new Thickness(0, 0, 0, 6);
 
         // PropertyChanged, not TextChanged: that one comes later (posted), after SetTarget has let go of its flag
@@ -144,7 +144,7 @@ public sealed class CloneDialog : ShellDialog
 
         if (accounts.Count == 0)
         {
-            _repositoriesNote.Text = "Noch kein Konto – unter „Konten“ verbindest du GitHub, GitLab, Gitea oder MatGit.";
+            _repositoriesNote.Text = T("Noch kein Konto – unter „Konten“ verbindest du GitHub, GitLab, Gitea oder MatGit.", "No account yet – connect GitHub, GitLab, Gitea or MatGit under “Accounts”.");
         }
 
         Content = new StackPanel
@@ -152,11 +152,11 @@ public sealed class CloneDialog : ShellDialog
             Margin = new Thickness(24, 22),
             Children =
             {
-                Heading("Repository klonen"),
-                Muted("Von einer Adresse oder aus einem deiner Konten. ThixGit legt den Ordner an, nimmt das Repository in die Liste auf und öffnet es."),
+                Heading(T("Repository klonen", "Clone repository")),
+                Muted(T("Von einer Adresse oder aus einem deiner Konten. ThixGit legt den Ordner an, nimmt das Repository in die Liste auf und öffnet es.", "From an address or from one of your accounts. ThixGit creates the folder, adds the repository to the list and opens it.")),
                 _message,
                 _source,
-                FormFields.Field("Zielordner", WithPicker(_target, _pickTarget), "targetFolder", "Ein neuer, leerer Ordner."),
+                FormFields.Field(T("Zielordner", "Target folder"), WithPicker(_target, _pickTarget), "targetFolder", T("Ein neuer, leerer Ordner.", "A new, empty folder.")),
                 _progress,
                 new ActionBar { Margin = new Thickness(0, 6, 0, 0), Children = { _cloneButton, _cancelButton } },
             },
@@ -242,7 +242,7 @@ public sealed class CloneDialog : ShellDialog
         }
         catch (OperationCanceledException)
         {
-            _message.Show("Abgebrochen – der angefangene Ordner ist wieder weg.", InfoSeverity.Info);
+            _message.Show(T("Abgebrochen – der angefangene Ordner ist wieder weg.", "Canceled – the partly cloned folder has been removed."), InfoSeverity.Info);
         }
         catch (BusinessException exception)
         {
@@ -283,7 +283,7 @@ public sealed class CloneDialog : ShellDialog
         _url.IsReadOnly = _target.IsReadOnly = running;
         _pickTarget.IsEnabled = _source.IsEnabled = !running;
         _progress.IsVisible = running;
-        _cancelButton.Content = new IconLabel { Icon = "x", Text = running ? "Klonen abbrechen" : "Abbrechen" };
+        _cancelButton.Content = new IconLabel { Icon = "x", Text = running ? T("Klonen abbrechen", "Cancel clone") : T("Abbrechen", "Cancel") };
     }
 
     private void SuggestTarget()
@@ -313,7 +313,7 @@ public sealed class CloneDialog : ShellDialog
         }
 
         var loading = _loading = new CancellationTokenSource();
-        _repositoriesNote.Text = "Lade Repositories …";
+        _repositoriesNote.Text = T("Lade Repositories …", "Loading repositories …");
         try
         {
             var search = (_search.Text ?? "").Trim();
@@ -324,7 +324,7 @@ public sealed class CloneDialog : ShellDialog
             }
 
             _repositories.ItemsSource = repositories;
-            _repositoriesNote.Text = repositories.Count == 0 ? (search.Length > 0 ? $"Nichts gefunden für „{search}“." : "Dieses Konto hat keine Repositories.") : "";
+            _repositoriesNote.Text = repositories.Count == 0 ? (search.Length > 0 ? F("Nichts gefunden für „{0}“.", "Nothing found for “{0}”.", search) : T("Dieses Konto hat keine Repositories.", "This account has no repositories.")) : "";
         }
         catch (OperationCanceledException)
         {

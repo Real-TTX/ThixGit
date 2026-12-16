@@ -109,7 +109,7 @@ internal abstract class HostingClient(string apiBaseUrl, string? token) : IHosti
             using var document = await GetAsync(pathOfPage(page), notFound, cancellationToken);
             if (document.RootElement.ValueKind != JsonValueKind.Array)
             {
-                throw new HostingException("Die Antwort des Hosters ist nicht lesbar.");
+                throw new HostingException(CoreLanguage.T("Die Antwort des Hosters ist nicht lesbar.", "The hoster's answer cannot be read."));
             }
 
             var count = 0;
@@ -181,12 +181,12 @@ internal abstract class HostingClient(string apiBaseUrl, string? token) : IHosti
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             Log.Warning($"Hosting: {method} {uri.Host}{uri.AbsolutePath} timed out");
-            throw new HostingException($"{uri.Host} antwortet nicht (Zeitüberschreitung).");
+            throw new HostingException(F("{0} antwortet nicht (Zeitüberschreitung).", "{0} does not answer (timeout).", uri.Host));
         }
         catch (HttpRequestException exception)
         {
             Log.Warning($"Hosting: {method} {uri.Host}{uri.AbsolutePath} failed ({exception.HttpRequestError})");
-            throw new HostingException($"{uri.Host} ist nicht erreichbar.");
+            throw new HostingException(F("{0} ist nicht erreichbar.", "{0} cannot be reached.", uri.Host));
         }
 
         using (response)
@@ -204,7 +204,7 @@ internal abstract class HostingClient(string apiBaseUrl, string? token) : IHosti
             }
             catch (JsonException)
             {
-                throw new HostingException($"Die Antwort von {uri.Host} ist nicht lesbar (ist die Adresse richtig?).");
+                throw new HostingException(F("Die Antwort von {0} ist nicht lesbar (ist die Adresse richtig?).", "The answer of {0} cannot be read (is the address right?).", uri.Host));
             }
         }
     }
@@ -219,12 +219,12 @@ internal abstract class HostingClient(string apiBaseUrl, string? token) : IHosti
 
         return status switch
         {
-            HttpStatusCode.Unauthorized => new HostingException(Token is null ? "Dafür braucht es einen Token." : "Der Token wurde abgelehnt.", status),
-            HttpStatusCode.Forbidden => new HostingException("Der Token hat dafür keine Berechtigung.", status),
+            HttpStatusCode.Unauthorized => new HostingException(Token is null ? T("Dafür braucht es einen Token.", "This needs a token.") : T("Der Token wurde abgelehnt.", "The token was refused."), status),
+            HttpStatusCode.Forbidden => new HostingException(T("Der Token hat dafür keine Berechtigung.", "The token has no permission for this."), status),
             HttpStatusCode.NotFound => new HostingException(notFound, status),
             HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity =>
-                new HostingException(ErrorText(body) is { Length: > 0 } text ? $"Der Hoster hat die Anfrage abgelehnt: {text}" : "Der Hoster hat die Anfrage abgelehnt.", status),
-            _ => new HostingException($"Der Hoster antwortet mit einem Fehler (HTTP {(int)status}).", status),
+                new HostingException(ErrorText(body) is { Length: > 0 } text ? F("Der Hoster hat die Anfrage abgelehnt: {0}", "The hoster refused the request: {0}", text) : T("Der Hoster hat die Anfrage abgelehnt.", "The hoster refused the request."), status),
+            _ => new HostingException(F("Der Hoster antwortet mit einem Fehler (HTTP {0}).", "The hoster answers with an error (HTTP {0}).", (int)status), status),
         };
     }
 
@@ -242,8 +242,8 @@ internal abstract class HostingClient(string apiBaseUrl, string? token) : IHosti
         }
 
         return until is { } time
-            ? $"Das Abfragelimit des Hosters ist erreicht – bitte ab {time.ToLocalTime():HH:mm} Uhr noch einmal versuchen."
-            : "Das Abfragelimit des Hosters ist erreicht – bitte später noch einmal versuchen.";
+            ? F("Das Abfragelimit des Hosters ist erreicht – bitte ab {0:HH:mm} Uhr noch einmal versuchen.", "The hoster's rate limit is reached – please try again after {0:t}.", time.ToLocalTime())
+            : T("Das Abfragelimit des Hosters ist erreicht – bitte später noch einmal versuchen.", "The hoster's rate limit is reached – please try again later.");
     }
 
     private static string? Header(HttpResponseMessage response, string name) =>

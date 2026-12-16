@@ -13,11 +13,11 @@ internal sealed class GitLabClient(string apiBaseUrl, string? token) : HostingCl
     public const string DraftPrefix = "Draft: ";
 
     private const int PageSize = 100;
-    private const string ProjectNotFound = "Das Projekt wurde bei GitLab nicht gefunden (oder der Token darf es nicht sehen).";
+    private static string ProjectNotFound => T("Das Projekt wurde bei GitLab nicht gefunden (oder der Token darf es nicht sehen).", "The project was not found on GitLab (or the token may not see it).");
 
     public override async Task<HostingUser> CurrentUserAsync(CancellationToken cancellationToken)
     {
-        using var document = await GetAsync("/user", "Unter dieser Adresse antwortet kein GitLab.", cancellationToken);
+        using var document = await GetAsync("/user", T("Unter dieser Adresse antwortet kein GitLab.", "No GitLab answers at this address."), cancellationToken);
         return new HostingUser(Text(document.RootElement, "username"), Text(document.RootElement, "name"));
     }
 
@@ -25,7 +25,7 @@ internal sealed class GitLabClient(string apiBaseUrl, string? token) : HostingCl
     {
         var filter = string.IsNullOrWhiteSpace(search) ? "" : "&search=" + Uri.EscapeDataString(search.Trim());
         var repositories = await PagedAsync(page => $"/projects?membership=true&simple=true&order_by=last_activity_at&per_page={PageSize}&page={page}{filter}",
-            PageSize, ReadRepository, "Die Projekte konnten nicht gelesen werden.", cancellationToken);
+            PageSize, ReadRepository, T("Die Projekte konnten nicht gelesen werden.", "The projects could not be read."), cancellationToken);
         return repositories;
     }
 

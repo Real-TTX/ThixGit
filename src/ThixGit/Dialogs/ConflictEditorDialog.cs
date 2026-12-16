@@ -64,11 +64,11 @@ internal sealed class ConflictEditorWindow : MatWindow
     };
     private readonly TextBlock _progress = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = MatTokens.Type.FsSm };
     private readonly TextBlock _resultHint = new() { FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
-    private readonly Button _save = PageLayout.Primary("check", "Speichern & als gelöst markieren");
-    private readonly Button _cancel = PageLayout.Button("x", "Abbrechen");
-    private readonly Button _next = PageLayout.Button("chevron-down", "Nächster Konflikt");
-    private readonly Button _allOurs = PageLayout.Button("check-square", "Alle Ours");
-    private readonly Button _allTheirs = PageLayout.Button("check-square", "Alle Theirs");
+    private readonly Button _save = PageLayout.Primary("check", T("Speichern & als gelöst markieren", "Save & mark as resolved"));
+    private readonly Button _cancel = PageLayout.Button("x", T("Abbrechen", "Cancel"));
+    private readonly Button _next = PageLayout.Button("chevron-down", T("Nächster Konflikt", "Next conflict"));
+    private readonly Button _allOurs = PageLayout.Button("check-square", T("Alle Ours", "All Ours"));
+    private readonly Button _allTheirs = PageLayout.Button("check-square", T("Alle Theirs", "All Theirs"));
     private readonly List<RegionCard> _cards = [];
     private readonly Grid _layout;
     private ConflictFile? _file;
@@ -83,9 +83,9 @@ internal sealed class ConflictEditorWindow : MatWindow
     {
         _root = root;
         _path = path.Replace('\\', '/');
-        ConfirmDiscard = () => ConfirmDialog.AskAsync(this, "Änderungen verwerfen?",
-            $"Deine Auswahl und die Änderungen im Ergebnis für „{System.IO.Path.GetFileName(_path)}“ gehen verloren.", "Verwerfen", isDestructive: true);
-        Title = $"Konflikt lösen – {System.IO.Path.GetFileName(_path)}";
+        ConfirmDiscard = () => ConfirmDialog.AskAsync(this, T("Änderungen verwerfen?", "Discard changes?"),
+            F("Deine Auswahl und die Änderungen im Ergebnis für „{0}“ gehen verloren.", "Your choices and the changes in the result for “{0}” will be lost.", System.IO.Path.GetFileName(_path)), T("Verwerfen", "Discard"), isDestructive: true);
+        Title = F("Konflikt lösen – {0}", "Resolve conflict – {0}", System.IO.Path.GetFileName(_path));
         Width = 1120;
         Height = 820;
         MinWidth = 720;
@@ -96,7 +96,7 @@ internal sealed class ConflictEditorWindow : MatWindow
 
         _result.FontFamily = MatTheme.MonoFont();
         _result.TextChanged += (_, _) => OnResultChanged();
-        AutomationProperties.SetName(_result, "Ergebnis");
+        AutomationProperties.SetName(_result, T("Ergebnis", "Result"));
         _progress.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         _resultHint.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         _save.IsDefault = false;
@@ -108,7 +108,7 @@ internal sealed class ConflictEditorWindow : MatWindow
         _allOurs.Click += (_, _) => ChooseAll(ConflictChoice.Ours);
         _allTheirs.Click += (_, _) => ChooseAll(ConflictChoice.Theirs);
 
-        var title = new TextBlock { Text = "Konflikt lösen", FontSize = MatTokens.Type.FsXl, FontWeight = FontWeight.SemiBold };
+        var title = new TextBlock { Text = T("Konflikt lösen", "Resolve conflict"), FontSize = MatTokens.Type.FsXl, FontWeight = FontWeight.SemiBold };
         var pathText = new TextBlock { Text = _path, FontSize = MatTokens.Type.FsSm, TextTrimming = TextTrimming.LeadingCharacterEllipsis }.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         var heading = new StackPanel { Spacing = 2, Children = { title, pathText } };
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { _progress, _next, _allOurs, _allTheirs } };
@@ -120,7 +120,7 @@ internal sealed class ConflictEditorWindow : MatWindow
 
         _regionsScroll = new ScrollViewer { Content = _regionsPanel, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 4, 0) };
 
-        var resultLabel = new TextBlock { Text = "Ergebnis", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) };
+        var resultLabel = new TextBlock { Text = T("Ergebnis", "Result"), FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) };
         var resultHead = new DockPanel { Margin = new Thickness(0, 12, 0, 8) };
         DockPanel.SetDock(resultLabel, Dock.Left);
         resultHead.Children.Add(resultLabel);
@@ -369,7 +369,7 @@ internal sealed class ConflictEditorWindow : MatWindow
         IsEditedByHand = false;
         if (wasEdited)
         {
-            _message.Show("Deine Änderungen im Ergebnis wurden durch die Auswahl ersetzt.", InfoSeverity.Info);
+            _message.Show(T("Deine Änderungen im Ergebnis wurden durch die Auswahl ersetzt.", "Your changes in the result were replaced by the choice."), InfoSeverity.Info);
         }
 
         UpdateState();
@@ -392,15 +392,15 @@ internal sealed class ConflictEditorWindow : MatWindow
     {
         var open = _choices.Count(choice => choice == ConflictChoice.Unresolved);
         var total = _choices.Length;
-        _progress.Text = total == 0 ? "" : open == 0 ? (total == 1 ? "Der Konflikt ist gelöst" : $"Alle {total} Konflikte gelöst") : $"{total - open} von {total} gelöst";
+        _progress.Text = total == 0 ? "" : open == 0 ? (total == 1 ? T("Der Konflikt ist gelöst", "The conflict is resolved") : F("Alle {0} Konflikte gelöst", "All {0} conflicts resolved", total)) : F("{0} von {1} gelöst", "{0} of {1} resolved", total - open, total);
         var markers = ConflictService.HasConflictMarkers(ResultText);
         _save.IsEnabled = _file is not null && !markers;
         _next.IsEnabled = open > 0;
         _resultHint.Text = IsEditedByHand
-            ? markers ? "Von Hand bearbeitet – entferne noch die Konfliktmarker." : "Von Hand bearbeitet – so wird gespeichert."
+            ? markers ? T("Von Hand bearbeitet – entferne noch die Konfliktmarker.", "Edited by hand – remove the conflict markers too.") : T("Von Hand bearbeitet – so wird gespeichert.", "Edited by hand – this is what will be saved.")
             : open > 0
-                ? open == 1 ? "Noch 1 Konflikt offen: wähle oben eine Seite oder bearbeite das Ergebnis." : $"Noch {open} Konflikte offen: wähle oben je eine Seite oder bearbeite das Ergebnis."
-                : "Alles gewählt – du kannst das Ergebnis noch bearbeiten.";
+                ? open == 1 ? T("Noch 1 Konflikt offen: wähle oben eine Seite oder bearbeite das Ergebnis.", "1 conflict left: choose a side above or edit the result.") : F("Noch {0} Konflikte offen: wähle oben je eine Seite oder bearbeite das Ergebnis.", "{0} conflicts left: choose a side for each above or edit the result.", open)
+                : T("Alles gewählt – du kannst das Ergebnis noch bearbeiten.", "All chosen – you can still edit the result.");
         for (var index = 0; index < _cards.Count; index++)
         {
             _cards[index].Update(_choices[index], index == _current);
@@ -442,7 +442,7 @@ internal sealed class ConflictEditorWindow : MatWindow
 
     private void ShowNotConflicted()
     {
-        _message.Show($"„{_path}“ hat keinen Konflikt (mehr).", InfoSeverity.Info);
+        _message.Show(F("„{0}“ hat keinen Konflikt (mehr).", "“{0}” has no conflict (any more).", _path), InfoSeverity.Info);
         _regionsScroll.IsVisible = false;
         _result.IsVisible = false;
         _allOurs.IsVisible = _allTheirs.IsVisible = _next.IsVisible = false;
@@ -454,18 +454,18 @@ internal sealed class ConflictEditorWindow : MatWindow
         IsSideOnly = true;
         var name = System.IO.Path.GetFileName(_path);
         var text = binary
-            ? $"„{name}“ ist eine Binärdatei. Wähle, welche Fassung bleibt."
+            ? F("„{0}“ ist eine Binärdatei. Wähle, welche Fassung bleibt.", "“{0}” is a binary file. Choose which version stays.", name)
             : kind switch
             {
-                ConflictKind.DeletedByThem => $"„{name}“ wurde auf deiner Seite (Ours) geändert und auf der anderen Seite (Theirs) gelöscht.",
-                ConflictKind.DeletedByUs => $"„{name}“ wurde auf deiner Seite (Ours) gelöscht und auf der anderen Seite (Theirs) geändert.",
-                ConflictKind.AddedByUs => $"„{name}“ gibt es nur auf deiner Seite (Ours).",
-                ConflictKind.AddedByThem => $"„{name}“ gibt es nur auf der anderen Seite (Theirs).",
-                ConflictKind.BothDeleted => $"„{name}“ wurde auf beiden Seiten gelöscht.",
-                _ => $"„{name}“ lässt sich nicht zeilenweise zusammenführen. Wähle, welche Fassung bleibt.",
+                ConflictKind.DeletedByThem => F("„{0}“ wurde auf deiner Seite (Ours) geändert und auf der anderen Seite (Theirs) gelöscht.", "“{0}” was changed on your side (Ours) and deleted on the other side (Theirs).", name),
+                ConflictKind.DeletedByUs => F("„{0}“ wurde auf deiner Seite (Ours) gelöscht und auf der anderen Seite (Theirs) geändert.", "“{0}” was deleted on your side (Ours) and changed on the other side (Theirs).", name),
+                ConflictKind.AddedByUs => F("„{0}“ gibt es nur auf deiner Seite (Ours).", "“{0}” exists only on your side (Ours).", name),
+                ConflictKind.AddedByThem => F("„{0}“ gibt es nur auf der anderen Seite (Theirs).", "“{0}” exists only on the other side (Theirs).", name),
+                ConflictKind.BothDeleted => F("„{0}“ wurde auf beiden Seiten gelöscht.", "“{0}” was deleted on both sides.", name),
+                _ => F("„{0}“ lässt sich nicht zeilenweise zusammenführen. Wähle, welche Fassung bleibt.", "“{0}” cannot be merged line by line. Choose which version stays.", name),
             };
-        var keepsOurs = kind is ConflictKind.DeletedByUs or ConflictKind.AddedByThem or ConflictKind.BothDeleted ? "Löschen (Ours)" : "Ours behalten";
-        var keepsTheirs = kind is ConflictKind.DeletedByThem or ConflictKind.AddedByUs or ConflictKind.BothDeleted ? "Löschen (Theirs)" : "Theirs behalten";
+        var keepsOurs = kind is ConflictKind.DeletedByUs or ConflictKind.AddedByThem or ConflictKind.BothDeleted ? T("Löschen (Ours)", "Delete (Ours)") : T("Ours behalten", "Keep Ours");
+        var keepsTheirs = kind is ConflictKind.DeletedByThem or ConflictKind.AddedByUs or ConflictKind.BothDeleted ? T("Löschen (Theirs)", "Delete (Theirs)") : T("Theirs behalten", "Keep Theirs");
         var ours = PageLayout.Primary("check", keepsOurs);
         var theirs = PageLayout.Button("check", keepsTheirs);
         ours.Click += async (_, _) => await ResolveWithAsync(ConflictSide.Ours);
@@ -480,7 +480,7 @@ internal sealed class ConflictEditorWindow : MatWindow
             Spacing = 6,
             Children =
             {
-                new TextBlock { Text = binary ? "Binärdatei mit Konflikt" : "Geändert und gelöscht", FontWeight = FontWeight.SemiBold, FontSize = MatTokens.Type.FsLg },
+                new TextBlock { Text = binary ? T("Binärdatei mit Konflikt", "Binary file with a conflict") : T("Geändert und gelöscht", "Changed and deleted"), FontWeight = FontWeight.SemiBold, FontSize = MatTokens.Type.FsLg },
                 new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }.Use(TextBlock.ForegroundProperty, "Mat.TextMuted"),
             },
         });
@@ -526,8 +526,8 @@ internal sealed class ConflictEditorWindow : MatWindow
         public RegionCard(int index, ConflictRegion region, int line, Action<ConflictChoice> choose, Action focus)
         {
             _region = region;
-            var title = new TextBlock { Text = $"Konflikt {index + 1}", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-            var where = new TextBlock { Text = $"ab Zeile {line}", FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) }
+            var title = new TextBlock { Text = F("Konflikt {0}", "Conflict {0}", index + 1), FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            var where = new TextBlock { Text = F("ab Zeile {0}", "from line {0}", line), FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) }
                 .Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
             _state.Child = _stateText;
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
@@ -540,7 +540,7 @@ internal sealed class ConflictEditorWindow : MatWindow
             _oursBox = Side(sides, 0, "Ours", region.OursLabel, region.Ours, indent);
             if (region.Base is { } baseLines)
             {
-                _baseBox = Side(sides, 2, "Basis", region.BaseLabel, baseLines, indent);
+                _baseBox = Side(sides, 2, T("Basis", "Base"), region.BaseLabel, baseLines, indent);
                 _theirsBox = Side(sides, 4, "Theirs", region.TheirsLabel, region.Theirs, indent);
             }
             else
@@ -552,16 +552,16 @@ internal sealed class ConflictEditorWindow : MatWindow
             var choices = new List<(ConflictChoice, string)>
             {
                 (ConflictChoice.Ours, "Ours"), (ConflictChoice.Theirs, "Theirs"),
-                (ConflictChoice.OursThenTheirs, "Beide (Ours zuerst)"), (ConflictChoice.TheirsThenOurs, "Beide (Theirs zuerst)"),
+                (ConflictChoice.OursThenTheirs, T("Beide (Ours zuerst)", "Both (Ours first)")), (ConflictChoice.TheirsThenOurs, T("Beide (Theirs zuerst)", "Both (Theirs first)")),
             };
             if (region.Base is not null)
             {
-                choices.Add((ConflictChoice.Base, "Basis"));
+                choices.Add((ConflictChoice.Base, T("Basis", "Base")));
             }
 
             foreach (var (choice, text) in choices)
             {
-                var button = PageLayout.Named(new Button { Content = text, Margin = new Thickness(0, 0, 8, 6), MinHeight = 30, Padding = new Thickness(12, 4) }, $"{text} – Konflikt {index + 1}");
+                var button = PageLayout.Named(new Button { Content = text, Margin = new Thickness(0, 0, 8, 6), MinHeight = 30, Padding = new Thickness(12, 4) }, F("{0} – Konflikt {1}", "{0} – conflict {1}", text, index + 1));
                 button.Click += (_, _) =>
                 {
                     focus();
@@ -589,12 +589,12 @@ internal sealed class ConflictEditorWindow : MatWindow
             _stateText.Use(TextBlock.ForegroundProperty, resolved ? "Mat.SuccessText" : "Mat.WarningText");
             _stateText.Text = choice switch
             {
-                ConflictChoice.Ours => "Gelöst · Ours",
-                ConflictChoice.Theirs => "Gelöst · Theirs",
-                ConflictChoice.OursThenTheirs => "Gelöst · Beide",
-                ConflictChoice.TheirsThenOurs => "Gelöst · Beide",
-                ConflictChoice.Base => "Gelöst · Basis",
-                _ => "Offen",
+                ConflictChoice.Ours => T("Gelöst · Ours", "Resolved · Ours"),
+                ConflictChoice.Theirs => T("Gelöst · Theirs", "Resolved · Theirs"),
+                ConflictChoice.OursThenTheirs => T("Gelöst · Beide", "Resolved · Both"),
+                ConflictChoice.TheirsThenOurs => T("Gelöst · Beide", "Resolved · Both"),
+                ConflictChoice.Base => T("Gelöst · Basis", "Resolved · Base"),
+                _ => T("Offen", "Open"),
             };
             Card.Use(Border.BorderBrushProperty, isCurrent ? "Mat.Accent" : "Mat.Border");
             Card.BorderThickness = new Thickness(isCurrent ? 1.5 : 1);
@@ -632,7 +632,7 @@ internal sealed class ConflictEditorWindow : MatWindow
 
             var code = new SelectableTextBlock
             {
-                Text = lines.Count == 0 ? "(leer)" : string.Join("\n", lines),
+                Text = lines.Count == 0 ? T("(leer)", "(empty)") : string.Join("\n", lines),
                 FontFamily = MatTheme.MonoFont(),
                 FontSize = 12.5,
                 TextWrapping = TextWrapping.Wrap,

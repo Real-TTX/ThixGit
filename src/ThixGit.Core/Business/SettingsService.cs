@@ -103,37 +103,37 @@ public static class SettingsService
     {
         if (!Enum.IsDefined(settings.Theme))
         {
-            throw new BusinessException("Diese Auswahl gibt es nicht.");
+            throw new BusinessException(T("Diese Auswahl gibt es nicht.", "This choice does not exist."));
         }
 
         if (settings.CloneFolder.Length > 0 && !Path.IsPathFullyQualified(settings.CloneFolder))
         {
-            throw new BusinessException("Bitte einen vollständigen Ordnerpfad angeben.", nameof(AppSettings.CloneFolder));
+            throw new BusinessException(T("Bitte einen vollständigen Ordnerpfad angeben.", "Please enter a full folder path."), nameof(AppSettings.CloneFolder));
         }
 
         if (settings.AutoFetchMinutes is < 0 or > MaxAutoFetchMinutes)
         {
-            throw new BusinessException("Bitte 0 (aus) bis 1440 Minuten angeben.", nameof(AppSettings.AutoFetchMinutes));
+            throw new BusinessException(T("Bitte 0 (aus) bis 1440 Minuten angeben.", "Please enter 0 (off) to 1440 minutes."), nameof(AppSettings.AutoFetchMinutes));
         }
 
         if (!Enum.IsDefined(settings.PullMode))
         {
-            throw new BusinessException("Diese Auswahl gibt es nicht.", nameof(AppSettings.PullMode));
+            throw new BusinessException(T("Diese Auswahl gibt es nicht.", "This choice does not exist."), nameof(AppSettings.PullMode));
         }
 
         if (!IsPlausibleBranchName(settings.DefaultBranchName))
         {
-            throw new BusinessException("Bitte einen gültigen Branch-Namen angeben (z. B. main).", nameof(AppSettings.DefaultBranchName));
+            throw new BusinessException(T("Bitte einen gültigen Branch-Namen angeben (z. B. main).", "Please enter a valid branch name (e.g. main)."), nameof(AppSettings.DefaultBranchName));
         }
 
         if (settings.DiffContextLines is < 0 or > MaxDiffContextLines)
         {
-            throw new BusinessException($"Bitte 0 bis {MaxDiffContextLines} Zeilen angeben.", nameof(AppSettings.DiffContextLines));
+            throw new BusinessException(F("Bitte 0 bis {0} Zeilen angeben.", "Please enter 0 to {0} lines.", MaxDiffContextLines), nameof(AppSettings.DiffContextLines));
         }
 
         if (settings.DiffTabWidth is < MinDiffTabWidth or > MaxDiffTabWidth)
         {
-            throw new BusinessException($"Bitte {MinDiffTabWidth} bis {MaxDiffTabWidth} Zeichen angeben.", nameof(AppSettings.DiffTabWidth));
+            throw new BusinessException(F("Bitte {0} bis {1} Zeichen angeben.", "Please enter {0} to {1} characters.", MinDiffTabWidth, MaxDiffTabWidth), nameof(AppSettings.DiffTabWidth));
         }
     }
 

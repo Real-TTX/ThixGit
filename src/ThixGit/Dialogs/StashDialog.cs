@@ -9,18 +9,20 @@ namespace ThixGit.Dialogs;
 public sealed class StashDialog : RepositoryDialog
 {
     public StashDialog(string root, int changedFiles)
-        : base(root, "Änderungen stashen", $"Legt {(changedFiles == 1 ? "die geänderte Datei" : $"die {changedFiles} geänderten Dateien")} beiseite – die Arbeitskopie ist danach sauber. „Pop“ holt sie zurück.")
+        : base(root, T("Änderungen stashen", "Stash changes"), changedFiles == 1
+            ? T("Legt die geänderte Datei beiseite – die Arbeitskopie ist danach sauber. „Pop“ holt sie zurück.", "Puts the changed file aside – the working copy is clean afterwards. “Pop” brings it back.")
+            : F("Legt die {0} geänderten Dateien beiseite – die Arbeitskopie ist danach sauber. „Pop“ holt sie zurück.", "Puts the {0} changed files aside – the working copy is clean afterwards. “Pop” brings them back.", changedFiles))
     {
-        AutomationProperties.SetName(MessageBox, "Nachricht");
-        AddField("Nachricht (optional)", MessageBox, "message");
+        AutomationProperties.SetName(MessageBox, T("Nachricht", "Message"));
+        AddField(T("Nachricht (optional)", "Message (optional)"), MessageBox, "message");
         Add(UntrackedBox);
-        SetAccept("archive", "Stashen");
+        SetAccept("archive", T("Stashen", "Stash"));
         FirstFocus = MessageBox;
     }
 
-    public TextBox MessageBox { get; } = FormFields.TextBox("z. B. Halbfertige Anmeldung");
+    public TextBox MessageBox { get; } = FormFields.TextBox(T("z. B. Halbfertige Anmeldung", "e.g. Half-done sign-in"));
 
-    public CheckBox UntrackedBox { get; } = Check("Neue (nicht verfolgte) Dateien mitnehmen", true);
+    public CheckBox UntrackedBox { get; } = Check(T("Neue (nicht verfolgte) Dateien mitnehmen", "Include new (untracked) files"), true);
 
     protected override async Task<bool> RunAsync()
     {

@@ -420,10 +420,10 @@ public partial class MainWindow
         string state;
         if (view is null)
         {
-            RepositoryText.Text = "Repository wählen";
+            RepositoryText.Text = T("Repository wählen", "Choose repository");
             RepositoryBranch.IsVisible = false;
             dot = "Mat.TextFaint";
-            state = "Kein Repository geöffnet";
+            state = T("Kein Repository geöffnet", "No repository open");
         }
         else
         {
@@ -437,24 +437,24 @@ public partial class MainWindow
             if (view.HasLoadError || !Directory.Exists(view.Root))
             {
                 dot = "Mat.Warning";
-                state = "Ordner nicht lesbar";
+                state = T("Ordner nicht lesbar", "Folder not readable");
             }
             else if (operation)
             {
                 dot = "Mat.Warning";
                 state = status!.Operation switch
                 {
-                    RepositoryOperation.Merge => "Merge läuft",
-                    RepositoryOperation.Rebase or RepositoryOperation.RebaseInteractive => "Rebase läuft",
-                    RepositoryOperation.CherryPick => "Cherry-Pick läuft",
-                    RepositoryOperation.Revert => "Revert läuft",
-                    _ => "Ein Vorgang läuft",
+                    RepositoryOperation.Merge => T("Merge läuft", "Merge in progress"),
+                    RepositoryOperation.Rebase or RepositoryOperation.RebaseInteractive => T("Rebase läuft", "Rebase in progress"),
+                    RepositoryOperation.CherryPick => T("Cherry-Pick läuft", "Cherry-pick in progress"),
+                    RepositoryOperation.Revert => T("Revert läuft", "Revert in progress"),
+                    _ => T("Ein Vorgang läuft", "An operation is in progress"),
                 };
             }
             else if (status is null)
             {
                 dot = "Mat.TextFaint";
-                state = "Lädt …";
+                state = T("Lädt …", "Loading …");
             }
             else
             {
@@ -469,9 +469,11 @@ public partial class MainWindow
         RepositoryStateDot.Use(Shape.FillProperty, dot);
         RepositoryStateText.Text = state;
         var command = Ui.CommandKey.Name;
-        ToolTip.SetTip(RepositoryButton, view is null ? $"Repository wählen ({command}+O)" : $"{view.Title} · {view.Root}\n{state}\nWechseln: {command}+O");
-        AutomationProperties.SetName(RepositoryButton, view is null ? "Repository wählen" : $"Repository {view.Title} – wechseln");
-        ToolTip.SetTip(RepositoryState, IsSidebarCollapsed ? state : view is null ? "Repository wählen" : $"{state}\nZum Repository");
+        ToolTip.SetTip(RepositoryButton, view is null
+            ? F("Repository wählen ({0}+O)", "Choose repository ({0}+O)", command)
+            : F("{0} · {1}\n{2}\nWechseln: {3}+O", "{0} · {1}\n{2}\nSwitch: {3}+O", view.Title, view.Root, state, command));
+        AutomationProperties.SetName(RepositoryButton, view is null ? T("Repository wählen", "Choose repository") : F("Repository {0} – wechseln", "Repository {0} – switch", view.Title));
+        ToolTip.SetTip(RepositoryState, IsSidebarCollapsed ? state : view is null ? T("Repository wählen", "Choose repository") : F("{0}\nZum Repository", "{0}\nGo to the repository", state));
         AutomationProperties.SetName(RepositoryState, state);
         if (_repositories.IsValueCreated)
         {
@@ -484,17 +486,17 @@ public partial class MainWindow
     {
         if (status.Branch is null)
         {
-            return "Losgelöster HEAD";
+            return T("Losgelöster HEAD", "Detached HEAD");
         }
 
         if (status.Upstream is not { } upstream)
         {
-            return $"{status.Branch} · kein Upstream";
+            return F("{0} · kein Upstream", "{0} · no upstream", status.Branch);
         }
 
         if (status.Ahead == 0 && status.Behind == 0)
         {
-            return $"Aktuell mit {upstream}";
+            return F("Aktuell mit {0}", "Up to date with {0}", upstream);
         }
 
         var parts = new List<string>();
@@ -508,7 +510,7 @@ public partial class MainWindow
             parts.Add($"↓{status.Behind}");
         }
 
-        return $"{string.Join(' ', parts)} zu {upstream}";
+        return F("{0} zu {1}", "{0} vs. {1}", string.Join(' ', parts), upstream);
     }
 
     /// <summary>A repository whose view is alive: its folder, its view, its record.</summary>

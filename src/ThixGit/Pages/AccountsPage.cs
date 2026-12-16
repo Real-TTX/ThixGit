@@ -17,16 +17,16 @@ namespace ThixGit.Pages;
 /// </summary>
 public sealed class AccountsPage : UserControl, IThixGitPage
 {
-    private static readonly string[] Filters = ["Alle", "GitHub", "GitLab", "Gitea", "MatGit", "Token fehlt"];
-    private static readonly string[] Sorts = ["Nach Name", "Nach Art", "Zuletzt geändert"];
+    private static string[] Filters => [T("Alle", "All"), "GitHub", "GitLab", "Gitea", "MatGit", T("Token fehlt", "Token missing")];
+    private static string[] Sorts => [T("Nach Name", "By name"), T("Nach Art", "By type"), T("Zuletzt geändert", "Last changed")];
 
-    private readonly ListToolbar _toolbar = new("Konten suchen", Filters, Sorts);
+    private readonly ListToolbar _toolbar = new(T("Konten suchen", "Search accounts"), Filters, Sorts);
     private readonly DataTable _table;
     private readonly InfoBar _message = new();
     private readonly TextBlock _count = new();
-    private readonly Button _newButton = PageLayout.Primary("plus", "Neues Konto");
-    private readonly Button _editButton = PageLayout.Button("edit", "Bearbeiten");
-    private readonly Button _testButton = PageLayout.Button("plug", "Verbindung testen");
+    private readonly Button _newButton = PageLayout.Primary("plus", T("Neues Konto", "New account"));
+    private readonly Button _editButton = PageLayout.Button("edit", T("Bearbeiten", "Edit"));
+    private readonly Button _testButton = PageLayout.Button("plug", T("Verbindung testen", "Test connection"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private readonly Control _listView;
     private readonly AccountForm _form = new();
@@ -37,15 +37,15 @@ public sealed class AccountsPage : UserControl, IThixGitPage
         this.Use(BackgroundProperty, "Mat.Surface");
         _table = new DataTable(
         [
-            new TableColumn("Konto", new GridLength(2.2, GridUnitType.Star), row => DataTable.TwoLines(((HostingAccount)row).Name, ((HostingAccount)row).UserName, Texts.HostingIcon(((HostingAccount)row).Kind))),
-            new TableColumn("Art", new GridLength(110), row => DataTable.Badge(Texts.HostingKindName(((HostingAccount)row).Kind))),
-            new TableColumn("Adresse", new GridLength(2, GridUnitType.Star), row => DataTable.Text(Address((HostingAccount)row), muted: true)),
+            new TableColumn(T("Konto", "Account"), new GridLength(2.2, GridUnitType.Star), row => DataTable.TwoLines(((HostingAccount)row).Name, ((HostingAccount)row).UserName, Texts.HostingIcon(((HostingAccount)row).Kind))),
+            new TableColumn(T("Art", "Type"), new GridLength(110), row => DataTable.Badge(Texts.HostingKindName(((HostingAccount)row).Kind))),
+            new TableColumn(T("Adresse", "Address"), new GridLength(2, GridUnitType.Star), row => DataTable.Text(Address((HostingAccount)row), muted: true)),
             new TableColumn("Token", new GridLength(2.3, GridUnitType.Star), row => TokenCell((HostingAccount)row)),
             new TableColumn("Cloud", new GridLength(140), row => DataTable.Text(Texts.CloudState(((HostingAccount)row).SyncState), muted: true)),
-        ], "Konten")
+        ], T("Konten", "Accounts"))
         {
             KeyOf = row => ((HostingAccount)row).Id,
-            EmptyText = "Noch kein Konto. Verbinde GitHub, GitLab, Gitea oder MatGit mit einem Zugriffstoken.",
+            EmptyText = T("Noch kein Konto. Verbinde GitHub, GitLab, Gitea oder MatGit mit einem Zugriffstoken.", "No account yet. Connect GitHub, GitLab, Gitea or MatGit with an access token."),
         };
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += (_, row) => ShowEdit((HostingAccount)row);
@@ -77,8 +77,8 @@ public sealed class AccountsPage : UserControl, IThixGitPage
         };
         _testButton.Click += async (_, _) => await TestAsync();
         _deleteButton.Click += async (_, _) => await DeleteAsync();
-        _listView = PageLayout.List("Konten",
-            "Deine Konten bei GitHub, GitLab, Gitea und MatGit – für Pull Requests, zum Klonen und für die Anmeldung beim Abrufen und Pushen. Das Token bleibt auf diesem Computer.",
+        _listView = PageLayout.List(T("Konten", "Accounts"),
+            T("Deine Konten bei GitHub, GitLab, Gitea und MatGit – für Pull Requests, zum Klonen und für die Anmeldung beim Abrufen und Pushen. Das Token bleibt auf diesem Computer.", "Your accounts at GitHub, GitLab, Gitea and MatGit – for pull requests, cloning and signing in when you fetch and push. The token stays on this computer."),
             _toolbar, _message, _table, new ActionBar { Children = { _newButton, _editButton, _testButton, _deleteButton } }, _count);
         Content = _listView;
         DataEvents.Changed += (_, _) => Ui.Post(Refresh);
@@ -139,11 +139,11 @@ public sealed class AccountsPage : UserControl, IThixGitPage
     {
         if (AccountService.HasToken(account))
         {
-            return new IconLabel { Icon = "check-circle", Text = "Gespeichert", IconSize = 14, Spacing = 6 }.Use(TextBlock.ForegroundProperty, "Mat.SuccessText");
+            return new IconLabel { Icon = "check-circle", Text = T("Gespeichert", "Saved"), IconSize = 14, Spacing = 6 }.Use(TextBlock.ForegroundProperty, "Mat.SuccessText");
         }
 
-        var missing = new IconLabel { Icon = "alert", Text = "Fehlt auf diesem Computer", IconSize = 14, Spacing = 6 }.Use(TextBlock.ForegroundProperty, "Mat.WarningText");
-        ToolTip.SetTip(missing, "Tokens gehen nie in die Cloud: unter „Bearbeiten › Zugang“ trägst du es hier ein.");
+        var missing = new IconLabel { Icon = "alert", Text = T("Fehlt auf diesem Computer", "Missing on this computer"), IconSize = 14, Spacing = 6 }.Use(TextBlock.ForegroundProperty, "Mat.WarningText");
+        ToolTip.SetTip(missing, T("Tokens gehen nie in die Cloud: unter „Bearbeiten › Zugang“ trägst du es hier ein.", "Tokens never go to the cloud: enter it here under “Edit › Access”."));
         return missing;
     }
 
@@ -171,7 +171,7 @@ public sealed class AccountsPage : UserControl, IThixGitPage
         };
         var list = shown.ToList();
         _table.Items = list.Cast<object>().ToList();
-        _count.Text = list.Count == _accounts.Count ? Texts.Count(list.Count, "Konto", "Konten") : $"{list.Count} von {_accounts.Count}";
+        _count.Text = list.Count == _accounts.Count ? Texts.Count(list.Count, T("Konto", "account"), T("Konten", "accounts")) : F("{0} von {1}", "{0} of {1}", list.Count, _accounts.Count);
         UpdateActions();
     }
 
@@ -195,14 +195,14 @@ public sealed class AccountsPage : UserControl, IThixGitPage
         }
 
         _testButton.IsEnabled = false;
-        _message.Show($"Frage {Texts.HostingKindName(account.Kind)} …", InfoSeverity.Info);
+        _message.Show(F("Frage {0} …", "Asking {0} …", Texts.HostingKindName(account.Kind)), InfoSeverity.Info);
         try
         {
-            _message.Show($"„{account.Name}“: {await AccountService.TestAsync(account.Id)}.", InfoSeverity.Success);
+            _message.Show(F("„{0}“: {1}.", "“{0}”: {1}.", account.Name, await AccountService.TestAsync(account.Id)), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
-            _message.Show($"„{account.Name}“: {exception.Message}", InfoSeverity.Error);
+            _message.Show(F("„{0}“: {1}", "“{0}”: {1}", account.Name, exception.Message), InfoSeverity.Error);
         }
         finally
         {
@@ -217,9 +217,9 @@ public sealed class AccountsPage : UserControl, IThixGitPage
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Konto löschen?",
-                $"„{account.Name}“ wird gelöscht – auf allen deinen Computern –, sein Token auf diesem Computer auch. Beim Hoster bleibt alles, wie es ist; widerrufe das Token dort, wenn du es nicht mehr brauchst.",
-                "Löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Konto löschen?", "Delete account?"),
+                F("„{0}“ wird gelöscht – auf allen deinen Computern –, sein Token auf diesem Computer auch. Beim Hoster bleibt alles, wie es ist; widerrufe das Token dort, wenn du es nicht mehr brauchst.", "“{0}” will be deleted – on all your computers – and its token on this computer too. Everything at the host stays as it is; revoke the token there if you no longer need it.", account.Name),
+                T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }
@@ -227,7 +227,7 @@ public sealed class AccountsPage : UserControl, IThixGitPage
         try
         {
             AccountService.Delete(account.Id);
-            _message.Show($"„{account.Name}“ ist gelöscht.", InfoSeverity.Success);
+            _message.Show(F("„{0}“ ist gelöscht.", "“{0}” was deleted.", account.Name), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -249,18 +249,18 @@ public sealed class AccountForm : UserControl
     private readonly InfoBar _message = new();
     private readonly TabControl _tabs = new();
     private readonly ComboBox _kind = new() { MinWidth = 240 };
-    private readonly TextBox _name = FormFields.TextBox("z. B. GitHub privat");
+    private readonly TextBox _name = FormFields.TextBox(T("z. B. GitHub privat", "e.g. GitHub personal"));
     private readonly TextBox _baseUrl = FormFields.TextBox("https://git.example.com");
-    private readonly TextBox _userName = FormFields.TextBox("Dein Benutzername beim Hoster");
+    private readonly TextBox _userName = FormFields.TextBox(T("Dein Benutzername beim Hoster", "Your user name at the host"));
     private readonly TextBox _token = ShellNames.SecretBox();
-    private readonly CheckBox _forgetToken = FormFields.Check("Token von diesem Computer entfernen");
+    private readonly CheckBox _forgetToken = FormFields.Check(T("Token von diesem Computer entfernen", "Remove the token from this computer"));
     private readonly TextBlock _tokenState = new() { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold };
     private readonly TextBlock _tokenHint = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button _tokenPageButton = PageLayout.Button("external", "Token-Seite öffnen");
-    private readonly Button _testButton = PageLayout.Button("plug", "Verbindung testen");
+    private readonly Button _tokenPageButton = PageLayout.Button("external", T("Token-Seite öffnen", "Open token page"));
+    private readonly Button _testButton = PageLayout.Button("plug", T("Verbindung testen", "Test connection"));
     private readonly MatFormField _baseUrlField;
     private readonly MatFormField _tokenField;
-    private readonly Button _saveButton = PageLayout.Primary("save", "Speichern");
+    private readonly Button _saveButton = PageLayout.Primary("save", T("Speichern", "Save"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private HostingAccount? _account;
     private HostingKind _shownKind;
@@ -268,16 +268,16 @@ public sealed class AccountForm : UserControl
     public AccountForm()
     {
         this.Use(BackgroundProperty, "Mat.Surface");
-        _kind.Named("Art");
+        _kind.Named(T("Art", "Type"));
         _name.Named("Name");
-        _baseUrl.Named("Adresse");
-        _userName.Named("Benutzername");
+        _baseUrl.Named(T("Adresse", "Address"));
+        _userName.Named(T("Benutzername", "User name"));
         _token.Named("Token");
         _tokenHint.Themed("MatText.Muted");
         _kind.ItemsSource = Enum.GetValues<HostingKind>().Select(Texts.HostingKindName).ToList();
         _kind.SelectionChanged += (_, _) => KindChanged();
-        _baseUrlField = FormFields.Field("Adresse", _baseUrl, nameof(AccountInput.BaseUrl));
-        _tokenField = FormFields.Field("Zugriffstoken", _token, nameof(AccountInput.Token));
+        _baseUrlField = FormFields.Field(T("Adresse", "Address"), _baseUrl, nameof(AccountInput.BaseUrl));
+        _tokenField = FormFields.Field(T("Zugriffstoken", "Access token"), _token, nameof(AccountInput.Token));
         _tokenPageButton.Click += (_, _) =>
         {
             if (Texts.TokenPage(SelectedKind, (_baseUrl.Text ?? "").Trim()) is { } page)
@@ -289,10 +289,10 @@ public sealed class AccountForm : UserControl
         _forgetToken.IsCheckedChanged += (_, _) => _token.IsEnabled = _forgetToken.IsChecked != true;
 
         var general = FormFields.Column(
-            FormFields.Field("Art", _kind, nameof(AccountInput.Kind)),
-            FormFields.Field("Name", _name, nameof(AccountInput.Name), "So heißt das Konto in ThixGit."),
+            FormFields.Field(T("Art", "Type"), _kind, nameof(AccountInput.Kind)),
+            FormFields.Field(T("Name", "Name"), _name, nameof(AccountInput.Name), T("So heißt das Konto in ThixGit.", "What the account is called in ThixGit.")),
             _baseUrlField,
-            FormFields.Field("Benutzername", _userName, nameof(AccountInput.UserName), "Für die Anmeldung von git (leer: ThixGit nimmt den üblichen Namen für Tokens)."));
+            FormFields.Field(T("Benutzername", "User name"), _userName, nameof(AccountInput.UserName), T("Für die Anmeldung von git (leer: ThixGit nimmt den üblichen Namen für Tokens).", "For git's sign-in (empty: ThixGit uses the usual name for tokens).")));
         var hint = new Border
         {
             Margin = new Thickness(0, 0, 0, 16),
@@ -303,14 +303,14 @@ public sealed class AccountForm : UserControl
             },
         }.Themed("MatCard");
         var access = FormFields.Column(hint, _tokenField, _forgetToken, new ActionBar { Margin = new Thickness(0, 8, 0, 0), Children = { _testButton } });
-        _tabs.ItemsSource = new[] { PageLayout.Tab("Allgemein", general), PageLayout.Tab("Zugang", access) };
+        _tabs.ItemsSource = new[] { PageLayout.Tab(T("Allgemein", "General"), general), PageLayout.Tab(T("Zugang", "Access"), access) };
 
         _saveButton.IsDefault = true;
         _saveButton.Click += (_, _) =>
         {
             if (Save() is { } saved)
             {
-                Closed?.Invoke(this, new FormResult($"„{saved.Name}“ ist gespeichert.", saved.Id));
+                Closed?.Invoke(this, new FormResult(F("„{0}“ ist gespeichert.", "“{0}” was saved.", saved.Name), saved.Id));
             }
         };
         var back = PageLayout.Back();
@@ -365,9 +365,9 @@ public sealed class AccountForm : UserControl
         _userName.Text = input.UserName;
         _token.Text = "";
         _forgetToken.IsChecked = false;
-        _title.Text = account is null ? "Neues Konto" : account.Name;
+        _title.Text = account is null ? T("Neues Konto", "New account") : account.Name;
         _subtitle.Text = account is null
-            ? "Ein Konto bei einem Hoster, angemeldet mit einem persönlichen Zugriffstoken."
+            ? T("Ein Konto bei einem Hoster, angemeldet mit einem persönlichen Zugriffstoken.", "An account at a host, signed in with a personal access token.")
             : $"{Texts.HostingKindName(account.Kind)}{(account.UserName.Length > 0 ? $" · {account.UserName}" : "")} · {Texts.CloudState(account.SyncState)}";
         _deleteButton.IsVisible = account is not null;
         var locked = AccessPolicy.IsConfigurationLocked;
@@ -419,7 +419,7 @@ public sealed class AccountForm : UserControl
         _token.Text = "";
         ShowKind();
         _testButton.IsEnabled = false;
-        _message.Show($"Frage {Texts.HostingKindName(account.Kind)} …", InfoSeverity.Info);
+        _message.Show(F("Frage {0} …", "Asking {0} …", Texts.HostingKindName(account.Kind)), InfoSeverity.Info);
         try
         {
             _message.Show($"{await AccountService.TestAsync(account.Id)}.", InfoSeverity.Success);
@@ -466,18 +466,18 @@ public sealed class AccountForm : UserControl
         _baseUrlField.IsVisible = kind != HostingKind.GitHub;
         _baseUrlField.Hint = kind switch
         {
-            HostingKind.GitLab => "gitlab.com oder die Adresse deines eigenen GitLab.",
-            HostingKind.MatGit => "Die Adresse deines MatGit, z. B. https://git.example.com.",
-            _ => "Die Adresse deines Gitea-Servers, z. B. https://gitea.example.com.",
+            HostingKind.GitLab => T("gitlab.com oder die Adresse deines eigenen GitLab.", "gitlab.com or the address of your own GitLab."),
+            HostingKind.MatGit => T("Die Adresse deines MatGit, z. B. https://git.example.com.", "The address of your MatGit, e.g. https://git.example.com."),
+            _ => T("Die Adresse deines Gitea-Servers, z. B. https://gitea.example.com.", "The address of your Gitea server, e.g. https://gitea.example.com."),
         };
         _tokenHint.Text = Texts.TokenHint(kind);
         _tokenPageButton.IsVisible = Texts.TokenPage(kind, (_baseUrl.Text ?? "").Trim()) is not null;
         var hasToken = _account is not null && AccountService.HasToken(_account);
-        _tokenState.Text = _account is null ? "Noch kein Token" : hasToken ? "Token auf diesem Computer gespeichert" : "Token fehlt auf diesem Computer";
+        _tokenState.Text = _account is null ? T("Noch kein Token", "No token yet") : hasToken ? T("Token auf diesem Computer gespeichert", "Token saved on this computer") : T("Token fehlt auf diesem Computer", "Token missing on this computer");
         _tokenField.Hint = hasToken
-            ? "Leer lassen = behalten. Das Token bleibt geschützt auf diesem Computer und geht nie in die Cloud."
-            : "Bleibt geschützt auf diesem Computer (Windows: DPAPI, macOS: Schlüsselbund) und geht nie in die Cloud.";
-        _token.Watermark = hasToken ? "●●●●●●●● (gespeichert)" : "Token einfügen";
+            ? T("Leer lassen = behalten. Das Token bleibt geschützt auf diesem Computer und geht nie in die Cloud.", "Leave empty to keep it. The token stays protected on this computer and never goes to the cloud.")
+            : T("Bleibt geschützt auf diesem Computer (Windows: DPAPI, macOS: Schlüsselbund) und geht nie in die Cloud.", "Stays protected on this computer (Windows: DPAPI, macOS: Keychain) and never goes to the cloud.");
+        _token.Watermark = hasToken ? T("●●●●●●●● (gespeichert)", "●●●●●●●● (saved)") : T("Token einfügen", "Paste token");
         _forgetToken.IsVisible = hasToken;
         if (!hasToken)
         {
@@ -496,8 +496,8 @@ public sealed class AccountForm : UserControl
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Konto löschen?",
-                $"„{account.Name}“ wird gelöscht – auf allen deinen Computern –, sein Token auf diesem Computer auch.", "Löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Konto löschen?", "Delete account?"),
+                F("„{0}“ wird gelöscht – auf allen deinen Computern –, sein Token auf diesem Computer auch.", "“{0}” will be deleted – on all your computers – and its token on this computer too.", account.Name), T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }
@@ -505,7 +505,7 @@ public sealed class AccountForm : UserControl
         try
         {
             AccountService.Delete(account.Id);
-            Closed?.Invoke(this, new FormResult($"„{account.Name}“ ist gelöscht.", null));
+            Closed?.Invoke(this, new FormResult(F("„{0}“ ist gelöscht.", "“{0}” was deleted.", account.Name), null));
         }
         catch (BusinessException exception)
         {

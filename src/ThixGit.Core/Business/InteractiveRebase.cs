@@ -83,7 +83,7 @@ public static class InteractiveRebase
     {
         if (steps.Count == 0)
         {
-            throw new BusinessException("Die Liste des interaktiven Rebase ist leer.", "steps");
+            throw new BusinessException(T("Die Liste des interaktiven Rebase ist leer.", "The interactive rebase list is empty."), "steps");
         }
 
         var known = rangeShas.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -93,31 +93,31 @@ public static class InteractiveRebase
             var sha = rangeShas.FirstOrDefault(candidate => candidate.StartsWith(step.Sha, StringComparison.OrdinalIgnoreCase) && step.Sha.Length >= 4);
             if (sha is null || !known.Contains(sha))
             {
-                throw new BusinessException($"Der Commit {Short(step.Sha)} gehört nicht zu den Commits dieses Rebase.", "steps");
+                throw new BusinessException(F("Der Commit {0} gehört nicht zu den Commits dieses Rebase.", "Commit {0} is not one of this rebase's commits.", Short(step.Sha)), "steps");
             }
 
             if (!seen.Add(sha))
             {
-                throw new BusinessException($"Der Commit {Short(step.Sha)} steht mehrmals in der Liste.", "steps");
+                throw new BusinessException(F("Der Commit {0} steht mehrmals in der Liste.", "Commit {0} is in the list more than once.", Short(step.Sha)), "steps");
             }
         }
 
         if (seen.Count != known.Count)
         {
-            throw new BusinessException("Die Liste muss jeden Commit des Rebase genau einmal enthalten (zum Weglassen: „Verwerfen“).", "steps");
+            throw new BusinessException(T("Die Liste muss jeden Commit des Rebase genau einmal enthalten (zum Weglassen: „Verwerfen“).", "The list must contain every commit of the rebase exactly once (to leave one out: “Discard”)."), "steps");
         }
 
         var first = steps.FirstOrDefault(step => step.Action != RebaseAction.Drop);
         if (first is { Action: RebaseAction.Squash or RebaseAction.Fixup })
         {
-            throw new BusinessException("Der erste Commit kann nicht mit einem vorherigen zusammengefasst werden.", "steps");
+            throw new BusinessException(T("Der erste Commit kann nicht mit einem vorherigen zusammengefasst werden.", "The first commit cannot be squashed into a previous one."), "steps");
         }
 
         foreach (var step in steps.Where(step => step.Action == RebaseAction.Reword))
         {
             if (step.NewMessage is not null && step.NewMessage.Trim().Length == 0)
             {
-                throw new BusinessException("Bitte gib eine Commit-Nachricht ein.", "message");
+                throw new BusinessException(T("Bitte gib eine Commit-Nachricht ein.", "Please enter a commit message."), "message");
             }
         }
     }

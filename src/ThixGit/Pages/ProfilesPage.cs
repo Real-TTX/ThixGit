@@ -16,16 +16,16 @@ namespace ThixGit.Pages;
 /// </summary>
 public sealed class ProfilesPage : UserControl, IThixGitPage
 {
-    private static readonly string[] Filters = ["Alle", "Signiert", "Nicht signiert"];
-    private static readonly string[] Sorts = ["Nach Name", "Nach E-Mail", "Zuletzt geändert"];
+    private static string[] Filters => [T("Alle", "All"), T("Signiert", "Signed"), T("Nicht signiert", "Not signed")];
+    private static string[] Sorts => [T("Nach Name", "By name"), T("Nach E-Mail", "By email"), T("Zuletzt geändert", "Last changed")];
 
-    private readonly ListToolbar _toolbar = new("Profile suchen", Filters, Sorts);
+    private readonly ListToolbar _toolbar = new(T("Profile suchen", "Search profiles"), Filters, Sorts);
     private readonly DataTable _table;
     private readonly InfoBar _message = new();
     private readonly TextBlock _count = new();
-    private readonly Button _newButton = PageLayout.Primary("plus", "Neues Profil");
-    private readonly Button _editButton = PageLayout.Button("edit", "Bearbeiten");
-    private readonly Button _defaultButton = PageLayout.Button("star", "Als Standard");
+    private readonly Button _newButton = PageLayout.Primary("plus", T("Neues Profil", "New profile"));
+    private readonly Button _editButton = PageLayout.Button("edit", T("Bearbeiten", "Edit"));
+    private readonly Button _defaultButton = PageLayout.Button("star", T("Als Standard", "Make default"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private readonly Control _listView;
     private readonly ProfileForm _form = new();
@@ -36,15 +36,15 @@ public sealed class ProfilesPage : UserControl, IThixGitPage
         this.Use(BackgroundProperty, "Mat.Surface");
         _table = new DataTable(
         [
-            new TableColumn("Profil", new GridLength(2.4, GridUnitType.Star), row => DataTable.TwoLines(((GitProfile)row).DisplayName, ((GitProfile)row).UserName, "user-circle")),
-            new TableColumn("E-Mail", new GridLength(2.4, GridUnitType.Star), row => DataTable.Text(((GitProfile)row).Email)),
-            new TableColumn("Signieren", new GridLength(1.4, GridUnitType.Star), row => DataTable.Text(Texts.SigningFormatName(((GitProfile)row).SigningFormat), muted: ((GitProfile)row).SigningFormat == SigningFormat.None)),
-            new TableColumn("", new GridLength(110), row => ((GitProfile)row).IsDefault ? DataTable.Badge("Standard") : new Panel()),
+            new TableColumn(T("Profil", "Profile"), new GridLength(2.4, GridUnitType.Star), row => DataTable.TwoLines(((GitProfile)row).DisplayName, ((GitProfile)row).UserName, "user-circle")),
+            new TableColumn(T("E-Mail", "Email"), new GridLength(2.4, GridUnitType.Star), row => DataTable.Text(((GitProfile)row).Email)),
+            new TableColumn(T("Signieren", "Signing"), new GridLength(1.4, GridUnitType.Star), row => DataTable.Text(Texts.SigningFormatName(((GitProfile)row).SigningFormat), muted: ((GitProfile)row).SigningFormat == SigningFormat.None)),
+            new TableColumn("", new GridLength(110), row => ((GitProfile)row).IsDefault ? DataTable.Badge(T("Standard", "Default")) : new Panel()),
             new TableColumn("Cloud", new GridLength(150), row => DataTable.Text(Texts.CloudState(((GitProfile)row).SyncState), muted: true)),
-        ], "Profile")
+        ], T("Profile", "Profiles"))
         {
             KeyOf = row => ((GitProfile)row).Id,
-            EmptyText = "Noch kein Profil. Lege eins an – oder übernimm Name und E-Mail aus deiner globalen Git-Konfiguration.",
+            EmptyText = T("Noch kein Profil. Lege eins an – oder übernimm Name und E-Mail aus deiner globalen Git-Konfiguration.", "No profile yet. Create one – or take the name and email from your global Git configuration."),
         };
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += (_, row) => ShowEdit((GitProfile)row);
@@ -76,8 +76,8 @@ public sealed class ProfilesPage : UserControl, IThixGitPage
         };
         _defaultButton.Click += (_, _) => MakeDefault();
         _deleteButton.Click += async (_, _) => await DeleteAsync();
-        _listView = PageLayout.List("Profile",
-            "Deine Git-Identitäten: Name und E-Mail der Commits, auf Wunsch signiert. Das Standardprofil gilt, wo ein Repository kein eigenes wählt.",
+        _listView = PageLayout.List(T("Profile", "Profiles"),
+            T("Deine Git-Identitäten: Name und E-Mail der Commits, auf Wunsch signiert. Das Standardprofil gilt, wo ein Repository kein eigenes wählt.", "Your Git identities: name and email of the commits, signed if you like. The default profile applies where a repository doesn't choose its own."),
             _toolbar, _message, _table, new ActionBar { Children = { _newButton, _editButton, _defaultButton, _deleteButton } }, _count);
         Content = _listView;
         DataEvents.Changed += (_, _) => Ui.Post(Refresh);
@@ -152,7 +152,7 @@ public sealed class ProfilesPage : UserControl, IThixGitPage
         };
         var list = shown.ToList();
         _table.Items = list.Cast<object>().ToList();
-        _count.Text = list.Count == _profiles.Count ? Texts.Count(list.Count, "Profil", "Profile") : $"{list.Count} von {_profiles.Count}";
+        _count.Text = list.Count == _profiles.Count ? Texts.Count(list.Count, T("Profil", "profile"), T("Profile", "profiles")) : F("{0} von {1}", "{0} of {1}", list.Count, _profiles.Count);
         UpdateActions();
     }
 
@@ -178,7 +178,7 @@ public sealed class ProfilesPage : UserControl, IThixGitPage
         try
         {
             ProfileService.Update(profile.Id, ProfileService.ToInput(profile) with { IsDefault = true });
-            _message.Show($"„{profile.DisplayName}“ ist jetzt das Standardprofil.", InfoSeverity.Success);
+            _message.Show(F("„{0}“ ist jetzt das Standardprofil.", "“{0}” is now the default profile.", profile.DisplayName), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -195,9 +195,9 @@ public sealed class ProfilesPage : UserControl, IThixGitPage
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Profil löschen?",
-                $"„{profile.DisplayName}“ wird gelöscht – auf allen deinen Computern. Repositories mit diesem Profil nehmen danach das Standardprofil. Die Git-Konfiguration der Repositories bleibt, wie sie ist.",
-                "Löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Profil löschen?", "Delete profile?"),
+                F("„{0}“ wird gelöscht – auf allen deinen Computern. Repositories mit diesem Profil nehmen danach das Standardprofil. Die Git-Konfiguration der Repositories bleibt, wie sie ist.", "“{0}” will be deleted – on all your computers. Repositories with this profile then use the default profile. The repositories' Git configuration stays as it is.", profile.DisplayName),
+                T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }
@@ -205,7 +205,7 @@ public sealed class ProfilesPage : UserControl, IThixGitPage
         try
         {
             ProfileService.Delete(profile.Id);
-            _message.Show($"„{profile.DisplayName}“ ist gelöscht.", InfoSeverity.Success);
+            _message.Show(F("„{0}“ ist gelöscht.", "“{0}” was deleted.", profile.DisplayName), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -226,49 +226,49 @@ public sealed class ProfileForm : UserControl
     private readonly TextBlock _subtitle = new();
     private readonly InfoBar _message = new();
     private readonly TabControl _tabs = new();
-    private readonly TextBox _displayName = FormFields.TextBox("z. B. Arbeit");
-    private readonly TextBox _userName = FormFields.TextBox("Vorname Nachname");
+    private readonly TextBox _displayName = FormFields.TextBox(T("z. B. Arbeit", "e.g. Work"));
+    private readonly TextBox _userName = FormFields.TextBox(T("Vorname Nachname", "First name Last name"));
     private readonly TextBox _email = FormFields.TextBox("name@example.com");
-    private readonly CheckBox _isDefault = FormFields.Check("Standardprofil – gilt, wo ein Repository kein eigenes wählt");
-    private readonly Button _fromGlobalButton = PageLayout.Button("download", "Aus globaler Git-Konfiguration übernehmen");
+    private readonly CheckBox _isDefault = FormFields.Check(T("Standardprofil – gilt, wo ein Repository kein eigenes wählt", "Default profile – applies where a repository doesn't choose its own"));
+    private readonly Button _fromGlobalButton = PageLayout.Button("download", T("Aus globaler Git-Konfiguration übernehmen", "Take from global Git configuration"));
     private readonly ComboBox _format = new() { MinWidth = 240 };
     private readonly TextBox _signingKey = new() { AcceptsReturn = false, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly MatFormField _signingKeyField;
-    private readonly Button _saveButton = PageLayout.Primary("save", "Speichern");
+    private readonly Button _saveButton = PageLayout.Primary("save", T("Speichern", "Save"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private GitProfile? _profile;
 
     public ProfileForm()
     {
         this.Use(BackgroundProperty, "Mat.Surface");
-        _displayName.Named("Anzeigename");
+        _displayName.Named(T("Anzeigename", "Display name"));
         _userName.Named("Name");
-        _email.Named("E-Mail");
-        _format.Named("Signierformat");
-        _signingKey.Named("Signierschlüssel");
+        _email.Named(T("E-Mail", "Email"));
+        _format.Named(T("Signierformat", "Signing format"));
+        _signingKey.Named(T("Signierschlüssel", "Signing key"));
         _signingKey.Use(TextBox.FontFamilyProperty, "Mat.Mono");
         _format.ItemsSource = Enum.GetValues<SigningFormat>().Select(Texts.SigningFormatName).ToList();
         _format.SelectionChanged += (_, _) => ShowSigning();
-        _signingKeyField = FormFields.Field("Signierschlüssel", _signingKey, nameof(ProfileInput.SigningKey));
+        _signingKeyField = FormFields.Field(T("Signierschlüssel", "Signing key"), _signingKey, nameof(ProfileInput.SigningKey));
         _fromGlobalButton.Click += async (_, _) => await FillFromGlobalAsync();
 
         var general = FormFields.Column(
-            FormFields.Field("Anzeigename", _displayName, nameof(ProfileInput.DisplayName), "So heißt das Profil in ThixGit."),
-            FormFields.Field("Name (user.name)", _userName, nameof(ProfileInput.UserName), "Steht als Autor in deinen Commits."),
-            FormFields.Field("E-Mail (user.email)", _email, nameof(ProfileInput.Email), "Die Hoster ordnen Commits über diese Adresse deinem Konto zu."),
-            FormFields.Field("Standard", _isDefault, nameof(ProfileInput.IsDefault)),
+            FormFields.Field(T("Anzeigename", "Display name"), _displayName, nameof(ProfileInput.DisplayName), T("So heißt das Profil in ThixGit.", "What the profile is called in ThixGit.")),
+            FormFields.Field(T("Name (user.name)", "Name (user.name)"), _userName, nameof(ProfileInput.UserName), T("Steht als Autor in deinen Commits.", "Shown as the author of your commits.")),
+            FormFields.Field(T("E-Mail (user.email)", "Email (user.email)"), _email, nameof(ProfileInput.Email), T("Die Hoster ordnen Commits über diese Adresse deinem Konto zu.", "Hosts match commits to your account by this address.")),
+            FormFields.Field(T("Standard", "Default"), _isDefault, nameof(ProfileInput.IsDefault)),
             new ActionBar { Margin = new Thickness(0, 4, 0, 0), Children = { _fromGlobalButton } });
         var signing = FormFields.Column(
-            FormFields.Field("Commits signieren", _format, nameof(ProfileInput.SigningFormat)),
+            FormFields.Field(T("Commits signieren", "Sign commits"), _format, nameof(ProfileInput.SigningFormat)),
             _signingKeyField);
-        _tabs.ItemsSource = new[] { PageLayout.Tab("Allgemein", general), PageLayout.Tab("Signieren", signing) };
+        _tabs.ItemsSource = new[] { PageLayout.Tab(T("Allgemein", "General"), general), PageLayout.Tab(T("Signieren", "Signing"), signing) };
 
         _saveButton.IsDefault = true;
         _saveButton.Click += (_, _) =>
         {
             if (Save() is { } saved)
             {
-                Closed?.Invoke(this, new FormResult($"„{saved.DisplayName}“ ist gespeichert.", saved.Id));
+                Closed?.Invoke(this, new FormResult(F("„{0}“ ist gespeichert.", "“{0}” was saved.", saved.DisplayName), saved.Id));
             }
         };
         var back = PageLayout.Back();
@@ -309,10 +309,10 @@ public sealed class ProfileForm : UserControl
         _message.Hide();
         FormErrors.ShowError(this, null, "");
         Fill(input);
-        _title.Text = profile is null ? "Neues Profil" : profile.DisplayName;
+        _title.Text = profile is null ? T("Neues Profil", "New profile") : profile.DisplayName;
         _subtitle.Text = profile is null
-            ? "Eine Git-Identität: Name und E-Mail deiner Commits, auf Wunsch mit Signatur."
-            : $"{profile.UserName} <{profile.Email}>{(profile.IsDefault ? " · Standardprofil" : "")} · {Texts.CloudState(profile.SyncState)}";
+            ? T("Eine Git-Identität: Name und E-Mail deiner Commits, auf Wunsch mit Signatur.", "A Git identity: name and email of your commits, with a signature if you like.")
+            : $"{profile.UserName} <{profile.Email}>{(profile.IsDefault ? T(" · Standardprofil", " · Default profile") : "")} · {Texts.CloudState(profile.SyncState)}";
         _deleteButton.IsVisible = profile is not null;
         _fromGlobalButton.IsVisible = profile is null;
         var locked = AccessPolicy.IsConfigurationLocked;
@@ -355,12 +355,12 @@ public sealed class ProfileForm : UserControl
         var input = await ProfileService.FromGlobalConfigAsync();
         if (input.UserName.Length == 0 && input.Email.Length == 0)
         {
-            _message.Show("In deiner globalen Git-Konfiguration stehen weder Name noch E-Mail.", InfoSeverity.Info);
+            _message.Show(T("In deiner globalen Git-Konfiguration stehen weder Name noch E-Mail.", "Your global Git configuration has neither a name nor an email."), InfoSeverity.Info);
             return;
         }
 
         Fill(input with { DisplayName = (_displayName.Text ?? "").Length > 0 ? _displayName.Text! : input.DisplayName, IsDefault = _isDefault.IsChecked == true || input.IsDefault });
-        _message.Show("Aus der globalen Git-Konfiguration übernommen – prüfen und speichern.", InfoSeverity.Success);
+        _message.Show(T("Aus der globalen Git-Konfiguration übernommen – prüfen und speichern.", "Taken from the global Git configuration – check and save."), InfoSeverity.Success);
     }
 
     private void Fill(ProfileInput input)
@@ -381,10 +381,10 @@ public sealed class ProfileForm : UserControl
         _signingKeyField.IsVisible = format != SigningFormat.None;
         (_signingKey.Watermark, _signingKeyField.Hint) = format switch
         {
-            SigningFormat.Ssh => ("ssh-ed25519 AAAA… oder ~/.ssh/id_ed25519.pub",
-                "Dein öffentlicher SSH-Schlüssel oder der Pfad zur .pub-Datei (user.signingkey). Nie der private Schlüssel."),
-            _ => ("z. B. 3AA5C34371567BD2",
-                "Die Schlüssel-ID deines GPG-Schlüssels (gpg --list-secret-keys --keyid-format=long). Der Schlüssel selbst bleibt in GPG."),
+            SigningFormat.Ssh => (T("ssh-ed25519 AAAA… oder ~/.ssh/id_ed25519.pub", "ssh-ed25519 AAAA… or ~/.ssh/id_ed25519.pub"),
+                T("Dein öffentlicher SSH-Schlüssel oder der Pfad zur .pub-Datei (user.signingkey). Nie der private Schlüssel.", "Your public SSH key or the path to the .pub file (user.signingkey). Never the private key.")),
+            _ => (T("z. B. 3AA5C34371567BD2", "e.g. 3AA5C34371567BD2"),
+                T("Die Schlüssel-ID deines GPG-Schlüssels (gpg --list-secret-keys --keyid-format=long). Der Schlüssel selbst bleibt in GPG.", "The key ID of your GPG key (gpg --list-secret-keys --keyid-format=long). The key itself stays in GPG.")),
         };
     }
 
@@ -395,8 +395,8 @@ public sealed class ProfileForm : UserControl
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Profil löschen?",
-                $"„{profile.DisplayName}“ wird gelöscht – auf allen deinen Computern. Repositories mit diesem Profil nehmen danach das Standardprofil.", "Löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Profil löschen?", "Delete profile?"),
+                F("„{0}“ wird gelöscht – auf allen deinen Computern. Repositories mit diesem Profil nehmen danach das Standardprofil.", "“{0}” will be deleted – on all your computers. Repositories with this profile then use the default profile.", profile.DisplayName), T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }
@@ -404,7 +404,7 @@ public sealed class ProfileForm : UserControl
         try
         {
             ProfileService.Delete(profile.Id);
-            Closed?.Invoke(this, new FormResult($"„{profile.DisplayName}“ ist gelöscht.", null));
+            Closed?.Invoke(this, new FormResult(F("„{0}“ ist gelöscht.", "“{0}” was deleted.", profile.DisplayName), null));
         }
         catch (BusinessException exception)
         {

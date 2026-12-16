@@ -29,7 +29,7 @@ public static partial class MinGitInstaller
         var suffix = architecture == Architecture.Arm64 ? "-arm64.zip" : "-64-bit.zip";
         if (!root.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
         {
-            throw new BusinessException("Die Release-Daten von Git für Windows enthalten keine Dateien.");
+            throw new BusinessException(T("Die Release-Daten von Git für Windows enthalten keine Dateien.", "The release data of Git for Windows contain no files."));
         }
 
         foreach (var asset in assets.EnumerateArray())
@@ -46,18 +46,18 @@ public static partial class MinGitInstaller
             var hash = HashFromBody(body, name) ?? HashFromDigest(asset);
             if (hash is null)
             {
-                throw new BusinessException($"Für {name} gibt es keine Prüfsumme (SHA-256): ThixGit installiert es so nicht.");
+                throw new BusinessException(F("Für {0} gibt es keine Prüfsumme (SHA-256): ThixGit installiert es so nicht.", "There is no checksum (SHA-256) for {0}: ThixGit does not install it like this.", name));
             }
 
             if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             {
-                throw new BusinessException($"Die Adresse von {name} ist keine sichere Adresse (https).");
+                throw new BusinessException(F("Die Adresse von {0} ist keine sichere Adresse (https).", "The address of {0} is not a secure address (https).", name));
             }
 
             return new MinGitRelease(version, name, url, hash.ToLowerInvariant(), size);
         }
 
-        throw new BusinessException($"Im neuesten Release von Git für Windows gibt es kein MinGit für {(architecture == Architecture.Arm64 ? "ARM64" : "64 Bit")}.");
+        throw new BusinessException(F("Im neuesten Release von Git für Windows gibt es kein MinGit für {0}.", "The latest release of Git for Windows has no MinGit for {0}.", architecture == Architecture.Arm64 ? "ARM64" : T("64 Bit", "64-bit")));
     }
 
     /// <summary>The hash from the release notes' table "MinGit-2.47.1-64-bit.zip | 0123…" (null when it is not listed).</summary>
@@ -92,13 +92,13 @@ public static partial class MinGitInstaller
     public static async Task<MinGitRelease> InstallAsync(IProgress<GitProgress>? progress, CancellationToken cancellationToken = default)
     {
         using var client = CreateClient();
-        progress?.Report(new GitProgress("Suchen", null, "Neuestes Git für Windows suchen …"));
+        progress?.Report(new GitProgress(T("Suchen", "Searching"), null, T("Neuestes Git für Windows suchen …", "Looking for the latest Git for Windows …")));
         using var request = new HttpRequestMessage(HttpMethod.Get, LatestReleaseUrl);
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
         using var response = await client.SendAsync(request, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            throw new BusinessException($"GitHub hat die Release-Daten von Git für Windows nicht geliefert (HTTP {(int)response.StatusCode}).");
+            throw new BusinessException(F("GitHub hat die Release-Daten von Git für Windows nicht geliefert (HTTP {0}).", "GitHub did not deliver the release data of Git for Windows (HTTP {0}).", (int)response.StatusCode));
         }
 
         var release = PickRelease(await response.Content.ReadAsStringAsync(cancellationToken), RuntimeInformation.OSArchitecture);
@@ -107,19 +107,19 @@ public static partial class MinGitInstaller
         try
         {
             await DownloadAsync(client, release, zip, progress, cancellationToken);
-            progress?.Report(new GitProgress("Prüfen", null, "Prüfsumme prüfen …"));
+            progress?.Report(new GitProgress(T("Prüfen", "Checking"), null, T("Prüfsumme prüfen …", "Checking the checksum …")));
             await using (var stream = File.OpenRead(zip))
             {
                 var actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, cancellationToken));
                 if (actual != release.Sha256)
                 {
-                    throw new BusinessException($"Die Prüfsumme von {release.AssetName} stimmt nicht: Die Datei wurde nicht installiert.");
+                    throw new BusinessException(F("Die Prüfsumme von {0} stimmt nicht: Die Datei wurde nicht installiert.", "The checksum of {0} does not match: the file was not installed.", release.AssetName));
                 }
             }
 
-            progress?.Report(new GitProgress("Entpacken", null, $"{release.AssetName} entpacken …"));
+            progress?.Report(new GitProgress(T("Entpacken", "Extracting"), null, F("{0} entpacken …", "Extracting {0} …", release.AssetName)));
             Extract(zip, GitLocator.MinGitFolder);
-            progress?.Report(new GitProgress("Fertig", 100, $"Git {release.Version} ist installiert."));
+            progress?.Report(new GitProgress(T("Fertig", "Done"), 100, F("Git {0} ist installiert.", "Git {0} is installed.", release.Version)));
             Log.Info($"MinGit {release.Version} installed to {GitLocator.MinGitFolder}");
             return release;
         }
@@ -152,7 +152,7 @@ public static partial class MinGitInstaller
         using var response = await client.GetAsync(release.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            throw new BusinessException($"{release.AssetName} konnte nicht geladen werden (HTTP {(int)response.StatusCode}).");
+            throw new BusinessException(F("{0} konnte nicht geladen werden (HTTP {1}).", "{0} could not be downloaded (HTTP {1}).", release.AssetName, (int)response.StatusCode));
         }
 
         var total = response.Content.Headers.ContentLength ?? release.Size;
@@ -170,7 +170,7 @@ public static partial class MinGitInstaller
             if (percent != lastPercent)
             {
                 lastPercent = percent;
-                progress?.Report(new GitProgress("Herunterladen", percent, $"{release.AssetName}: {done / 1048576.0:0.0} MB"));
+                progress?.Report(new GitProgress(T("Herunterladen", "Downloading"), percent, $"{release.AssetName}: {done / 1048576.0:0.0} MB"));
             }
         }
     }

@@ -7,31 +7,31 @@
   <Border Background="{DynamicResource Mat.Surface}">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="28,22,28,28" MaxWidth="820" HorizontalAlignment="Left">
-        <TextBlock Text="Einstellungen" Theme="{StaticResource MatText.PageTitle}" />
+        <TextBlock Text="{mat:T 'Einstellungen', 'Settings'}" Theme="{StaticResource MatText.PageTitle}" />
         <TextBlock x:Name="PolicyNote" Theme="{StaticResource MatText.Muted}" Margin="0,4,0,0" IsVisible="False"
-                   Text="Von deiner Organisation festgelegt: was eine Richtlinie bestimmt, ist hier ausgeschaltet." />
+                   Text="{mat:T 'Von deiner Organisation festgelegt: was eine Richtlinie bestimmt, ist hier ausgeschaltet.', 'Set by your organization: what a policy decides is turned off here.'}" />
         <controls:InfoBar x:Name="PageMessage" Margin="0,14,0,0" />
 
         <TabControl x:Name="Tabs" Margin="0,12,0,0">
           <!-- ===== General ===== -->
-          <TabItem x:Name="GeneralTabItem" Header="Allgemein">
+          <TabItem x:Name="GeneralTabItem" Header="{mat:T 'Allgemein', 'General'}">
             <StackPanel>
-              <mat:MatSettingRow Title="Bei der Anmeldung starten" Description="ThixGit startet unsichtbar im Infobereich / in der Menüleiste und ist sofort da, wenn du es brauchst.">
-                <ToggleSwitch x:Name="AutostartSwitch" OnContent="" OffContent="" AutomationProperties.Name="Bei der Anmeldung starten" />
+              <mat:MatSettingRow Title="{mat:T 'Bei der Anmeldung starten', 'Start at sign-in'}" Description="{mat:T 'ThixGit startet unsichtbar im Infobereich / in der Menüleiste und ist sofort da, wenn du es brauchst.', 'ThixGit starts hidden in the notification area / menu bar and is there right away when you need it.'}">
+                <ToggleSwitch x:Name="AutostartSwitch" OnContent="" OffContent="" AutomationProperties.Name="{mat:T 'Bei der Anmeldung starten', 'Start at sign-in'}" />
               </mat:MatSettingRow>
               <!-- "Anwendung ins Tray minimieren" (TrayBehavior: its description says what it does on this system) -->
-              <mat:MatSettingRow x:Name="TrayRow" Title="Anwendung ins Tray minimieren">
-                <ToggleSwitch x:Name="TraySwitch" OnContent="" OffContent="" AutomationProperties.Name="Anwendung ins Tray minimieren" />
+              <mat:MatSettingRow x:Name="TrayRow" Title="{mat:T 'Anwendung ins Tray minimieren', 'Minimize to tray'}">
+                <ToggleSwitch x:Name="TraySwitch" OnContent="" OffContent="" AutomationProperties.Name="{mat:T 'Anwendung ins Tray minimieren', 'Minimize to tray'}" />
               </mat:MatSettingRow>
               <!-- Where "Klonen" and "Neues Repository" put new repositories -->
-              <mat:MatSettingRow Title="Ordner für neue Repositories" x:Name="CloneFolderRow" BorderThickness="0"
-                                 Description="Hierhin klont ThixGit und legt neue Repositories an – jedes in einem eigenen Unterordner.">
+              <mat:MatSettingRow Title="{mat:T 'Ordner für neue Repositories', 'Folder for new repositories'}" x:Name="CloneFolderRow" BorderThickness="0"
+                                 Description="{mat:T 'Hierhin klont ThixGit und legt neue Repositories an – jedes in einem eigenen Unterordner.', 'ThixGit clones and creates new repositories here – each in a subfolder of its own.'}">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <mat:MatFormField controls:FormErrors.Field="CloneFolder" Margin="0" MinWidth="300">
-                    <TextBox x:Name="CloneFolderBox" AutomationProperties.Name="Ordner für neue Repositories" />
+                    <TextBox x:Name="CloneFolderBox" AutomationProperties.Name="{mat:T 'Ordner für neue Repositories', 'Folder for new repositories'}" />
                   </mat:MatFormField>
-                  <Button x:Name="PickCloneFolderButton" Click="OnPickCloneFolderClick" VerticalAlignment="Top" AutomationProperties.Name="Ordner wählen">
-                    <controls:IconLabel Icon="folder-open" Text="Auswählen …" />
+                  <Button x:Name="PickCloneFolderButton" Click="OnPickCloneFolderClick" VerticalAlignment="Top" AutomationProperties.Name="{mat:T 'Ordner wählen', 'Choose folder'}">
+                    <controls:IconLabel Icon="folder-open" Text="{mat:T 'Auswählen …', 'Choose …'}" />
                   </Button>
                 </StackPanel>
               </mat:MatSettingRow>
@@ -60,89 +60,89 @@
                 <TextBlock x:Name="GitInstallText" Theme="{StaticResource MatText.Muted}" />
               </StackPanel>
 
-              <mat:MatSettingRow Title="Git-Programm" Description="Leer: ThixGit sucht Git selbst (PATH, die üblichen Orte, das eigene MinGit).">
+              <mat:MatSettingRow Title="{mat:T 'Git-Programm', 'Git program'}" Description="{mat:T 'Leer: ThixGit sucht Git selbst (PATH, die üblichen Orte, das eigene MinGit).', 'Empty: ThixGit finds Git itself (PATH, the usual places, its own MinGit).'}">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <mat:MatFormField controls:FormErrors.Field="GitPath" Margin="0" MinWidth="260">
-                    <TextBox x:Name="GitPathBox" Watermark="Automatisch" AutomationProperties.Name="Git-Programm" />
+                    <TextBox x:Name="GitPathBox" Watermark="{mat:T 'Automatisch', 'Automatically'}" AutomationProperties.Name="{mat:T 'Git-Programm', 'Git program'}" />
                   </mat:MatFormField>
                   <Button x:Name="LocateGitButton" Click="OnLocateGitClick" VerticalAlignment="Top">
-                    <controls:IconLabel Icon="search" Text="Suchen" />
+                    <controls:IconLabel Icon="search" Text="{mat:T 'Suchen', 'Search'}" />
                   </Button>
                 </StackPanel>
               </mat:MatSettingRow>
-              <mat:MatSettingRow x:Name="InstallGitRow" Title="Git installieren">
+              <mat:MatSettingRow x:Name="InstallGitRow" Title="{mat:T 'Git installieren', 'Install Git'}">
                 <Button x:Name="InstallGitButton" Click="OnInstallGitClick">
-                  <controls:IconLabel x:Name="InstallGitLabel" Icon="download" Text="MinGit herunterladen" />
+                  <controls:IconLabel x:Name="InstallGitLabel" Icon="download" Text="{mat:T 'MinGit herunterladen', 'Download MinGit'}" />
                 </Button>
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Automatisch abrufen" Description="Das geöffnete Repository und die zuletzt benutzten (bis zu drei) holen im Hintergrund, was neu ist (fetch); neue Commits auf deinem Upstream meldet ThixGit.">
-                <ComboBox x:Name="AutoFetchChoice" MinWidth="190" AutomationProperties.Name="Automatisch abrufen" />
+              <mat:MatSettingRow Title="{mat:T 'Automatisch abrufen', 'Fetch automatically'}" Description="{mat:T 'Das geöffnete Repository und die zuletzt benutzten (bis zu drei) holen im Hintergrund, was neu ist (fetch); neue Commits auf deinem Upstream meldet ThixGit.', 'The open repository and the ones used last (up to three) fetch what is new in the background; ThixGit tells you about new commits on your upstream.'}">
+                <ComboBox x:Name="AutoFetchChoice" MinWidth="190" AutomationProperties.Name="{mat:T 'Automatisch abrufen', 'Fetch automatically'}" />
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Pull" Description="Was „Pull“ tut, wenn der Branch und sein Upstream auseinanderlaufen.">
+              <mat:MatSettingRow Title="Pull" Description="{mat:T 'Was „Pull“ tut, wenn der Branch und sein Upstream auseinanderlaufen.', 'What “Pull” does when the branch and its upstream have diverged.'}">
                 <ComboBox x:Name="PullModeChoice" MinWidth="190" AutomationProperties.Name="Pull">
                   <ComboBoxItem Content="Merge" />
                   <ComboBoxItem Content="Rebase" />
-                  <ComboBoxItem Content="Nur Fast-Forward" />
+                  <ComboBoxItem Content="{mat:T 'Nur Fast-Forward', 'Fast-forward only'}" />
                 </ComboBox>
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Beim Abrufen aufräumen" Description="Remote-Branches, die es auf dem Server nicht mehr gibt, verschwinden auch hier (--prune).">
-                <ToggleSwitch x:Name="PruneSwitch" OnContent="" OffContent="" AutomationProperties.Name="Beim Abrufen aufräumen" />
+              <mat:MatSettingRow Title="{mat:T 'Beim Abrufen aufräumen', 'Prune when fetching'}" Description="{mat:T 'Remote-Branches, die es auf dem Server nicht mehr gibt, verschwinden auch hier (--prune).', 'Remote branches that no longer exist on the server disappear here too (--prune).'}">
+                <ToggleSwitch x:Name="PruneSwitch" OnContent="" OffContent="" AutomationProperties.Name="{mat:T 'Beim Abrufen aufräumen', 'Prune when fetching'}" />
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Erster Branch neuer Repositories" BorderThickness="0" Description="Mit diesem Branch beginnt „Neues Repository …“.">
+              <mat:MatSettingRow Title="{mat:T 'Erster Branch neuer Repositories', 'First branch of new repositories'}" BorderThickness="0" Description="{mat:T 'Mit diesem Branch beginnt „Neues Repository …“.', '“New repository …” starts with this branch.'}">
                 <mat:MatFormField controls:FormErrors.Field="DefaultBranchName" Margin="0" MinWidth="190">
-                  <TextBox x:Name="DefaultBranchBox" Watermark="main" AutomationProperties.Name="Erster Branch neuer Repositories" />
+                  <TextBox x:Name="DefaultBranchBox" Watermark="main" AutomationProperties.Name="{mat:T 'Erster Branch neuer Repositories', 'First branch of new repositories'}" />
                 </mat:MatFormField>
               </mat:MatSettingRow>
             </StackPanel>
           </TabItem>
 
           <!-- ===== Appearance ===== -->
-          <TabItem x:Name="AppearanceTabItem" Header="Darstellung">
+          <TabItem x:Name="AppearanceTabItem" Header="{mat:T 'Darstellung', 'Display'}">
             <StackPanel>
-              <mat:MatSettingRow Title="Erscheinungsbild">
-                <ComboBox x:Name="ThemeChoice" MinWidth="190" AutomationProperties.Name="Erscheinungsbild">
-                  <ComboBoxItem Content="Wie das System" />
-                  <ComboBoxItem Content="Hell" />
-                  <ComboBoxItem Content="Dunkel" />
+              <mat:MatSettingRow Title="{mat:T 'Erscheinungsbild', 'Appearance'}">
+                <ComboBox x:Name="ThemeChoice" MinWidth="190" AutomationProperties.Name="{mat:T 'Erscheinungsbild', 'Appearance'}">
+                  <ComboBoxItem Content="{mat:T 'Wie das System', 'Like the system'}" />
+                  <ComboBoxItem Content="{mat:T 'Hell', 'Light'}" />
+                  <ComboBoxItem Content="{mat:T 'Dunkel', 'Dark'}" />
                 </ComboBox>
               </mat:MatSettingRow>
               <mat:MatLanguageRow x:Name="LanguageRow" />
-              <mat:MatSettingRow Title="Datumsangaben" Description="Im Graphen und in den Details: „vor 3 Std.“ oder „14.12.2026, 09:14“.">
-                <ComboBox x:Name="DatesChoice" MinWidth="190" AutomationProperties.Name="Datumsangaben">
-                  <ComboBoxItem Content="Relativ" />
-                  <ComboBoxItem Content="Absolut" />
+              <mat:MatSettingRow Title="{mat:T 'Datumsangaben', 'Dates'}" Description="{mat:T 'Im Graphen und in den Details: „vor 3 Std.“ oder „14.12.2026, 09:14“.', 'In the graph and in the details: “3 hr ago” or the date and time.'}">
+                <ComboBox x:Name="DatesChoice" MinWidth="190" AutomationProperties.Name="{mat:T 'Datumsangaben', 'Dates'}">
+                  <ComboBoxItem Content="{mat:T 'Relativ', 'Relative'}" />
+                  <ComboBoxItem Content="{mat:T 'Absolut', 'Absolute'}" />
                 </ComboBox>
               </mat:MatSettingRow>
 
-              <TextBlock Text="Commit-Graph" Theme="{StaticResource MatText.SectionTitle}" Margin="0,22,0,4" />
-              <mat:MatSettingRow Title="Remote-Branches zeigen" Description="Die Branches der Remotes (origin/main …) mit ihren Commits.">
-                <ToggleSwitch x:Name="ShowRemotesSwitch" OnContent="" OffContent="" AutomationProperties.Name="Remote-Branches zeigen" />
+              <TextBlock Text="{mat:T 'Commit-Graph', 'Commit graph'}" Theme="{StaticResource MatText.SectionTitle}" Margin="0,22,0,4" />
+              <mat:MatSettingRow Title="{mat:T 'Remote-Branches zeigen', 'Show remote branches'}" Description="{mat:T 'Die Branches der Remotes (origin/main …) mit ihren Commits.', 'The branches of the remotes (origin/main …) with their commits.'}">
+                <ToggleSwitch x:Name="ShowRemotesSwitch" OnContent="" OffContent="" AutomationProperties.Name="{mat:T 'Remote-Branches zeigen', 'Show remote branches'}" />
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Tags zeigen">
-                <ToggleSwitch x:Name="ShowTagsSwitch" OnContent="" OffContent="" AutomationProperties.Name="Tags zeigen" />
+              <mat:MatSettingRow Title="{mat:T 'Tags zeigen', 'Show tags'}">
+                <ToggleSwitch x:Name="ShowTagsSwitch" OnContent="" OffContent="" AutomationProperties.Name="{mat:T 'Tags zeigen', 'Show tags'}" />
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Stashes zeigen" BorderThickness="0">
-                <ToggleSwitch x:Name="ShowStashesSwitch" OnContent="" OffContent="" AutomationProperties.Name="Stashes zeigen" />
+              <mat:MatSettingRow Title="{mat:T 'Stashes zeigen', 'Show stashes'}" BorderThickness="0">
+                <ToggleSwitch x:Name="ShowStashesSwitch" OnContent="" OffContent="" AutomationProperties.Name="{mat:T 'Stashes zeigen', 'Show stashes'}" />
               </mat:MatSettingRow>
 
               <TextBlock Text="Diff" Theme="{StaticResource MatText.SectionTitle}" Margin="0,22,0,4" />
-              <mat:MatSettingRow Title="Ansicht" Description="Wie ein Diff sich öffnet – umschalten lässt es sich jederzeit.">
-                <ComboBox x:Name="DiffLayoutChoice" MinWidth="190" AutomationProperties.Name="Diff-Ansicht">
-                  <ComboBoxItem Content="Einheitlich" />
-                  <ComboBoxItem Content="Nebeneinander" />
+              <mat:MatSettingRow Title="{mat:T 'Ansicht', 'View'}" Description="{mat:T 'Wie ein Diff sich öffnet – umschalten lässt es sich jederzeit.', 'How a diff opens – you can switch it at any time.'}">
+                <ComboBox x:Name="DiffLayoutChoice" MinWidth="190" AutomationProperties.Name="{mat:T 'Diff-Ansicht', 'Diff view'}">
+                  <ComboBoxItem Content="{mat:T 'Einheitlich', 'Unified'}" />
+                  <ComboBoxItem Content="{mat:T 'Nebeneinander', 'Side by side'}" />
                 </ComboBox>
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Kontextzeilen" Description="Unveränderte Zeilen um jede Änderung.">
+              <mat:MatSettingRow Title="{mat:T 'Kontextzeilen', 'Context lines'}" Description="{mat:T 'Unveränderte Zeilen um jede Änderung.', 'Unchanged lines around each change.'}">
                 <mat:MatFormField controls:FormErrors.Field="DiffContextLines" Margin="0">
-                  <NumericUpDown x:Name="ContextLinesBox" Minimum="0" Maximum="50" Increment="1" FormatString="0" MinWidth="140" AutomationProperties.Name="Kontextzeilen" />
+                  <NumericUpDown x:Name="ContextLinesBox" Minimum="0" Maximum="50" Increment="1" FormatString="0" MinWidth="140" AutomationProperties.Name="{mat:T 'Kontextzeilen', 'Context lines'}" />
                 </mat:MatFormField>
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Leerzeichen ignorieren" Description="Änderungen, die nur Leerzeichen und Einrückung betreffen, fallen weg.">
-                <ToggleSwitch x:Name="IgnoreWhitespaceSwitch" OnContent="" OffContent="" AutomationProperties.Name="Leerzeichen ignorieren" />
+              <mat:MatSettingRow Title="{mat:T 'Leerzeichen ignorieren', 'Ignore whitespace'}" Description="{mat:T 'Änderungen, die nur Leerzeichen und Einrückung betreffen, fallen weg.', 'Changes that only affect spaces and indentation are left out.'}">
+                <ToggleSwitch x:Name="IgnoreWhitespaceSwitch" OnContent="" OffContent="" AutomationProperties.Name="{mat:T 'Leerzeichen ignorieren', 'Ignore whitespace'}" />
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Tabulatorbreite" BorderThickness="0" Description="So viele Zeichen breit ist ein Tabulator im Diff.">
+              <mat:MatSettingRow Title="{mat:T 'Tabulatorbreite', 'Tab width'}" BorderThickness="0" Description="{mat:T 'So viele Zeichen breit ist ein Tabulator im Diff.', 'How many characters wide a tab is in the diff.'}">
                 <mat:MatFormField controls:FormErrors.Field="DiffTabWidth" Margin="0">
-                  <NumericUpDown x:Name="TabWidthBox" Minimum="1" Maximum="16" Increment="1" FormatString="0" MinWidth="140" AutomationProperties.Name="Tabulatorbreite" />
+                  <NumericUpDown x:Name="TabWidthBox" Minimum="1" Maximum="16" Increment="1" FormatString="0" MinWidth="140" AutomationProperties.Name="{mat:T 'Tabulatorbreite', 'Tab width'}" />
                 </mat:MatFormField>
               </mat:MatSettingRow>
             </StackPanel>
@@ -152,28 +152,28 @@
           <TabItem x:Name="CloudTabItem" Header="Cloud">
             <StackPanel>
               <TextBlock Theme="{StaticResource MatText.Muted}" Margin="0,0,0,16"
-                         TextWrapping="Wrap" Text="Mit MatCloud hat jeder deiner Computer dieselbe Repository-Liste, dieselben Profile und Konten. Inhalte der Repositories und Tokens bleiben auf dem Computer." />
+                         TextWrapping="Wrap" Text="{mat:T 'Mit MatCloud hat jeder deiner Computer dieselbe Repository-Liste, dieselben Profile und Konten. Inhalte der Repositories und Tokens bleiben auf dem Computer.', 'With MatCloud, each of your computers has the same repository list, the same profiles and accounts. The contents of the repositories and tokens stay on the computer.'}" />
               <controls:InfoBar x:Name="CloudMessage" />
 
               <!-- Not connected: sign in, in the browser (every account, also MatIdentity) or with user name and password -->
               <StackPanel x:Name="CloudLogin" MaxWidth="520" HorizontalAlignment="Left">
-                <mat:MatFormField Label="Adresse der Cloud" controls:FormErrors.Field="ServerUrl" Hint="Die Adresse deiner MatCloud, z. B. https://cloud.example.com">
+                <mat:MatFormField Label="{mat:T 'Adresse der Cloud', 'Cloud address'}" controls:FormErrors.Field="ServerUrl" Hint="{mat:T 'Die Adresse deiner MatCloud, z. B. https://cloud.example.com', 'The address of your MatCloud, e.g. https://cloud.example.com'}">
                   <TextBox x:Name="ServerUrlBox" Watermark="https://" />
                 </mat:MatFormField>
-                <mat:MatFormField Label="Name dieses Geräts" controls:FormErrors.Field="DeviceName" Hint="So erscheint dieser Computer in der MatCloud unter „Geräte“.">
+                <mat:MatFormField Label="{mat:T 'Name dieses Geräts', 'Name of this device'}" controls:FormErrors.Field="DeviceName" Hint="{mat:T 'So erscheint dieser Computer in der MatCloud unter „Geräte“.', 'This is how this computer appears in MatCloud under “Devices”.'}">
                   <TextBox x:Name="DeviceNameBox" />
                 </mat:MatFormField>
 
                 <!-- The first way: in the browser -->
                 <StackPanel x:Name="BrowserSignIn" Margin="0,6,0,0">
                   <TextBlock Theme="{StaticResource MatText.Muted}" Margin="0,0,0,12"
-                             Text="Die Anmeldung öffnet sich im Browser: Melde dich dort an – mit deinem Konto der MatCloud oder über MatIdentity – und bestätige den Code, den ThixGit dir zeigt." />
+                             Text="{mat:T 'Die Anmeldung öffnet sich im Browser: Melde dich dort an – mit deinem Konto der MatCloud oder über MatIdentity – und bestätige den Code, den ThixGit dir zeigt.', 'Sign-in opens in the browser: sign in there – with your MatCloud account or through MatIdentity – and confirm the code ThixGit shows you.'}" />
                   <controls:ActionBar>
                     <Button x:Name="BrowserConnectButton" Theme="{StaticResource MatButton.Primary}" Click="OnBrowserConnectClick" IsDefault="True">
-                      <controls:IconLabel Icon="globe" Text="Im Browser anmelden" />
+                      <controls:IconLabel Icon="globe" Text="{mat:T 'Im Browser anmelden', 'Sign in in the browser'}" />
                     </Button>
                     <Button x:Name="ShowPasswordSignInButton" Click="OnShowPasswordSignInClick">
-                      <controls:IconLabel Icon="key" Text="Mit Benutzername und Passwort" />
+                      <controls:IconLabel Icon="key" Text="{mat:T 'Mit Benutzername und Passwort', 'With user name and password'}" />
                     </Button>
                   </controls:ActionBar>
                 </StackPanel>
@@ -181,18 +181,18 @@
                 <!-- Waiting for the browser: the code to compare -->
                 <Border x:Name="BrowserCode" Theme="{StaticResource MatCard}" IsVisible="False" Margin="0,6,0,0">
                   <StackPanel Spacing="10">
-                    <TextBlock Text="Dein Code" Theme="{StaticResource MatText.Muted}" />
+                    <TextBlock Text="{mat:T 'Dein Code', 'Your code'}" Theme="{StaticResource MatText.Muted}" />
                     <SelectableTextBlock x:Name="BrowserCodeText" FontFamily="{DynamicResource Mat.Mono}" FontSize="{DynamicResource Mat.FontSize3xl}"
                                          FontWeight="SemiBold" LetterSpacing="3" Foreground="{DynamicResource Mat.AccentText}" AutomationProperties.Name="Code" />
-                    <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="Bestätige den Code im Browser." />
+                    <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{mat:T 'Bestätige den Code im Browser.', 'Confirm the code in the browser.'}" />
                     <TextBlock x:Name="BrowserCodeHint" Theme="{StaticResource MatText.Muted}"
-                               Text="Melde dich auf der Seite der MatCloud an und prüfe, dass dort derselbe Code steht. ThixGit verbindet sich, sobald du bestätigt hast." />
+                               Text="{mat:T 'Melde dich auf der Seite der MatCloud an und prüfe, dass dort derselbe Code steht. ThixGit verbindet sich, sobald du bestätigt hast.', 'Sign in on the MatCloud page and check that it shows the same code. ThixGit connects as soon as you have confirmed.'}" />
                     <controls:ActionBar Margin="0,4,0,0">
                       <Button x:Name="OpenLinkButton" Click="OnOpenLinkClick">
-                        <controls:IconLabel Icon="external" Text="Seite erneut öffnen" />
+                        <controls:IconLabel Icon="external" Text="{mat:T 'Seite erneut öffnen', 'Open page again'}" />
                       </Button>
                       <Button x:Name="CancelLinkButton" Click="OnCancelLinkClick">
-                        <controls:IconLabel Icon="x" Text="Abbrechen" />
+                        <controls:IconLabel Icon="x" Text="{mat:T 'Abbrechen', 'Cancel'}" />
                       </Button>
                     </controls:ActionBar>
                   </StackPanel>
@@ -200,18 +200,18 @@
 
                 <!-- The second way: user name and password of a local account -->
                 <StackPanel x:Name="PasswordSignIn" IsVisible="False" Margin="0,6,0,0">
-                  <mat:MatFormField Label="Benutzername" controls:FormErrors.Field="UserName">
+                  <mat:MatFormField Label="{mat:T 'Benutzername', 'User name'}" controls:FormErrors.Field="UserName">
                     <TextBox x:Name="UserNameBox" />
                   </mat:MatFormField>
-                  <mat:MatFormField Label="Passwort" controls:FormErrors.Field="Password" Hint="Wird nur für die Anmeldung gebraucht und nicht gespeichert.">
+                  <mat:MatFormField Label="{mat:T 'Passwort', 'Password'}" controls:FormErrors.Field="Password" Hint="{mat:T 'Wird nur für die Anmeldung gebraucht und nicht gespeichert.', 'Only needed to sign in, never saved.'}">
                     <TextBox x:Name="PasswordBox" PasswordChar="●" />
                   </mat:MatFormField>
                   <controls:ActionBar Margin="0,6,0,0">
                     <Button x:Name="ConnectButton" Theme="{StaticResource MatButton.Primary}" Click="OnConnectClick">
-                      <controls:IconLabel Icon="login" Text="Anmelden" />
+                      <controls:IconLabel Icon="login" Text="{mat:T 'Anmelden', 'Sign in'}" />
                     </Button>
                     <Button x:Name="ShowBrowserSignInButton" Click="OnShowBrowserSignInClick">
-                      <controls:IconLabel Icon="globe" Text="Im Browser anmelden" />
+                      <controls:IconLabel Icon="globe" Text="{mat:T 'Im Browser anmelden', 'Sign in in the browser'}" />
                     </Button>
                   </controls:ActionBar>
                 </StackPanel>
@@ -223,25 +223,25 @@
                   <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
                     <TextBlock Text="Cloud" Theme="{StaticResource MatText.Muted}" Margin="0,4,24,4" />
                     <SelectableTextBlock Grid.Column="1" x:Name="CloudServerText" Margin="0,4" />
-                    <TextBlock Grid.Row="1" Text="Konto" Theme="{StaticResource MatText.Muted}" Margin="0,4,24,4" />
+                    <TextBlock Grid.Row="1" Text="{mat:T 'Konto', 'Account'}" Theme="{StaticResource MatText.Muted}" Margin="0,4,24,4" />
                     <TextBlock Grid.Row="1" Grid.Column="1" x:Name="CloudAccountText" Margin="0,4" />
-                    <TextBlock Grid.Row="2" Text="Dieses Gerät" Theme="{StaticResource MatText.Muted}" Margin="0,4,24,4" />
+                    <TextBlock Grid.Row="2" Text="{mat:T 'Dieses Gerät', 'This device'}" Theme="{StaticResource MatText.Muted}" Margin="0,4,24,4" />
                     <TextBlock Grid.Row="2" Grid.Column="1" x:Name="CloudDeviceText" Margin="0,4" />
-                    <TextBlock Grid.Row="3" Text="Status" Theme="{StaticResource MatText.Muted}" Margin="0,4,24,4" />
+                    <TextBlock Grid.Row="3" Text="{mat:T 'Status', 'Status'}" Theme="{StaticResource MatText.Muted}" Margin="0,4,24,4" />
                     <TextBlock Grid.Row="3" Grid.Column="1" x:Name="CloudStateText" Margin="0,4" TextWrapping="Wrap" />
-                    <TextBlock Grid.Row="4" Text="Zuletzt" Theme="{StaticResource MatText.Muted}" Margin="0,4,24,4" />
+                    <TextBlock Grid.Row="4" Text="{mat:T 'Zuletzt', 'Last synced'}" Theme="{StaticResource MatText.Muted}" Margin="0,4,24,4" />
                     <TextBlock Grid.Row="4" Grid.Column="1" x:Name="CloudLastSyncText" Margin="0,4" />
                   </Grid>
                 </Border>
                 <controls:ActionBar>
                   <Button Theme="{StaticResource MatButton.Primary}" Click="OnSyncNowClick">
-                    <controls:IconLabel Icon="refresh" Text="Jetzt synchronisieren" />
+                    <controls:IconLabel Icon="refresh" Text="{mat:T 'Jetzt synchronisieren', 'Sync now'}" />
                   </Button>
                   <Button Click="OnOpenCloudClick">
-                    <controls:IconLabel Icon="external" Text="Im Browser öffnen" />
+                    <controls:IconLabel Icon="external" Text="{mat:T 'Im Browser öffnen', 'Open in browser'}" />
                   </Button>
                   <Button x:Name="DisconnectButton" Theme="{StaticResource MatButton.Danger}" controls:ActionBar.Separated="True" Click="OnDisconnectClick">
-                    <controls:IconLabel Icon="logout" Text="Abmelden" />
+                    <controls:IconLabel Icon="logout" Text="{mat:T 'Abmelden', 'Sign out'}" />
                   </Button>
                 </controls:ActionBar>
               </StackPanel>
@@ -253,11 +253,11 @@
             <StackPanel>
               <Border Theme="{StaticResource MatCard}" MaxWidth="560" HorizontalAlignment="Left" Margin="0,0,0,14">
                 <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
-                  <TextBlock Text="Installiert" Theme="{StaticResource MatText.Muted}" Margin="0,4,24,4" />
+                  <TextBlock Text="{mat:T 'Installiert', 'Installed'}" Theme="{StaticResource MatText.Muted}" Margin="0,4,24,4" />
                   <TextBlock Grid.Column="1" x:Name="InstalledVersionText" Margin="0,4" />
-                  <TextBlock Grid.Row="1" Text="Kanal" Theme="{StaticResource MatText.Muted}" Margin="0,4,24,4" />
+                  <TextBlock Grid.Row="1" Text="{mat:T 'Kanal', 'Channel'}" Theme="{StaticResource MatText.Muted}" Margin="0,4,24,4" />
                   <TextBlock Grid.Row="1" Grid.Column="1" x:Name="ChannelText" Margin="0,4" />
-                  <TextBlock Grid.Row="2" Text="Zuletzt geprüft" Theme="{StaticResource MatText.Muted}" Margin="0,4,24,4" />
+                  <TextBlock Grid.Row="2" Text="{mat:T 'Zuletzt geprüft', 'Last checked'}" Theme="{StaticResource MatText.Muted}" Margin="0,4,24,4" />
                   <TextBlock Grid.Row="2" Grid.Column="1" x:Name="LastCheckText" Margin="0,4" />
                 </Grid>
               </Border>
@@ -265,40 +265,40 @@
               <ProgressBar x:Name="UpdateProgress" Theme="{StaticResource MatProgress}" IsVisible="False" Maximum="1" Margin="0,0,0,12" MaxWidth="560" HorizontalAlignment="Stretch" />
               <controls:ActionBar Margin="0,0,0,10">
                 <Button x:Name="CheckUpdateButton" Click="OnCheckUpdateClick">
-                  <controls:IconLabel Icon="refresh" Text="Nach Updates suchen" />
+                  <controls:IconLabel Icon="refresh" Text="{mat:T 'Nach Updates suchen', 'Check for updates'}" />
                 </Button>
                 <Button x:Name="InstallUpdateButton" Theme="{StaticResource MatButton.Primary}" Click="OnInstallUpdateClick" IsVisible="False">
-                  <controls:IconLabel Icon="download" Text="Update installieren" />
+                  <controls:IconLabel Icon="download" Text="{mat:T 'Update installieren', 'Install update'}" />
                 </Button>
                 <Button Click="OnReleasePageClick">
-                  <controls:IconLabel Icon="external" Text="Versionen auf GitHub" />
+                  <controls:IconLabel Icon="external" Text="{mat:T 'Versionen auf GitHub', 'Versions on GitHub'}" />
                 </Button>
               </controls:ActionBar>
-              <mat:MatSettingRow Title="Automatisch nach Updates suchen" Description="Beim Start und alle 6 Stunden, im eigenen Kanal (Release oder Nightly).">
-                <ToggleSwitch x:Name="CheckUpdatesSwitch" OnContent="" OffContent="" AutomationProperties.Name="Automatisch nach Updates suchen" />
+              <mat:MatSettingRow Title="{mat:T 'Automatisch nach Updates suchen', 'Check for updates automatically'}" Description="{mat:T 'Beim Start und alle 6 Stunden, im eigenen Kanal (Release oder Nightly).', 'At start and every 6 hours, in its own channel (release or nightly).'}">
+                <ToggleSwitch x:Name="CheckUpdatesSwitch" OnContent="" OffContent="" AutomationProperties.Name="{mat:T 'Automatisch nach Updates suchen', 'Check for updates automatically'}" />
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Updates automatisch installieren" BorderThickness="0"
-                                   Description="Full-Auto-Update: neue Versionen werden ohne Rückfrage installiert, ThixGit startet danach neu im Hintergrund.">
-                <ToggleSwitch x:Name="AutoInstallSwitch" OnContent="" OffContent="" AutomationProperties.Name="Updates automatisch installieren" />
+              <mat:MatSettingRow Title="{mat:T 'Updates automatisch installieren', 'Install updates automatically'}" BorderThickness="0"
+                                   Description="{mat:T 'Full-Auto-Update: neue Versionen werden ohne Rückfrage installiert, ThixGit startet danach neu im Hintergrund.', 'Full auto update: new versions are installed without asking, then ThixGit restarts in the background.'}">
+                <ToggleSwitch x:Name="AutoInstallSwitch" OnContent="" OffContent="" AutomationProperties.Name="{mat:T 'Updates automatisch installieren', 'Install updates automatically'}" />
               </mat:MatSettingRow>
             </StackPanel>
           </TabItem>
 
           <!-- ===== Advanced ===== -->
-          <TabItem x:Name="AdvancedTabItem" Header="Erweitert">
+          <TabItem x:Name="AdvancedTabItem" Header="{mat:T 'Erweitert', 'Advanced'}">
             <StackPanel>
-              <mat:MatSettingRow Title="Datenordner" x:Name="DataFolderRow">
+              <mat:MatSettingRow Title="{mat:T 'Datenordner', 'Data folder'}" x:Name="DataFolderRow">
                 <Button Click="OnOpenDataFolderClick">
-                  <controls:IconLabel Icon="external" Text="Öffnen" />
+                  <controls:IconLabel Icon="external" Text="{mat:T 'Öffnen', 'Open'}" />
                 </Button>
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Protokolle" x:Name="LogFolderRow" BorderThickness="0">
+              <mat:MatSettingRow Title="{mat:T 'Protokolle', 'Logs'}" x:Name="LogFolderRow" BorderThickness="0">
                 <Button Click="OnOpenLogFolderClick">
-                  <controls:IconLabel Icon="external" Text="Öffnen" />
+                  <controls:IconLabel Icon="external" Text="{mat:T 'Öffnen', 'Open'}" />
                 </Button>
               </mat:MatSettingRow>
-              <TextBlock Theme="{StaticResource MatText.Muted}" Margin="0,16,0,0"
-                         Text="Administratoren können ThixGit per Richtlinie einschränken (LockConfiguration, DisableCloud, DisableUpdates, DisableNetwork, DisableForcePush, ProtectedBranches) – unter Windows in HKLM\SOFTWARE\Policies\ThixGit, unter macOS per Konfigurationsprofil info.schmoldt.thixgit." />
+              <!-- the text names a registry path (a backslash): set from code (PolicyHelpText) -->
+              <TextBlock x:Name="PolicyHelpText" Theme="{StaticResource MatText.Muted}" Margin="0,16,0,0" />
             </StackPanel>
           </TabItem>
         </TabControl>

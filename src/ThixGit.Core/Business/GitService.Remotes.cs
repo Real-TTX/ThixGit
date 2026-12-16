@@ -70,11 +70,11 @@ public static partial class GitService
         AccessPolicy.EnsureNetworkAllowed();
         EnsureRoot(root);
         var branch = await CurrentBranchAsync(root, cancellationToken)
-                     ?? throw new BusinessException("Ohne ausgecheckten Branch (losgelöster HEAD) gibt es nichts zu pullen.");
+                     ?? throw new BusinessException(T("Ohne ausgecheckten Branch (losgelöster HEAD) gibt es nichts zu pullen.", "Without a checked-out branch (detached HEAD) there is nothing to pull."));
         var upstream = await GitCli.RunAsync(root, ["rev-parse", "--abbrev-ref", branch + "@{upstream}"], ReadOptions with { Check = false }, cancellationToken);
         if (!upstream.Succeeded)
         {
-            throw new BusinessException($"Der Branch „{branch}“ hat keinen Upstream. Lege ihn beim Push fest.");
+            throw new BusinessException(F("Der Branch „{0}“ hat keinen Upstream. Lege ihn beim Push fest.", "The branch “{0}” has no upstream. Set it when you push.", branch));
         }
 
         await EnsureNoOperationAsync(root, cancellationToken);
@@ -94,7 +94,7 @@ public static partial class GitService
                 _ => ["merge", "--progress", "--no-edit"],
             };
             var fixedProgress = progress is null ? null : new FixedProgress(progress);
-            fixedProgress?.Report(new GitProgress("", null, mode == PullMode.Rebase ? $"Rebase auf {upstream.Output.Trim()} …" : $"{upstream.Output.Trim()} wird zusammengeführt …"));
+            fixedProgress?.Report(new GitProgress("", null, mode == PullMode.Rebase ? F("Rebase auf {0} …", "Rebasing onto {0} …", upstream.Output.Trim()) : F("{0} wird zusammengeführt …", "Merging {0} …", upstream.Output.Trim())));
             return await RunOperationAsync(root, integrate, new GitRunOptions { Config = Diff3, Progress = fixedProgress }, CancellationToken.None);
         }
         finally
@@ -125,7 +125,7 @@ public static partial class GitService
 
         if (!await IsValidBranchNameAsync(root, target, cancellationToken))
         {
-            throw new BusinessException($"„{target}“ ist kein gültiger Branch-Name.", "remoteBranch");
+            throw new BusinessException(F("„{0}“ ist kein gültiger Branch-Name.", "“{0}” is not a valid branch name.", target), "remoteBranch");
         }
 
         var arguments = new List<string> { "push", "--progress" };
@@ -165,7 +165,7 @@ public static partial class GitService
         var remoteName = await ValidateRemoteNameAsync(root, remote, "remote", mustExist: true, cancellationToken);
         if (string.IsNullOrWhiteSpace(tag) || !await RefExistsAsync(root, "refs/tags/" + tag.Trim(), cancellationToken))
         {
-            throw new BusinessException($"Den Tag „{tag}“ gibt es nicht.", "tag");
+            throw new BusinessException(F("Den Tag „{0}“ gibt es nicht.", "The tag “{0}” does not exist.", tag), "tag");
         }
 
         await WriteAsync(root, ["push", "--progress", remoteName, "refs/tags/" + tag.Trim()], cancellationToken, new GitRunOptions { Progress = progress });
@@ -179,7 +179,7 @@ public static partial class GitService
         var remoteName = await ValidateRemoteNameAsync(root, remote, "remote", mustExist: true, cancellationToken);
         if (string.IsNullOrWhiteSpace(tag))
         {
-            throw new BusinessException("Bitte wähle einen Tag.", "tag");
+            throw new BusinessException(T("Bitte wähle einen Tag.", "Please choose a tag."), "tag");
         }
 
         await WriteAsync(root, ["push", remoteName, "--delete", "refs/tags/" + tag.Trim()], cancellationToken);
@@ -200,7 +200,7 @@ public static partial class GitService
 
         if (name.Length == 0)
         {
-            throw new BusinessException("Bitte wähle einen Branch.", "branch");
+            throw new BusinessException(T("Bitte wähle einen Branch.", "Please choose a branch."), "branch");
         }
 
         AccessPolicy.EnsureBranchChangeAllowed(name);
@@ -251,19 +251,19 @@ public static partial class GitService
         var address = ValidateRemoteUrl(url);
         if (string.IsNullOrWhiteSpace(targetFolder))
         {
-            throw new BusinessException("Bitte wähle einen Zielordner.", "targetFolder");
+            throw new BusinessException(T("Bitte wähle einen Zielordner.", "Please choose a target folder."), "targetFolder");
         }
 
         var target = FullFolderPath(targetFolder, "targetFolder");
         var existed = Directory.Exists(target);
         if (existed && Directory.EnumerateFileSystemEntries(target).Any())
         {
-            throw new BusinessException("Der Zielordner ist nicht leer.", "targetFolder");
+            throw new BusinessException(T("Der Zielordner ist nicht leer.", "The target folder is not empty."), "targetFolder");
         }
 
         if (File.Exists(target))
         {
-            throw new BusinessException("Am Zielort liegt schon eine Datei.", "targetFolder");
+            throw new BusinessException(T("Am Zielort liegt schon eine Datei.", "There already is a file at the target."), "targetFolder");
         }
 
         var parent = Path.GetDirectoryName(target) ?? target;
@@ -328,20 +328,20 @@ public static partial class GitService
     {
         if (string.IsNullOrWhiteSpace(folder))
         {
-            throw new BusinessException("Bitte wähle einen Ordner.", "folder");
+            throw new BusinessException(T("Bitte wähle einen Ordner.", "Please choose a folder."), "folder");
         }
 
         var target = FullFolderPath(folder, "folder");
         if (File.Exists(target))
         {
-            throw new BusinessException("Am Zielort liegt schon eine Datei.", "folder");
+            throw new BusinessException(T("Am Zielort liegt schon eine Datei.", "There already is a file at the target."), "folder");
         }
 
         var branch = string.IsNullOrWhiteSpace(initialBranch) ? "main" : initialBranch.Trim();
         Directory.CreateDirectory(target);
         if (!await IsValidBranchNameAsync(target, branch, cancellationToken))
         {
-            throw new BusinessException($"„{branch}“ ist kein gültiger Branch-Name.", "initialBranch");
+            throw new BusinessException(F("„{0}“ ist kein gültiger Branch-Name.", "“{0}” is not a valid branch name.", branch), "initialBranch");
         }
 
         await GitCli.RunAsync(target, ["init", "-b", branch], new GitRunOptions(), cancellationToken);
@@ -358,13 +358,13 @@ public static partial class GitService
         if (!hasChanges)
         {
             throw new BusinessException(status.Unstaged.Count > 0
-                ? "Es gibt nur nicht versionierte Dateien: Nimm sie mit in den Stash, um sie zu stashen."
-                : "Es gibt keine Änderungen zum Stashen.");
+                ? T("Es gibt nur nicht versionierte Dateien: Nimm sie mit in den Stash, um sie zu stashen.", "There are only untracked files: include them in the stash to stash them.")
+                : T("Es gibt keine Änderungen zum Stashen.", "There are no changes to stash."));
         }
 
         if (status.Conflicted.Count > 0)
         {
-            throw new BusinessException("Es gibt ungelöste Konflikte: So kann nicht gestasht werden.");
+            throw new BusinessException(T("Es gibt ungelöste Konflikte: So kann nicht gestasht werden.", "There are unresolved conflicts: stashing is not possible like this."));
         }
 
         var arguments = new List<string> { "stash", "push" };
@@ -385,10 +385,10 @@ public static partial class GitService
         {
             // git saved nothing ("No local changes to save", e.g. only a dirty submodule): no undo entry that would pop an older stash
             RaiseChanged(root, RepositoryChangeKind.All);
-            throw new BusinessException("Es gibt keine Änderungen zum Stashen.");
+            throw new BusinessException(T("Es gibt keine Änderungen zum Stashen.", "There are no changes to stash."));
         }
 
-        UndoService.Record(root, new UndoAction(UndoKind.Stash, string.IsNullOrWhiteSpace(message) ? "Stash" : $"Stash „{message.Trim()}“", status.HeadSha, status.HeadSha,
+        UndoService.Record(root, new UndoAction(UndoKind.Stash, string.IsNullOrWhiteSpace(message) ? "Stash" : F("Stash „{0}“", "Stash “{0}”", message.Trim()), status.HeadSha, status.HeadSha,
             status.Branch, "stash@{0}", after));
         RaiseChanged(root, RepositoryChangeKind.All);
     }
@@ -450,12 +450,12 @@ public static partial class GitService
         var stash = index < 0 ? null : (await StashesAsync(root, cancellationToken)).FirstOrDefault(entry => entry.Index == index);
         if (stash is null)
         {
-            throw new BusinessException("Diesen Stash gibt es nicht (mehr).", "index");
+            throw new BusinessException(T("Diesen Stash gibt es nicht (mehr).", "This stash does not exist (any more)."), "index");
         }
 
         if (expectedSha is not null && !string.Equals(stash.Sha, expectedSha.Trim(), StringComparison.OrdinalIgnoreCase))
         {
-            throw new BusinessException($"Die Liste der Stashes hat sich inzwischen geändert: stash@{{{index}}} ist ein anderer Stash. Lade die Ansicht neu.", "index");
+            throw new BusinessException(F("Die Liste der Stashes hat sich inzwischen geändert: stash@{{{0}}} ist ein anderer Stash. Lade die Ansicht neu.", "The list of stashes has changed in the meantime: stash@{{{0}}} is a different stash. Reload the view.", index), "index");
         }
     }
 
@@ -481,13 +481,13 @@ public static partial class GitService
         EnsureRoot(root);
         if (string.IsNullOrWhiteSpace(folder))
         {
-            throw new BusinessException("Bitte wähle einen Ordner.", "folder");
+            throw new BusinessException(T("Bitte wähle einen Ordner.", "Please choose a folder."), "folder");
         }
 
         var target = FullFolderPath(folder, "folder");
         if (File.Exists(target) || (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any()))
         {
-            throw new BusinessException("Der Ordner ist nicht leer.", "folder");
+            throw new BusinessException(T("Der Ordner ist nicht leer.", "The folder is not empty."), "folder");
         }
 
         if (createBranch)
@@ -509,10 +509,10 @@ public static partial class GitService
     {
         EnsureRoot(root);
         var worktree = (await WorktreesAsync(root, cancellationToken)).FirstOrDefault(entry => !string.IsNullOrWhiteSpace(folder) && GitParsers.SamePath(entry.Path, folder))
-                       ?? throw new BusinessException("Diese Arbeitskopie gehört nicht zu diesem Repository.", "folder");
+                       ?? throw new BusinessException(T("Diese Arbeitskopie gehört nicht zu diesem Repository.", "This worktree does not belong to this repository."), "folder");
         if (worktree.IsMain)
         {
-            throw new BusinessException("Die Haupt-Arbeitskopie kann nicht entfernt werden.", "folder");
+            throw new BusinessException(T("Die Haupt-Arbeitskopie kann nicht entfernt werden.", "The main worktree cannot be removed."), "folder");
         }
 
         var arguments = new List<string> { "worktree", "remove" };
@@ -528,7 +528,7 @@ public static partial class GitService
         }
         catch (GitException exception) when (exception.Details.Contains("modified or untracked files", StringComparison.OrdinalIgnoreCase) || exception.Details.Contains("is locked", StringComparison.OrdinalIgnoreCase))
         {
-            throw new BusinessException("Die Arbeitskopie hat Änderungen (oder ist gesperrt). Entferne sie erzwungen, wenn du sicher bist.", "folder");
+            throw new BusinessException(T("Die Arbeitskopie hat Änderungen (oder ist gesperrt). Entferne sie erzwungen, wenn du sicher bist.", "The worktree has changes (or is locked). Force the removal if you are sure."), "folder");
         }
 
         RaiseChanged(root, RepositoryChangeKind.Refs);
@@ -543,7 +543,7 @@ public static partial class GitService
         EnsureRoot(root);
         if (!string.IsNullOrWhiteSpace(email) && (!email.Contains('@') || email.Any(char.IsWhiteSpace)))
         {
-            throw new BusinessException("Bitte gib eine gültige E-Mail-Adresse ein.", "email");
+            throw new BusinessException(T("Bitte gib eine gültige E-Mail-Adresse ein.", "Please enter a valid email address."), "email");
         }
 
         var format = signingFormat?.Trim().ToLowerInvariant();
@@ -554,7 +554,7 @@ public static partial class GitService
 
         if (format is not null and not ("openpgp" or "ssh" or "x509"))
         {
-            throw new BusinessException("Das Signierformat muss openpgp, ssh oder x509 sein.", "signingFormat");
+            throw new BusinessException(T("Das Signierformat muss openpgp, ssh oder x509 sein.", "The signing format must be openpgp, ssh or x509."), "signingFormat");
         }
 
         var hasKey = !string.IsNullOrWhiteSpace(signingKey);

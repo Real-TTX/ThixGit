@@ -19,7 +19,7 @@ public sealed class CommitDetailsPanel : UserControl
     private readonly string _root;
     private readonly TextBlock _caption = RepoUi.Caption("Commit");
     private readonly SelectableTextBlock _sha = new() { VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button _copy = RepoUi.IconButton("copy", "SHA kopieren", 26, 14);
+    private readonly Button _copy = RepoUi.IconButton("copy", T("SHA kopieren", "Copy SHA"), 26, 14);
     private readonly SelectableTextBlock _subject = new() { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold };
     private readonly SelectableTextBlock _body = new() { TextWrapping = TextWrapping.Wrap };
     private readonly ContentControl _avatar = new();
@@ -30,9 +30,9 @@ public sealed class CommitDetailsPanel : UserControl
     private readonly StackPanel _parentsRow;
     private readonly StackPanel _person;
     private readonly TextBlock _filesSummary = RepoUi.Muted();
-    private readonly Button _flat = RepoUi.IconButton("list", "Als Liste", 26, 14);
-    private readonly Button _tree = RepoUi.IconButton("folder", "Als Baum (nach Ordnern)", 26, 14);
-    private readonly TextBlock _loading = RepoUi.Muted("Lädt …");
+    private readonly Button _flat = RepoUi.IconButton("list", T("Als Liste", "As list"), 26, 14);
+    private readonly Button _tree = RepoUi.IconButton("folder", T("Als Baum (nach Ordnern)", "As tree (by folder)"), 26, 14);
+    private readonly TextBlock _loading = RepoUi.Muted(T("Lädt …", "Loading …"));
     private int _version;
 
     public CommitDetailsPanel(string root)
@@ -69,7 +69,7 @@ public sealed class CommitDetailsPanel : UserControl
             Spacing = 6,
             Margin = new Thickness(12, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { RepoUi.Muted("Eltern"), _parents },
+            Children = { RepoUi.Muted(T("Eltern", "Parents")), _parents },
         };
         shaRow.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { _sha, _parentsRow } });
 
@@ -107,7 +107,7 @@ public sealed class CommitDetailsPanel : UserControl
         Grid.SetRow(_loading, 3);
         layout.Children.Add(_loading);
         Content = layout;
-        AutomationProperties.SetName(this, "Commit-Details");
+        AutomationProperties.SetName(this, T("Commit-Details", "Commit details"));
         SetTree(false);
     }
 
@@ -189,11 +189,11 @@ public sealed class CommitDetailsPanel : UserControl
         Details = details;
         Sha = commit.Sha;
         Comparison = null;
-        _caption.Text = commit.IsMerge ? "MERGE-COMMIT" : "COMMIT";
+        _caption.Text = commit.IsMerge ? T("MERGE-COMMIT", "MERGE COMMIT") : "COMMIT";
         // the short SHA as everywhere else (graph, tab, diff); the copy button copies all 40 characters
         _sha.Text = Short(commit.Sha);
         ToolTip.SetTip(_sha, commit.Sha);
-        ToolTip.SetTip(_copy, $"SHA kopieren: {commit.Sha}");
+        ToolTip.SetTip(_copy, F("SHA kopieren: {0}", "Copy SHA: {0}", commit.Sha));
         _subject.Text = commit.Subject;
         _body.Text = commit.Body.Trim();
         _body.IsVisible = _body.Text.Length > 0;
@@ -202,15 +202,15 @@ public sealed class CommitDetailsPanel : UserControl
         ToolTip.SetTip(_author, commit.Author.Email);
         _authored.Text = commit.Author.Email;
         var committedApart = commit.Committer.Name != commit.Author.Name || commit.Committer.When != commit.Author.When;
-        _committed.Text = committedApart ? $"Committet von {commit.Committer.Name} · {Ui.FormatDateTime(commit.Committer.When)}" : "";
+        _committed.Text = committedApart ? F("Committet von {0} · {1}", "Committed by {0} · {1}", commit.Committer.Name, Ui.FormatDateTime(commit.Committer.When)) : "";
         _committed.IsVisible = committedApart;
         _person.IsVisible = true;
         _parents.Children.Clear();
         foreach (var parent in commit.Parents)
         {
             var link = new Button { Content = parent[..Math.Min(7, parent.Length)], FontFamily = MatTheme.MonoFont() }.Themed("MatButton.Link");
-            AutomationProperties.SetName(link, "Eltern-Commit " + parent);
-            ToolTip.SetTip(link, "Diesen Commit zeigen");
+            AutomationProperties.SetName(link, T("Eltern-Commit ", "Parent commit ") + parent);
+            ToolTip.SetTip(link, T("Diesen Commit zeigen", "Show this commit"));
             link.Click += (_, _) => ParentActivated?.Invoke(this, parent);
             _parents.Children.Add(link);
         }
@@ -226,9 +226,9 @@ public sealed class CommitDetailsPanel : UserControl
         Sha = null;
         Details = null;
         Comparison = (from, to);
-        _caption.Text = "VERGLEICH";
+        _caption.Text = T("VERGLEICH", "COMPARISON");
         _sha.Text = $"{Short(from)} ↔ {Short(to)}";
-        _subject.Text = $"Unterschiede zwischen {Short(from)} und {Short(to)}";
+        _subject.Text = F("Unterschiede zwischen {0} und {1}", "Differences between {0} and {1}", Short(from), Short(to));
         _body.IsVisible = false;
         _person.IsVisible = false;
         _parentsRow.IsVisible = false;
@@ -241,7 +241,7 @@ public sealed class CommitDetailsPanel : UserControl
         _caption.Text = "COMMIT";
         _sha.Text = Short(sha);
         ToolTip.SetTip(_sha, sha);
-        _subject.Text = "Der Commit ließ sich nicht laden.";
+        _subject.Text = T("Der Commit ließ sich nicht laden.", "The commit could not be loaded.");
         _body.Text = "";
         _body.IsVisible = false;
         _person.IsVisible = false;
@@ -256,8 +256,8 @@ public sealed class CommitDetailsPanel : UserControl
         var additions = files.Where(file => file.Additions > 0).Sum(file => file.Additions);
         var deletions = files.Where(file => file.Deletions > 0).Sum(file => file.Deletions);
         _filesSummary.Text = files.Count == 0
-            ? "Keine Dateien geändert"
-            : $"{Texts.Count(files.Count, "Datei", "Dateien")} geändert{(additions > 0 ? $"   +{additions}" : "")}{(deletions > 0 ? $"  −{deletions}" : "")}";
+            ? T("Keine Dateien geändert", "No files changed")
+            : F("{0} geändert{1}{2}", "{0} changed{1}{2}", Texts.Count(files.Count, T("Datei", "file"), T("Dateien", "files")), additions > 0 ? $"   +{additions}" : "", deletions > 0 ? $"  −{deletions}" : "");
         Files.Files = files;
     }
 
@@ -274,14 +274,14 @@ public sealed class CommitDetailsPanel : UserControl
     {
         var button = new Button
         {
-            Content = new Controls.IconLabel { Icon = "plus", Text = "Als Tab", IconSize = 13, Spacing = 5 },
+            Content = new Controls.IconLabel { Icon = "plus", Text = T("Als Tab", "As tab"), IconSize = 13, Spacing = 5 },
             Padding = new Thickness(8, 0),
             Height = 26,
             MinHeight = 26,
             VerticalAlignment = VerticalAlignment.Center,
         }.Themed("MatButton.Ghost").Use(Button.FontSizeProperty, "Mat.FontSizeXs");
-        AutomationProperties.SetName(button, "In neuem Tab öffnen");
-        ToolTip.SetTip(button, "In neuem Tab öffnen (Doppelklick auf den Commit im Graph)");
+        AutomationProperties.SetName(button, T("In neuem Tab öffnen", "Open in new tab"));
+        ToolTip.SetTip(button, T("In neuem Tab öffnen (Doppelklick auf den Commit im Graph)", "Open in new tab (double-click the commit in the graph)"));
         return button;
     }
 }

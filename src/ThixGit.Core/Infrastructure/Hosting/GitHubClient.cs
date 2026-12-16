@@ -8,18 +8,18 @@ namespace ThixGit.Core.Infrastructure.Hosting;
 internal sealed class GitHubClient(string apiBaseUrl, string? token) : HostingClient(apiBaseUrl, token)
 {
     private const int PageSize = 100;
-    private const string RepositoryNotFound = "Das Repository wurde bei GitHub nicht gefunden (oder der Token darf es nicht sehen).";
+    private static string RepositoryNotFound => T("Das Repository wurde bei GitHub nicht gefunden (oder der Token darf es nicht sehen).", "The repository was not found on GitHub (or the token may not see it).");
 
     public override async Task<HostingUser> CurrentUserAsync(CancellationToken cancellationToken)
     {
-        using var document = await GetAsync("/user", "Unter dieser Adresse antwortet kein GitHub.", cancellationToken);
+        using var document = await GetAsync("/user", T("Unter dieser Adresse antwortet kein GitHub.", "No GitHub answers at this address."), cancellationToken);
         return new HostingUser(Text(document.RootElement, "login"), Text(document.RootElement, "name"));
     }
 
     public override async Task<IReadOnlyList<RemoteRepository>> RepositoriesAsync(string? search, CancellationToken cancellationToken)
     {
         var repositories = await PagedAsync(page => $"/user/repos?per_page={PageSize}&page={page}&sort=updated", PageSize, ReadRepository,
-            "Die Repositories konnten nicht gelesen werden.", cancellationToken);
+            T("Die Repositories konnten nicht gelesen werden.", "The repositories could not be read."), cancellationToken);
         return repositories.Where(repository => Matches(repository, search)).ToList();
     }
 

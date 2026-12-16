@@ -103,7 +103,7 @@ public static partial class GitCli
     {
         options ??= new GitRunOptions();
         var git = GitLocator.Current?.Path
-                  ?? throw new GitException(GitLocator.MissingReason ?? "Git wurde auf diesem Computer nicht gefunden.", "", -1) { Failure = GitFailure.GitMissing };
+                  ?? throw new GitException(GitLocator.MissingReason ?? T("Git wurde auf diesem Computer nicht gefunden.", "Git was not found on this computer."), "", -1) { Failure = GitFailure.GitMissing };
 
         var startInfo = new ProcessStartInfo(git)
         {
@@ -139,8 +139,8 @@ public static partial class GitCli
         catch (Win32Exception exception)
         {
             var reason = workingDirectory is not null && !Directory.Exists(workingDirectory)
-                ? $"Den Ordner „{workingDirectory}“ gibt es nicht."
-                : $"Git konnte nicht gestartet werden ({exception.Message}).";
+                ? F("Den Ordner „{0}“ gibt es nicht.", "The folder “{0}” does not exist.", workingDirectory)
+                : F("Git konnte nicht gestartet werden ({0}).", "Git could not be started ({0}).", exception.Message);
             Log.Warning($"{commandLine}: could not start ({exception.Message})");
             throw new GitException(reason, exception.Message, -1) { Failure = workingDirectory is not null && !Directory.Exists(workingDirectory) ? GitFailure.NotFound : GitFailure.GitMissing };
         }
@@ -170,7 +170,7 @@ public static partial class GitCli
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            throw new GitException($"Git hat nicht rechtzeitig geantwortet ({timeout?.TotalSeconds:0} s).", commandLine, -1) { Failure = GitFailure.Timeout };
+            throw new GitException(F("Git hat nicht rechtzeitig geantwortet ({0:0} s).", "Git did not answer in time ({0:0} s).", timeout?.TotalSeconds), commandLine, -1) { Failure = GitFailure.Timeout };
         }
 
         await Task.WhenAny(reading, Task.Delay(OutputGrace, CancellationToken.None)).ConfigureAwait(false);

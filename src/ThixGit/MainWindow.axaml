@@ -23,7 +23,7 @@
       <mat:MatTitleBar.Center>
         <!-- The open repository: a click lists the others -->
         <Button x:Name="RepositoryButton" Theme="{StaticResource MatButton.Ghost}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                AutomationProperties.Name="Repository wechseln">
+                AutomationProperties.Name="{mat:T 'Repository wechseln', 'Switch repository'}">
           <StackPanel Orientation="Horizontal" Spacing="8">
             <Ellipse x:Name="RepositoryDot" Width="8" Height="8" VerticalAlignment="Center" />
             <TextBlock x:Name="RepositoryText" VerticalAlignment="Center" FontWeight="SemiBold" MaxWidth="300" TextTrimming="CharacterEllipsis"

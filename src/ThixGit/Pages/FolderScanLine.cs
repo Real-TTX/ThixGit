@@ -18,7 +18,7 @@ public sealed class FolderScanLine : Border
 {
     private readonly ProgressBar _bar = new ProgressBar { IsIndeterminate = true, MinWidth = 160, VerticalAlignment = VerticalAlignment.Center }.Themed("MatProgress");
     private readonly TextBlock _text = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button _cancel = PageLayout.Button("x", "Abbrechen");
+    private readonly Button _cancel = PageLayout.Button("x", MatLanguage.T("Abbrechen", "Cancel"));
     private CancellationTokenSource? _running;
     private TaskCompletionSource? _idle;
 
@@ -76,7 +76,7 @@ public sealed class FolderScanLine : Border
         _running = running;
         _idle = idle;
         Reports = 0;
-        _text.Text = $"Durchsuche {what} …";
+        _text.Text = MatLanguage.F("Durchsuche {0} …", "Scanning {0} …", what);
         IsVisible = true;
         RunningChanged?.Invoke(this, EventArgs.Empty);
         var progress = new Progress<FolderScanProgress>(report =>
@@ -89,7 +89,7 @@ public sealed class FolderScanLine : Border
             }
 
             var folder = names.TryGetValue(report.FolderId, out var name) ? name : what;
-            _text.Text = $"Durchsuche {folder} · {Texts.Count(report.FoldersSeen, "Ordner", "Ordner")} · {Texts.Count(report.RepositoriesFound, "Repository", "Repositories")}";
+            _text.Text = MatLanguage.F("Durchsuche {0} · {1} · {2}", "Scanning {0} · {1} · {2}", folder, Texts.Count(report.FoldersSeen, MatLanguage.T("Ordner", "folder"), MatLanguage.T("Ordner", "folders")), Texts.Count(report.RepositoriesFound, MatLanguage.T("Repository", "repository"), MatLanguage.T("Repositories", "repositories")));
         });
         try
         {

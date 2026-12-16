@@ -24,7 +24,7 @@ public sealed class CommitInspector : UserControl
     {
         Root = root;
         Details = new CommitDetailsPanel(root);
-        Diff = new DiffPane(root) { CanClose = false, IsCompactHeader = true, EmptyText = "Wähle eine Datei, um ihre Änderungen zu sehen." };
+        Diff = new DiffPane(root) { CanClose = false, IsCompactHeader = true, EmptyText = T("Wähle eine Datei, um ihre Änderungen zu sehen.", "Choose a file to see its changes.") };
         Details.FileActivated += (_, file) => _ = ShowFileAsync(file);
         Details.Use(BackgroundProperty, "Mat.Surface2");
 
@@ -46,7 +46,7 @@ public sealed class CommitInspector : UserControl
             Width = 5,
             MinWidth = 5,
         }.Use(GridSplitter.BackgroundProperty, "Mat.Surface2");
-        AutomationProperties.SetName(splitter, "Breite der Dateiliste");
+        AutomationProperties.SetName(splitter, T("Breite der Dateiliste", "Width of the file list"));
         splitter.DragCompleted += (_, _) => RememberWidth();
         Grid.SetColumn(splitter, 1);
         _grid.Children.Add(splitter);
@@ -143,11 +143,11 @@ public sealed class CommitInspector : UserControl
         {
             ++_fileVersion;
             Diff.Clear();
-            Diff.EmptyText = Details.Details is null && Details.Comparison is null ? "Der Commit ließ sich nicht laden." : "Dieser Commit ändert keine Dateien.";
+            Diff.EmptyText = Details.Details is null && Details.Comparison is null ? T("Der Commit ließ sich nicht laden.", "The commit could not be loaded.") : T("Dieser Commit ändert keine Dateien.", "This commit changes no files.");
             return Task.CompletedTask;
         }
 
-        Diff.EmptyText = "Wähle eine Datei, um ihre Änderungen zu sehen.";
+        Diff.EmptyText = T("Wähle eine Datei, um ihre Änderungen zu sehen.", "Choose a file to see its changes.");
         var keep = Details.Files.SelectedPath is { } path ? files.FirstOrDefault(file => file.Path == path) : null;
         return ShowFileAsync(keep ?? files[0]);
     }

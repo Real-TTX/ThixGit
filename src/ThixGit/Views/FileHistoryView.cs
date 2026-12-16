@@ -22,7 +22,7 @@ public sealed class FileHistoryView : UserControl
     /// <summary>How many commits of a file are loaded at most.</summary>
     public const int MaxCommits = 1000;
 
-    private readonly ListToolbar _toolbar = new("Commits durchsuchen", sorts: ["Neueste zuerst", "Älteste zuerst"]);
+    private readonly ListToolbar _toolbar = new(T("Commits durchsuchen", "Search commits"), sorts: [T("Neueste zuerst", "Newest first"), T("Älteste zuerst", "Oldest first")]);
     private readonly DataTable _table;
     private readonly DiffView _diff = new();
     private readonly TextBlock _commitTitle = new() { FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
@@ -39,11 +39,11 @@ public sealed class FileHistoryView : UserControl
         _table = new DataTable(
         [
             new TableColumn("Commit", new GridLength(1, GridUnitType.Star), item => Subject((CommitInfo)item)),
-            new TableColumn("Datum", new GridLength(96), item => Muted(GraphText.Relative(((CommitInfo)item).Author.When, Now ?? AppClock.Now))),
-        ], "Commits der Datei", pageSize: 50)
+            new TableColumn(T("Datum", "Date"), new GridLength(96), item => Muted(GraphText.Relative(((CommitInfo)item).Author.When, Now ?? AppClock.Now))),
+        ], T("Commits der Datei", "Commits of the file"), pageSize: 50)
         {
             KeyOf = item => ((CommitInfo)item).Sha,
-            EmptyText = "Keine Commits gefunden.",
+            EmptyText = T("Keine Commits gefunden.", "No commits found."),
         };
         _table.List.SelectionMode = SelectionMode.Single;
         _table.SelectionChanged += (_, _) => _ = ShowSelectedAsync();
@@ -52,7 +52,7 @@ public sealed class FileHistoryView : UserControl
         _toolbar.Search.Width = 220;
         _toolbar.Sort!.MinWidth = 150;
 
-        _showInGraph = PageLayout.Button("commit-graph", "Im Graphen zeigen").Themed("MatButton.Ghost");
+        _showInGraph = PageLayout.Button("commit-graph", T("Im Graphen zeigen", "Show in graph")).Themed("MatButton.Ghost");
         _showInGraph.IsEnabled = false;
         _showInGraph.Click += (_, _) =>
         {
@@ -168,7 +168,7 @@ public sealed class FileHistoryView : UserControl
         _showInGraph.IsEnabled = commit is not null;
         if (commit is null || Path is null)
         {
-            _commitTitle.Text = _commits.Count == 0 ? "" : "Kein Commit gewählt";
+            _commitTitle.Text = _commits.Count == 0 ? "" : T("Kein Commit gewählt", "No commit chosen");
             _commitMeta.Text = "";
             _diff.Diff = null;
             return;

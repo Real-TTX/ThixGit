@@ -45,19 +45,19 @@ public sealed class DiffPane : UserControl
     private readonly TextBlock _subtitle = new() { FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _additions = new() { FontSize = MatTokens.Type.FsSm, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _deletions = new() { FontSize = MatTokens.Type.FsSm, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button _unified = LayoutToggle("list", "Einheitlich");
-    private readonly Button _sideBySide = LayoutToggle("columns", "Nebeneinander");
-    private readonly CheckBox _ignoreWhitespace = new() { Content = "Leerzeichen ignorieren", VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _unified = LayoutToggle("list", T("Einheitlich", "Unified"));
+    private readonly Button _sideBySide = LayoutToggle("columns", T("Nebeneinander", "Side by side"));
+    private readonly CheckBox _ignoreWhitespace = new() { Content = T("Leerzeichen ignorieren", "Ignore whitespace"), VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _contextText = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = MatTokens.Type.FsSm, MinWidth = 104, TextAlignment = TextAlignment.Center };
-    private readonly Button _lessContext = SmallIconButton("minus", "Weniger Kontext");
-    private readonly Button _moreContext = SmallIconButton("plus", "Mehr Kontext");
-    private readonly Button _historyButton = ModeToggle("clock", "Dateiverlauf");
+    private readonly Button _lessContext = SmallIconButton("minus", T("Weniger Kontext", "Less context"));
+    private readonly Button _moreContext = SmallIconButton("plus", T("Mehr Kontext", "More context"));
+    private readonly Button _historyButton = ModeToggle("clock", T("Dateiverlauf", "File history"));
     private readonly Button _blameButton = ModeToggle("user", "Blame");
-    private readonly Button _reveal = SmallIconButton("folder-open", "Im Ordner zeigen");
-    private readonly Button _open = SmallIconButton("external", "Mit Standardprogramm öffnen");
-    private readonly Button _close = SmallIconButton("x", "Schließen");
-    private readonly Button _compactLayout = SmallIconButton("columns", "Nebeneinander zeigen");
-    private readonly Button _more = SmallIconButton("more-horizontal", "Weitere: Leerzeichen, Kontext, Dateiverlauf, Blame, Ordner");
+    private readonly Button _reveal = SmallIconButton("folder-open", T("Im Ordner zeigen", "Show in folder"));
+    private readonly Button _open = SmallIconButton("external", T("Mit Standardprogramm öffnen", "Open with default app"));
+    private readonly Button _close = SmallIconButton("x", T("Schließen", "Close"));
+    private readonly Button _compactLayout = SmallIconButton("columns", T("Nebeneinander zeigen", "Show side by side"));
+    private readonly Button _more = SmallIconButton("more-horizontal", T("Weitere: Leerzeichen, Kontext, Dateiverlauf, Blame, Ordner", "More: whitespace, context, file history, blame, folder"));
     private readonly StackPanel _compactTools;
     private readonly DockPanel _toolRow;
     private bool _isCompactHeader;
@@ -65,7 +65,7 @@ public sealed class DiffPane : UserControl
     private readonly Border _header;
     private readonly Control _closeDivider = Divider();
     private readonly MatIcon _emptyIcon = new() { Icon = "file-text", Size = 30, HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly TextBlock _emptyText = new() { Text = "Wähle eine Datei, um ihre Änderungen zu sehen.", TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 320 };
+    private readonly TextBlock _emptyText = new() { Text = T("Wähle eine Datei, um ihre Änderungen zu sehen.", "Choose a file to see its changes."), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 320 };
     private readonly StackPanel _empty;
     private bool _canClose = true;
     private DiffRequest? _request;
@@ -304,7 +304,7 @@ public sealed class DiffPane : UserControl
             {
                 _message.Hide();
                 _blame.Lines = lines;
-                _subtitle.Text = sha is null ? $"Blame · {Blocks(lines)}" : $"Blame bei {sha[..Math.Min(7, sha.Length)]} · {Blocks(lines)}";
+                _subtitle.Text = sha is null ? $"Blame · {Blocks(lines)}" : F("Blame bei {0} · {1}", "Blame at {0} · {1}", sha[..Math.Min(7, sha.Length)], Blocks(lines));
             }
         }
         catch (OperationCanceledException)
@@ -335,7 +335,7 @@ public sealed class DiffPane : UserControl
 
             _message.Hide();
             var count = _history.Commits.Count;
-            _subtitle.Text = count == 1 ? "Dateiverlauf · 1 Commit" : $"Dateiverlauf · {count} Commits";
+            _subtitle.Text = count == 1 ? T("Dateiverlauf · 1 Commit", "File history · 1 commit") : F("Dateiverlauf · {0} Commits", "File history · {0} commits", count);
         }
         catch (OperationCanceledException)
         {
@@ -406,7 +406,7 @@ public sealed class DiffPane : UserControl
             UpdateHeader(diff);
             if (request.IgnoreWhitespace && _actions != DiffActions.None)
             {
-                _message.Show("Ohne Leerzeichen lässt sich nicht teilweise stagen – schalte „Leerzeichen ignorieren“ dazu aus.", InfoSeverity.Info);
+                _message.Show(T("Ohne Leerzeichen lässt sich nicht teilweise stagen – schalte „Leerzeichen ignorieren“ dazu aus.", "You can’t stage parts while whitespace is ignored – turn off “Ignore whitespace” for that."), InfoSeverity.Info);
             }
             else if (_message.IsVisible && !_busy)
             {
@@ -465,9 +465,9 @@ public sealed class DiffPane : UserControl
             {
                 _message.Show(action switch
                 {
-                    DiffActions.Stage => "Alle Änderungen dieser Datei sind gestagt.",
-                    DiffActions.Unstage => "Von dieser Datei ist nichts mehr gestagt.",
-                    _ => "Die Datei hat keine Änderungen mehr.",
+                    DiffActions.Stage => T("Alle Änderungen dieser Datei sind gestagt.", "All changes of this file are staged."),
+                    DiffActions.Unstage => T("Von dieser Datei ist nichts mehr gestagt.", "Nothing of this file is staged anymore."),
+                    _ => T("Die Datei hat keine Änderungen mehr.", "The file has no changes anymore."),
                 }, InfoSeverity.Success);
             }
         }
@@ -484,15 +484,15 @@ public sealed class DiffPane : UserControl
     private async Task<bool> ConfirmDiscardAsync(FileDiff diff, PatchSelection selection)
     {
         var what = selection.Lines.Count > 0
-            ? selection.Lines.Count == 1 ? "Die gewählte Zeile" : $"Die {selection.Lines.Count} gewählten Zeilen"
-            : selection.Hunks.Count == 1 ? "Dieser Abschnitt" : "Diese Abschnitte";
-        var message = $"{what} in „{System.IO.Path.GetFileName(diff.Path)}“ gehen verloren. Das lässt sich nicht rückgängig machen.";
+            ? selection.Lines.Count == 1 ? T("Die gewählte Zeile", "The chosen line") : F("Die {0} gewählten Zeilen", "The {0} chosen lines", selection.Lines.Count)
+            : selection.Hunks.Count == 1 ? T("Dieser Abschnitt", "This hunk") : T("Diese Abschnitte", "These hunks");
+        var message = F("{0} in „{1}“ gehen verloren. Das lässt sich nicht rückgängig machen.", "{0} in “{1}” will be lost. This can’t be undone.", what, System.IO.Path.GetFileName(diff.Path));
         if (ConfirmDiscardForTests is { } confirm)
         {
             return await confirm(message);
         }
 
-        return await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Änderungen verwerfen?", message, "Verwerfen", isDestructive: true);
+        return await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Änderungen verwerfen?", "Discard changes?"), message, T("Verwerfen", "Discard"), isDestructive: true);
     }
 
     /// <summary>The same diff text (paths, kind, modes, hunks and their lines) – a reload that changed nothing.</summary>
@@ -537,7 +537,7 @@ public sealed class DiffPane : UserControl
         {
             _additions.Text = "";
             _deletions.Text = "";
-            _subtitle.Text = mode == DiffPaneMode.Blame ? "Blame" : mode == DiffPaneMode.History ? "Dateiverlauf" : "";
+            _subtitle.Text = mode == DiffPaneMode.Blame ? "Blame" : mode == DiffPaneMode.History ? T("Dateiverlauf", "File history") : "";
         }
 
         _subtitle.IsVisible = mode != DiffPaneMode.Diff || _subtitle.Text is { Length: > 0 };
@@ -613,19 +613,19 @@ public sealed class DiffPane : UserControl
     {
         var source = _request?.Source switch
         {
-            DiffSource.WorkingTree => "Nicht gestagt",
-            DiffSource.Index => "Gestagt",
+            DiffSource.WorkingTree => T("Nicht gestagt", "Unstaged"),
+            DiffSource.Index => T("Gestagt", "Staged"),
             DiffSource.Commit when _request.Sha is { } sha => $"Commit {sha[..Math.Min(7, sha.Length)]}",
             DiffSource.Range when _request.FromSha is { } from && _request.Sha is { } to => $"{from[..Math.Min(7, from.Length)]} … {to[..Math.Min(7, to.Length)]}",
             _ => "",
         };
         var kind = diff.Kind switch
         {
-            FileChangeKind.Added or FileChangeKind.Untracked => "neue Datei",
-            FileChangeKind.Deleted => "gelöscht",
-            FileChangeKind.Renamed => "umbenannt",
-            FileChangeKind.Copied => "kopiert",
-            FileChangeKind.TypeChanged => "Typ geändert",
+            FileChangeKind.Added or FileChangeKind.Untracked => T("neue Datei", "new file"),
+            FileChangeKind.Deleted => T("gelöscht", "deleted"),
+            FileChangeKind.Renamed => T("umbenannt", "renamed"),
+            FileChangeKind.Copied => T("kopiert", "copied"),
+            FileChangeKind.TypeChanged => T("Typ geändert", "type changed"),
             _ => "",
         };
         return string.Join(" · ", new[] { source, kind }.Where(part => part.Length > 0));
@@ -637,7 +637,7 @@ public sealed class DiffPane : UserControl
         if (path is null)
         {
             _folder.Text = "";
-            _fileName.Text = "Keine Datei gewählt";
+            _fileName.Text = T("Keine Datei gewählt", "No file chosen");
             return;
         }
 
@@ -667,8 +667,8 @@ public sealed class DiffPane : UserControl
             }
         }
 
-        _ignoreWhitespace.Content = compact ? "Ohne Leerzeichen" : "Leerzeichen ignorieren";
-        ToolTip.SetTip(_ignoreWhitespace, "Leerzeichen ignorieren");
+        _ignoreWhitespace.Content = compact ? T("Ohne Leerzeichen", "No whitespace") : T("Leerzeichen ignorieren", "Ignore whitespace");
+        ToolTip.SetTip(_ignoreWhitespace, T("Leerzeichen ignorieren", "Ignore whitespace"));
         _contextText.MinWidth = compact ? 0 : 104;
         _contextText.Text = ContextWords(compact);
         _diffToolsCompact = compact;
@@ -677,7 +677,7 @@ public sealed class DiffPane : UserControl
     private bool _diffToolsCompact;
 
     private string ContextWords(bool compact) =>
-        compact ? $"Kontext {_contextLines}" : _contextLines == 1 ? "1 Zeile Kontext" : $"{_contextLines} Zeilen Kontext";
+        compact ? F("Kontext {0}", "Context {0}", _contextLines) : _contextLines == 1 ? T("1 Zeile Kontext", "1 line of context") : F("{0} Zeilen Kontext", "{0} lines of context", _contextLines);
 
     /// <summary>The person chose a layout in this pane: it stays for the next files (the setting applies only until then).</summary>
     private void ChooseLayout(DiffLayout layout)
@@ -707,7 +707,7 @@ public sealed class DiffPane : UserControl
         MarkSegment(_sideBySide, _view.Layout == DiffLayout.SideBySide);
         var sideBySide = _view.Layout == DiffLayout.SideBySide;
         _compactLayout.Content = new MatIcon { Icon = sideBySide ? "list" : "columns", Size = 16 };
-        var tip = sideBySide ? "Einheitlich zeigen" : "Nebeneinander zeigen";
+        var tip = sideBySide ? T("Einheitlich zeigen", "Show unified") : T("Nebeneinander zeigen", "Show side by side");
         ToolTip.SetTip(_compactLayout, tip);
         AutomationProperties.SetName(_compactLayout, tip);
         _compactLayout.IsVisible = Mode == DiffPaneMode.Diff || Mode == DiffPaneMode.History;
@@ -721,19 +721,19 @@ public sealed class DiffPane : UserControl
         if (diff)
         {
             var whitespace = _ignoreWhitespace.IsChecked == true;
-            menu.Items.Add(RepoUi.Item("Leerzeichen ignorieren", whitespace ? "check" : null, () => _ignoreWhitespace.IsChecked = !whitespace));
-            menu.Items.Add(RepoUi.Item($"Mehr Kontext ({ContextWords(compact: false)})", "plus", () => StepContext(+1), _moreContext.IsEnabled));
-            menu.Items.Add(RepoUi.Item("Weniger Kontext", "minus", () => StepContext(-1), _lessContext.IsEnabled));
+            menu.Items.Add(RepoUi.Item(T("Leerzeichen ignorieren", "Ignore whitespace"), whitespace ? "check" : null, () => _ignoreWhitespace.IsChecked = !whitespace));
+            menu.Items.Add(RepoUi.Item(F("Mehr Kontext ({0})", "More context ({0})", ContextWords(compact: false)), "plus", () => StepContext(+1), _moreContext.IsEnabled));
+            menu.Items.Add(RepoUi.Item(T("Weniger Kontext", "Less context"), "minus", () => StepContext(-1), _lessContext.IsEnabled));
             menu.Items.Add(RepoUi.Separator());
         }
 
         var hasPath = _path is not null;
-        menu.Items.Add(RepoUi.Item(Mode == DiffPaneMode.History ? "Zurück zum Diff" : "Dateiverlauf", "clock", () => _ = ToggleModeAsync(DiffPaneMode.History), hasPath));
-        menu.Items.Add(RepoUi.Item(Mode == DiffPaneMode.Blame ? "Zurück zum Diff" : "Blame", "user", () => _ = ToggleModeAsync(DiffPaneMode.Blame), hasPath));
+        menu.Items.Add(RepoUi.Item(Mode == DiffPaneMode.History ? T("Zurück zum Diff", "Back to diff") : T("Dateiverlauf", "File history"), "clock", () => _ = ToggleModeAsync(DiffPaneMode.History), hasPath));
+        menu.Items.Add(RepoUi.Item(Mode == DiffPaneMode.Blame ? T("Zurück zum Diff", "Back to diff") : "Blame", "user", () => _ = ToggleModeAsync(DiffPaneMode.Blame), hasPath));
         menu.Items.Add(RepoUi.Separator());
         var exists = _path is not null && File.Exists(FullPath(_path));
-        menu.Items.Add(RepoUi.Item("Im Ordner zeigen", "folder-open", Reveal, exists));
-        menu.Items.Add(RepoUi.Item("Mit Standardprogramm öffnen", "external", OpenWithDefaultProgram, exists));
+        menu.Items.Add(RepoUi.Item(T("Im Ordner zeigen", "Show in folder"), "folder-open", Reveal, exists));
+        menu.Items.Add(RepoUi.Item(T("Mit Standardprogramm öffnen", "Open with default app"), "external", OpenWithDefaultProgram, exists));
     }
 
     private void StepContext(int direction)
@@ -783,7 +783,7 @@ public sealed class DiffPane : UserControl
     private static string Blocks(IReadOnlyList<BlameLine> lines)
     {
         var commits = lines.Select(line => line.Sha).Distinct().Count();
-        return commits == 1 ? "1 Commit" : $"{commits} Commits";
+        return commits == 1 ? T("1 Commit", "1 commit") : F("{0} Commits", "{0} commits", commits);
     }
 
     /// <summary>A segment of the layout switch: quiet until chosen, then the raised surface (like a segmented control of macOS).</summary>

@@ -16,7 +16,8 @@ Gitea, MatGit) with pull requests. The git engine is the **git CLI** (machine-re
 
 **ThixGit is Thix** (desktop-first, no server of its own). **MatCloud** (sibling repository `../MatCloud`, app id `git`, the **general
 sync**) keeps the repository list (with a folder per computer), the profiles and the accounts the same on every computer of the account –
-never the content of a repository, never a token. UI language German; code, comments and identifiers English.
+never the content of a repository, never a token. UI in **German and English** (MatDesign docs/LANGUAGES.md): the system decides, the
+setting Sprache/Language (Einstellungen › Darstellung) overrides it at the next start; code, comments and identifiers English.
 
 **Status: in development (nightly).** Setup, updates (OTA + full auto update), autostart, tray, MatCloud sync of the generic data layer, settings, About,
 self test, snapshots and CI are done. Wave A (15.12.2026, docs/API.md) is merged into dev: the git engine in ThixGit.Core (GitService,
@@ -147,9 +148,11 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
   the picker's actions leading to the tab Repositories, the lock on the page and in the picker (tips shown on disabled buttons), "heute,
   12:32"; final review: the page writes only what the person changed and Speichern waits for its scan, shown again it takes the latest
   scan and a notification for it keeps what was typed), `SyncTests` also with the services on two computers (and a project folder with each computer's own folder: the second
-  computer's scan adopts the same records by origin). `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots. The whole suite (384 tests) takes ~11 minutes
+  computer's scan adopts the same records by origin), `LanguageTests` (the whole snapshot drawn in English: no window shows a German word – the
+sample's commits, files, branches, stashes, pull requests and record names count as data, collected from the sample –; the setting row in English).
+`THIXGIT_SCREENSHOTS=<folder>` keeps screenshots. The whole suite (386 tests) takes ~16 minutes
   on Windows (real git; the snapshot test alone ~3).
-- **Snapshots:** `dotnet run --project src/ThixGit -- --snapshot docs/images` draws every window headless (light, dark, 1x, ~3 minutes,
+- **Snapshots:** `dotnet run --project src/ThixGit -- --snapshot docs/images [--language en]` (German without it) draws every window headless (light, dark, 1x, ~3 minutes,
   120 files) from ONE sample, `SampleRepositories` (real git repositories with fixed authors and dates in the snapshot's data folder:
   atlas-web, begruesser, konflikt in the Projektordner "Source" (shown as C:\Users\Anna\Source, archiv/prototyp on its ignored list),
   dotfiles in C:\Users\Anna\Git, shop-api in "Kunden" (AutoAdd off, found in the background, not added); the list, profiles and accounts
@@ -386,7 +389,7 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
 - **The MatCloud contract** (`src/ThixGit.Core/MatCloud/`) is a COPY (currently 1.35.0; 1.35.0 registered the app id `git`): never edit it here. Copy it again with
   `node ../MatCloud/tools/contract-copy.js src/ThixGit.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it. `AppInfo.CloudAppId`
   is `CloudApps.Git`.
-- **MatDesktop** (`src/ThixGit/MatDesktop/`) is a COPY from MatDesign (0.5.1): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
+- **MatDesktop** (`src/ThixGit/MatDesktop/`) is a COPY from MatDesign (0.6.1): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
   The macOS menu of the program is MatDesktop's (`DisableDefaultApplicationMenuItems = true` in `Program.BuildAvaloniaApp`, `MatAppMenu.Install`
   in `App.Initialize`): "Über ThixGit" opens About, "Einstellungen …" (⌘,) the settings, "ThixGit beenden" (⌘Q) the tray's "Beenden".
 - **Icons:** built with Matthix.Apps' icon system (`tools/icon-system/render.mjs` there, `docs/ICONS.md`); see `branding/README.md`. The files in
@@ -585,6 +588,19 @@ tests/ThixGit.Tests      CoreTests, SyncTests, UiTests, PagesUiTests, FolderUiTe
 
 ## Conventions
 
+- **Texts: German and English.** Every text a person reads is a pair, German first: `T("Speichern", "Save")` / `F("{0} Dateien", "{0} files", n)`
+  in `src/ThixGit` (global static using of `MatDesktop.MatLanguage`; `MatLanguage.T` in a class or method with a type parameter `T`), the same in
+  `src/ThixGit.Core` (`CoreLanguage`; `CoreLanguage.T` in a generic method), `{mat:T Speichern, Save}` in AXAML (a text with a backslash – the
+  policy path – is set from code). Plurals written out (`Texts.Count(n, T("Datei", "file"), T("Dateien", "files"))`). Git's words stay git's words
+  in English (commit, branch, merge, rebase, stash, remote, push, pull, fetch, tag, HEAD, upstream …). `App.ApplyLanguage` (in `App.Initialize`,
+  from `AppSettings.Language`; `App.LanguageForTests` first) sets the cultures of the process; `Program.Main` starts with
+  `MatRestart.WaitForPrevious`; the row `MatLanguageRow` sits under Erscheinungsbild and offers "Jetzt neu starten" (`App.Restart`). **Data stays as
+  it is:** everything git prints or is given (commit messages, branch / tag / remote / file names, git's arguments), the patterns `GitErrors` matches in
+  git's English stderr (`LC_ALL=C` – the German or English message is chosen when the exception is made), log lines, problem reports, the .gitignore
+  templates, the stored name "Standard" of an imported profile, the snapshot's sample. Dates a person reads follow the culture (`Ui.FormatTime`,
+  `GraphText`; German output as before). Never change the German text of a pair without the tests (they read German: `GermanTexts` pins the words
+  and the de-DE formats; `THIXGIT_TEST_SYSTEM_CULTURE=en-US` plays an English CI runner – run the tests once with it before a push). The self test
+  runs in German.
 - **Microsoft C# coding conventions**, file-scoped namespaces, `_camelCase` fields, human-readable names, early returns, little nesting.
 - **Business layer = static classes.** UI never touches ThixGitStore, git, files or the registry; validation **and permission checks**
   (AccessPolicy) live in the business layer. Errors are `BusinessException(message, field)`; forms show them at the `MatFormField` whose

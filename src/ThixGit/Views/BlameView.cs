@@ -205,7 +205,7 @@ public sealed class BlameView : Control
         x += 7 * paint.CharWidth * 0.92 + 12;
         var date = paint.Label(uncommitted ? "" : GraphText.Relative(line.When, now), paint.TextMuted, 12);
         var dateX = GutterWidth - 14 - date.Width;
-        var author = paint.Label(uncommitted ? "Nicht committet" : line.Author, paint.Text, 12, bold: false, maxWidth: Math.Max(10, dateX - x - 10));
+        var author = paint.Label(uncommitted ? T("Nicht committet", "Not committed") : line.Author, paint.Text, 12, bold: false, maxWidth: Math.Max(10, dateX - x - 10));
         context.DrawText(author, new Point(x, y + (RowHeight - author.Height) / 2));
         context.DrawText(date, new Point(dateX, y + (RowHeight - date.Height) / 2));
         if (!uncommitted && end - firstShown >= 2)

@@ -66,14 +66,14 @@ internal sealed class RebaseRow(RebaseStep step)
 /// </summary>
 internal sealed class InteractiveRebaseWindow : MatWindow
 {
-    private static readonly (RebaseAction Action, string Icon, string Text, string Git)[] ActionInfo =
+    private static (RebaseAction Action, string Icon, string Text, string Git)[] ActionInfo =>
     [
-        (RebaseAction.Pick, "check", "Übernehmen", "pick"),
-        (RebaseAction.Reword, "edit", "Umformulieren", "reword"),
-        (RebaseAction.Edit, "pause", "Anhalten", "edit"),
-        (RebaseAction.Squash, "merge-cells", "Zusammenfassen", "squash"),
-        (RebaseAction.Fixup, "layers", "Einschmelzen", "fixup"),
-        (RebaseAction.Drop, "trash", "Verwerfen", "drop"),
+        (RebaseAction.Pick, "check", T("Übernehmen", "Pick"), "pick"),
+        (RebaseAction.Reword, "edit", T("Umformulieren", "Reword"), "reword"),
+        (RebaseAction.Edit, "pause", T("Anhalten", "Edit"), "edit"),
+        (RebaseAction.Squash, "merge-cells", T("Zusammenfassen", "Squash"), "squash"),
+        (RebaseAction.Fixup, "layers", T("Einschmelzen", "Fixup"), "fixup"),
+        (RebaseAction.Drop, "trash", T("Verwerfen", "Drop"), "drop"),
     ];
 
     private readonly string _root;
@@ -84,8 +84,8 @@ internal sealed class InteractiveRebaseWindow : MatWindow
     private readonly InfoBar _hint = new();
     private readonly TextBlock _subtitle = new() { FontSize = MatTokens.Type.FsSm, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _summary = new() { FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button _start = PageLayout.Primary("play", "Starten");
-    private readonly Button _cancel = PageLayout.Button("x", "Abbrechen");
+    private readonly Button _start = PageLayout.Primary("play", T("Starten", "Start"));
+    private readonly Button _cancel = PageLayout.Button("x", T("Abbrechen", "Cancel"));
     private readonly ProgressBar _progress = new() { IsIndeterminate = true, Width = 120, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
     private int _dragIndex = -1;
     private bool _running;
@@ -94,7 +94,7 @@ internal sealed class InteractiveRebaseWindow : MatWindow
     {
         _root = root;
         _baseSha = baseSha;
-        Title = "Interaktives Rebase";
+        Title = T("Interaktives Rebase", "Interactive rebase");
         Width = 920;
         Height = 700;
         MinWidth = 640;
@@ -105,7 +105,7 @@ internal sealed class InteractiveRebaseWindow : MatWindow
 
         _subtitle.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         _summary.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
-        _hint.Show("Wie in git: der älteste Commit steht oben, der neueste unten – git spielt die Liste von oben nach unten ab. Ziehe eine Zeile am Griff oder nimm ↑/↓, um die Reihenfolge zu ändern.", InfoSeverity.Info);
+        _hint.Show(T("Wie in git: der älteste Commit steht oben, der neueste unten – git spielt die Liste von oben nach unten ab. Ziehe eine Zeile am Griff oder nimm ↑/↓, um die Reihenfolge zu ändern.", "As in git: the oldest commit is at the top, the newest at the bottom – git plays the list from top to bottom. Drag a row by its grip or use ↑/↓ to change the order."), InfoSeverity.Info);
         _start.Click += async (_, _) => await StartAsync();
         _cancel.IsCancel = true;
         _cancel.Click += (_, _) => Close();
@@ -124,7 +124,7 @@ internal sealed class InteractiveRebaseWindow : MatWindow
         {
             Spacing = 2,
             Margin = new Thickness(0, 0, 0, 16),
-            Children = { new TextBlock { Text = "Interaktives Rebase", FontSize = MatTokens.Type.FsXl, FontWeight = FontWeight.SemiBold }, _subtitle },
+            Children = { new TextBlock { Text = T("Interaktives Rebase", "Interactive rebase"), FontSize = MatTokens.Type.FsXl, FontWeight = FontWeight.SemiBold }, _subtitle },
         };
         var scroll = new ScrollViewer { Content = _rowsPanel, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 4, 0) };
         _progress.Use(ProgressBar.ForegroundProperty, "Mat.Accent");
@@ -166,9 +166,9 @@ internal sealed class InteractiveRebaseWindow : MatWindow
             _rows.AddRange(plan.Select(step => new RebaseRow(step)));
             var status = await GitService.StatusAsync(_root);
             var baseCommit = await GitService.CommitDetailsAsync(_root, _baseSha);
-            var count = _rows.Count == 1 ? "1 Commit" : $"{_rows.Count} Commits";
-            var branch = status.Branch is { } name ? $" von {name}" : "";
-            _subtitle.Text = $"{count}{branch} auf „{baseCommit.Commit.Subject}“ ({baseCommit.Commit.ShortSha})";
+            var count = _rows.Count == 1 ? T("1 Commit", "1 commit") : F("{0} Commits", "{0} commits", _rows.Count);
+            var branch = status.Branch is { } name ? F(" von {0}", " of {0}", name) : "";
+            _subtitle.Text = F("{0}{1} auf „{2}“ ({3})", "{0}{1} onto “{2}” ({3})", count, branch, baseCommit.Commit.Subject, baseCommit.Commit.ShortSha);
             Rebuild();
         }
         catch (Exception exception) when (exception is GitException or BusinessException or IOException)
@@ -240,7 +240,7 @@ internal sealed class InteractiveRebaseWindow : MatWindow
         _running = true;
         _start.IsEnabled = false;
         _progress.IsVisible = true;
-        _summary.Text = "Rebase läuft …";
+        _summary.Text = T("Rebase läuft …", "Rebase in progress …");
         _message.Hide();
         try
         {
@@ -252,7 +252,7 @@ internal sealed class InteractiveRebaseWindow : MatWindow
                 return;
             }
 
-            _message.Show("Das Rebase ist stehen geblieben. Die Ansicht des Repositorys zeigt, wie es weitergeht.", InfoSeverity.Warning, result.Output);
+            _message.Show(T("Das Rebase ist stehen geblieben. Die Ansicht des Repositorys zeigt, wie es weitergeht.", "The rebase has stopped. The repository view shows how to go on."), InfoSeverity.Warning, result.Output);
             Started = true;
         }
         catch (Exception exception) when (exception is GitException or BusinessException or IOException)
@@ -331,15 +331,15 @@ internal sealed class InteractiveRebaseWindow : MatWindow
         var kept = _rows.Count(row => row.Action is not (RebaseAction.Drop or RebaseAction.Squash or RebaseAction.Fixup));
         var dropped = _rows.Count(row => row.Action == RebaseAction.Drop);
         var joined = _rows.Count(row => row.Action is RebaseAction.Squash or RebaseAction.Fixup);
-        var parts = new List<string> { kept == 1 ? "1 Commit bleibt" : $"{kept} Commits bleiben" };
+        var parts = new List<string> { kept == 1 ? T("1 Commit bleibt", "1 commit stays") : F("{0} Commits bleiben", "{0} commits stay", kept) };
         if (joined > 0)
         {
-            parts.Add($"{joined} zusammengefasst");
+            parts.Add(F("{0} zusammengefasst", "{0} squashed", joined));
         }
 
         if (dropped > 0)
         {
-            parts.Add($"{dropped} verworfen");
+            parts.Add(F("{0} verworfen", "{0} dropped", dropped));
         }
 
         _summary.Text = string.Join(" · ", parts);
@@ -355,7 +355,7 @@ internal sealed class InteractiveRebaseWindow : MatWindow
         // the grip: the panel of the rows takes the pointer while dragging (the rows are made again on every move)
         var grip = new Border { Width = 28, Cursor = new Cursor(StandardCursorType.SizeNorthSouth), VerticalAlignment = VerticalAlignment.Stretch }.Use(Border.BackgroundProperty, "Mat.Surface");
         grip.Child = new MatIcon { Icon = "menu", Size = 16, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }.Use(MatIcon.ForegroundProperty, "Mat.TextFaint");
-        ToolTip.SetTip(grip, "Ziehen zum Umsortieren");
+        ToolTip.SetTip(grip, T("Ziehen zum Umsortieren", "Drag to reorder"));
         grip.PointerPressed += (_, e) =>
         {
             if (e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed)
@@ -376,7 +376,7 @@ internal sealed class InteractiveRebaseWindow : MatWindow
         }
 
         combo.SelectedIndex = Array.FindIndex(ActionInfo, info => info.Action == row.Action);
-        AutomationProperties.SetName(combo, $"Aktion für {row.ShortSha}");
+        AutomationProperties.SetName(combo, F("Aktion für {0}", "Action for {0}", row.ShortSha));
         combo.SelectionChanged += (_, _) =>
         {
             if (combo.SelectedItem is ComboBoxItem { Tag: RebaseAction action } && action != row.Action)
@@ -398,12 +398,12 @@ internal sealed class InteractiveRebaseWindow : MatWindow
         var subjectPanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2, Children = { subject } };
         if (joins)
         {
-            subjectPanel.Children.Add(new TextBlock { Text = row.Action == RebaseAction.Squash ? "↳ mit dem Commit darüber zusammengefasst" : "↳ in den Commit darüber eingeschmolzen, seine Nachricht entfällt", FontSize = MatTokens.Type.FsXs }
+            subjectPanel.Children.Add(new TextBlock { Text = row.Action == RebaseAction.Squash ? T("↳ mit dem Commit darüber zusammengefasst", "↳ squashed into the commit above") : T("↳ in den Commit darüber eingeschmolzen, seine Nachricht entfällt", "↳ folded into the commit above, its message is dropped"), FontSize = MatTokens.Type.FsXs }
                 .Use(TextBlock.ForegroundProperty, "Mat.TextMuted"));
         }
 
-        var up = MoveButton("arrow-up", "Nach oben", index > 0, () => Move(_rows.IndexOf(row), _rows.IndexOf(row) - 1));
-        var down = MoveButton("arrow-down", "Nach unten", index < _rows.Count - 1, () => Move(_rows.IndexOf(row), _rows.IndexOf(row) + 1));
+        var up = MoveButton("arrow-up", T("Nach oben", "Move up"), index > 0, () => Move(_rows.IndexOf(row), _rows.IndexOf(row) - 1));
+        var down = MoveButton("arrow-down", T("Nach unten", "Move down"), index < _rows.Count - 1, () => Move(_rows.IndexOf(row), _rows.IndexOf(row) + 1));
 
         var line = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,*,Auto,Auto") };
         line.Children.Add(grip);
@@ -429,9 +429,9 @@ internal sealed class InteractiveRebaseWindow : MatWindow
                 MinHeight = 64,
                 MaxHeight = 160,
                 Margin = new Thickness(28 + 236 + 14, 10, 8, 2),
-                Watermark = "Commit-Nachricht",
+                Watermark = T("Commit-Nachricht", "Commit message"),
             };
-            AutomationProperties.SetName(box, $"Nachricht für {row.ShortSha}");
+            AutomationProperties.SetName(box, F("Nachricht für {0}", "Message for {0}", row.ShortSha));
             box.TextChanged += (_, _) =>
             {
                 if (box.Text != row.Message)

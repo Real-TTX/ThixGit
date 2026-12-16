@@ -26,7 +26,7 @@ public sealed class ChangesView : UserControl
         Banner = banner;
         Diff = diff;
         Diff.CanClose = false;
-        Diff.EmptyText = "Wähle links eine Datei, um ihre Änderungen zu sehen – und einzelne Abschnitte oder Zeilen zu stagen.";
+        Diff.EmptyText = T("Wähle links eine Datei, um ihre Änderungen zu sehen – und einzelne Abschnitte oder Zeilen zu stagen.", "Choose a file on the left to see its changes – and to stage single hunks or lines.");
         Staging.Use(BackgroundProperty, "Mat.Surface2");
 
         _work = new Grid
@@ -46,7 +46,7 @@ public sealed class ChangesView : UserControl
             Width = 5,
             MinWidth = 5,
         }.Use(GridSplitter.BackgroundProperty, "Mat.Surface2");
-        AutomationProperties.SetName(splitter, "Breite der Dateilisten");
+        AutomationProperties.SetName(splitter, T("Breite der Dateilisten", "Width of the file lists"));
         splitter.DragCompleted += (_, _) => RememberWidth();
         Grid.SetColumn(splitter, 1);
         _work.Children.Add(splitter);
@@ -69,7 +69,7 @@ public sealed class ChangesView : UserControl
             Child = new MatIcon { Icon = "check", Size = 30, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
                 .Use(MatIcon.ForegroundProperty, "Mat.SuccessText"),
         }.Use(Border.BackgroundProperty, "Mat.SuccessBg").Use(Border.CornerRadiusProperty, "Mat.RadiusPill");
-        var title = new TextBlock { Text = "Keine Änderungen", FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center }
+        var title = new TextBlock { Text = T("Keine Änderungen", "No changes"), FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center }
             .Use(TextBlock.FontSizeProperty, "Mat.FontSizeLg").Use(TextBlock.ForegroundProperty, "Mat.Text");
         CleanText.HorizontalAlignment = HorizontalAlignment.Center;
         CleanText.TextAlignment = TextAlignment.Center;
@@ -81,7 +81,7 @@ public sealed class ChangesView : UserControl
             IsVisible = false,
             Children = { check, title, CleanText },
         };
-        AutomationProperties.SetName(_clean, "Keine Änderungen – die Arbeitskopie ist sauber");
+        AutomationProperties.SetName(_clean, T("Keine Änderungen – die Arbeitskopie ist sauber", "No changes – the working tree is clean"));
 
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         layout.Children.Add(Banner);
@@ -92,7 +92,7 @@ public sealed class ChangesView : UserControl
         layout.Children.Add(Staging.CommitArea);
         Content = layout;
         this.Use(BackgroundProperty, "Mat.Surface");
-        AutomationProperties.SetName(this, "Änderungen");
+        AutomationProperties.SetName(this, T("Änderungen", "Changes"));
     }
 
     public StagingPanel Staging { get; }
@@ -126,7 +126,7 @@ public sealed class ChangesView : UserControl
     }
 
     /// <summary>The words under "Keine Änderungen".</summary>
-    public TextBlock CleanText { get; } = RepoUi.Muted("Die Arbeitskopie ist sauber – alles ist committet.", small: false);
+    public TextBlock CleanText { get; } = RepoUi.Muted(T("Die Arbeitskopie ist sauber – alles ist committet.", "The working tree is clean – everything is committed."), small: false);
 
     /// <summary>The working tree is clean: "Keine Änderungen" stands instead of the lists and the diff.</summary>
     public bool IsClean => _clean.IsVisible;
@@ -147,8 +147,8 @@ public sealed class ChangesView : UserControl
         _clean.IsVisible = clean;
         _work.IsVisible = !clean;
         CleanText.Text = status.Branch is { } branch
-            ? $"Die Arbeitskopie auf „{branch}“ ist sauber – alles ist committet."
-            : "Die Arbeitskopie ist sauber – alles ist committet.";
+            ? F("Die Arbeitskopie auf „{0}“ ist sauber – alles ist committet.", "The working tree on “{0}” is clean – everything is committed.", branch)
+            : T("Die Arbeitskopie ist sauber – alles ist committet.", "The working tree is clean – everything is committed.");
     }
 
     private void RememberWidth(double? given = null)

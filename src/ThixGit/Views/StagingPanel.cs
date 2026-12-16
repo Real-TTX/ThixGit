@@ -24,12 +24,12 @@ public sealed class StagingPanel : UserControl
     public const int SummaryLimit = 72;
 
     private readonly string _root;
-    private readonly TextBlock _conflictsHead = RepoUi.Caption("Konflikte");
-    private readonly TextBlock _unstagedHead = RepoUi.Caption("Nicht gestaged");
-    private readonly TextBlock _stagedHead = RepoUi.Caption("Gestaged");
+    private readonly TextBlock _conflictsHead = RepoUi.Caption(T("Konflikte", "Conflicts"));
+    private readonly TextBlock _unstagedHead = RepoUi.Caption(T("Nicht gestaged", "Unstaged"));
+    private readonly TextBlock _stagedHead = RepoUi.Caption(T("Gestaged", "Staged"));
     private readonly Border _conflictsArea;
-    private readonly TextBlock _emptyUnstaged = RepoUi.Faint("Keine weiteren Änderungen");
-    private readonly TextBlock _emptyStaged = RepoUi.Faint("Noch nichts gestaged – stage Dateien mit +");
+    private readonly TextBlock _emptyUnstaged = RepoUi.Faint(T("Keine weiteren Änderungen", "No other changes"));
+    private readonly TextBlock _emptyStaged = RepoUi.Faint(T("Noch nichts gestaged – stage Dateien mit +", "Nothing staged yet – stage files with +"));
     private string _savedSummary = "";
     private string _savedDescription = "";
     private int _amendVersion;
@@ -39,8 +39,8 @@ public sealed class StagingPanel : UserControl
     public StagingPanel(string root)
     {
         _root = root;
-        AutomationProperties.SetName(SummaryBox, "Zusammenfassung");
-        AutomationProperties.SetName(DescriptionBox, "Beschreibung");
+        AutomationProperties.SetName(SummaryBox, T("Zusammenfassung", "Summary"));
+        AutomationProperties.SetName(DescriptionBox, T("Beschreibung", "Description"));
         DescriptionBox.AcceptsReturn = true;
         DescriptionBox.TextWrapping = TextWrapping.Wrap;
         DescriptionBox.MinHeight = 64;
@@ -64,7 +64,7 @@ public sealed class StagingPanel : UserControl
             SyncPushAfterCommit();
         };
         DetachedFromVisualTree += (_, _) => SettingsService.Changed -= OnSettingsChanged;
-        ToolTip.SetTip(PushAfterCommitBox, "Nach dem Commit gleich pushen (zum Upstream des Branches)");
+        ToolTip.SetTip(PushAfterCommitBox, T("Nach dem Commit gleich pushen (zum Upstream des Branches)", "Push right after the commit (to the branch’s upstream)"));
         CommitButton.Click += (_, _) => RequestCommit();
         StageAllButton.Click += (_, _) => StageAllRequested?.Invoke(this, EventArgs.Empty);
         UnstageAllButton.Click += (_, _) => UnstageAllRequested?.Invoke(this, EventArgs.Empty);
@@ -126,7 +126,7 @@ public sealed class StagingPanel : UserControl
     public Control CommitArea { get; }
 
     /// <summary>"Sofort pushen": the view pushes the branch after the commit (remembered in the settings).</summary>
-    public CheckBox PushAfterCommitBox { get; } = new() { Content = "Sofort pushen" };
+    public CheckBox PushAfterCommitBox { get; } = new() { Content = T("Sofort pushen", "Push right away") };
 
     /// <summary>Shows the setting "Sofort pushen" in the box (another repository's box may have changed it).</summary>
     public void SyncPushAfterCommit()
@@ -196,7 +196,7 @@ public sealed class StagingPanel : UserControl
         // the owner's rule (CONCEPT §6): the actions below the form, left-aligned, the positive one first – Commit, then its options and the key
         AmendBox.VerticalAlignment = VerticalAlignment.Center;
         PushAfterCommitBox.VerticalAlignment = VerticalAlignment.Center;
-        var hint = RepoUi.Muted($"{Ui.CommandKey.Name}+Enter committet");
+        var hint = RepoUi.Muted(F("{0}+Enter committet", "{0}+Enter commits", Ui.CommandKey.Name));
         hint.VerticalAlignment = VerticalAlignment.Center;
         var actionRow = new StackPanel
         {
@@ -212,7 +212,7 @@ public sealed class StagingPanel : UserControl
             BorderThickness = new Thickness(0, 1, 0, 0),
             Child = new StackPanel { Spacing = 8, Children = { summaryRow, DescriptionBox, actionRow } },
         }.Use(Border.BackgroundProperty, "Mat.Surface").Use(Border.BorderBrushProperty, "Mat.Border");
-        AutomationProperties.SetName(area, "Commit-Nachricht");
+        AutomationProperties.SetName(area, T("Commit-Nachricht", "Commit message"));
         return area;
     }
 
@@ -222,17 +222,17 @@ public sealed class StagingPanel : UserControl
 
     public ChangeList Staged { get; } = new(ChangeListKind.Staged);
 
-    public TextBox SummaryBox { get; } = new() { Watermark = "Zusammenfassung (Pflicht)" };
+    public TextBox SummaryBox { get; } = new() { Watermark = T("Zusammenfassung (Pflicht)", "Summary (required)") };
 
-    public TextBox DescriptionBox { get; } = new() { Watermark = "Beschreibung (optional)" };
+    public TextBox DescriptionBox { get; } = new() { Watermark = T("Beschreibung (optional)", "Description (optional)") };
 
     public CheckBox AmendBox { get; } = new() { Content = "Amend" };
 
     public Button CommitButton { get; } = new Button { Content = new Controls.IconLabel { Icon = "check", Text = "Commit" } }.Themed("MatButton.Primary");
 
-    public Button StageAllButton { get; } = RepoUi.SmallButton("plus", "Alle stagen");
+    public Button StageAllButton { get; } = RepoUi.SmallButton("plus", T("Alle stagen", "Stage all"));
 
-    public Button UnstageAllButton { get; } = RepoUi.SmallButton("minus", "Alle zurücknehmen");
+    public Button UnstageAllButton { get; } = RepoUi.SmallButton("minus", T("Alle zurücknehmen", "Unstage all"));
 
     /// <summary>"23 / 72" – amber beyond the limit.</summary>
     public TextBlock Counter { get; } = new TextBlock { VerticalAlignment = VerticalAlignment.Center }.Use(TextBlock.FontSizeProperty, "Mat.FontSizeXs");
@@ -283,9 +283,9 @@ public sealed class StagingPanel : UserControl
         Unstaged.Files = status.Unstaged;
         Staged.Files = status.Staged;
         _conflictsArea.IsVisible = status.Conflicted.Count > 0;
-        _conflictsHead.Text = $"KONFLIKTE · {status.Conflicted.Count}";
-        _unstagedHead.Text = $"NICHT GESTAGED · {status.Unstaged.Count}";
-        _stagedHead.Text = $"GESTAGED · {status.Staged.Count}";
+        _conflictsHead.Text = F("KONFLIKTE · {0}", "CONFLICTS · {0}", status.Conflicted.Count);
+        _unstagedHead.Text = F("NICHT GESTAGED · {0}", "UNSTAGED · {0}", status.Unstaged.Count);
+        _stagedHead.Text = F("GESTAGED · {0}", "STAGED · {0}", status.Staged.Count);
         _emptyUnstaged.IsVisible = status.Unstaged.Count == 0;
         _emptyStaged.IsVisible = status.Staged.Count == 0;
         StageAllButton.IsEnabled = status.Unstaged.Count > 0;
@@ -342,18 +342,18 @@ public sealed class StagingPanel : UserControl
         var length = (SummaryBox.Text ?? "").Trim().Length;
         Counter.Text = $"{length} / {SummaryLimit}";
         Counter.Use(TextBlock.ForegroundProperty, length > SummaryLimit ? "Mat.WarningText" : "Mat.TextFaint");
-        ToolTip.SetTip(Counter, length > SummaryLimit ? "Die Zusammenfassung ist länger als 72 Zeichen – viele Werkzeuge kürzen sie." : "Zeichen der Zusammenfassung");
+        ToolTip.SetTip(Counter, length > SummaryLimit ? T("Die Zusammenfassung ist länger als 72 Zeichen – viele Werkzeuge kürzen sie.", "The summary is longer than 72 characters – many tools cut it short.") : T("Zeichen der Zusammenfassung", "Characters of the summary"));
         var staged = Status?.Staged.Count ?? 0;
         var amend = AmendBox.IsChecked == true;
         var conflicts = Status?.Conflicted.Count ?? 0;
         var merging = Status?.Operation == RepositoryOperation.Merge;
         CommitButton.IsEnabled = !_busy && length > 0 && conflicts == 0 && (staged > 0 || amend || merging);
         var text = amend
-            ? staged > 0 ? $"Amend mit {Texts.Count(staged, "Datei", "Dateien")}" : "Commit ändern"
-            : staged > 0 ? $"{Texts.Count(staged, "Datei", "Dateien")} committen" : merging ? "Merge committen" : "Commit";
+            ? staged > 0 ? F("Amend mit {0}", "Amend with {0}", Texts.Count(staged, T("Datei", "file"), T("Dateien", "files"))) : T("Commit ändern", "Amend commit")
+            : staged > 0 ? F("{0} committen", "Commit {0}", Texts.Count(staged, T("Datei", "file"), T("Dateien", "files"))) : merging ? T("Merge committen", "Commit merge") : "Commit";
         CommitButton.Content = new Controls.IconLabel { Icon = "check", Text = text };
         AutomationProperties.SetName(CommitButton, text);
-        ToolTip.SetTip(CommitButton, conflicts > 0 ? "Erst die Konflikte lösen" : staged == 0 && !amend && !merging ? "Stage zuerst Dateien" : $"{text} ({Ui.CommandKey.Name}+Enter)");
+        ToolTip.SetTip(CommitButton, conflicts > 0 ? T("Erst die Konflikte lösen", "Resolve the conflicts first") : staged == 0 && !amend && !merging ? T("Stage zuerst Dateien", "Stage files first") : $"{text} ({Ui.CommandKey.Name}+Enter)");
     }
 
     private async Task AmendChangedAsync()

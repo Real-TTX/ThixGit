@@ -134,53 +134,53 @@ public static partial class ProfileService
         var email = input.Email.Trim();
         if (displayName.Length == 0)
         {
-            throw new BusinessException("Bitte gib einen Namen für das Profil ein.", nameof(ProfileInput.DisplayName));
+            throw new BusinessException(T("Bitte gib einen Namen für das Profil ein.", "Please enter a name for the profile."), nameof(ProfileInput.DisplayName));
         }
 
         if (displayName.Length > MaxNameLength)
         {
-            throw new BusinessException($"Der Name ist zu lang (höchstens {MaxNameLength} Zeichen).", nameof(ProfileInput.DisplayName));
+            throw new BusinessException(F("Der Name ist zu lang (höchstens {0} Zeichen).", "The name is too long (at most {0} characters).", MaxNameLength), nameof(ProfileInput.DisplayName));
         }
 
         if (userName.Length == 0)
         {
-            throw new BusinessException("Bitte gib den Namen für die Commits ein (user.name).", nameof(ProfileInput.UserName));
+            throw new BusinessException(T("Bitte gib den Namen für die Commits ein (user.name).", "Please enter the name for the commits (user.name)."), nameof(ProfileInput.UserName));
         }
 
         if (userName.Length > MaxNameLength || userName.Any(character => char.IsControl(character) || character is '<' or '>'))
         {
-            throw new BusinessException($"Der Name für die Commits darf höchstens {MaxNameLength} Zeichen haben und kein < oder >.", nameof(ProfileInput.UserName));
+            throw new BusinessException(F("Der Name für die Commits darf höchstens {0} Zeichen haben und kein < oder >.", "The name for the commits may have at most {0} characters and no < or >.", MaxNameLength), nameof(ProfileInput.UserName));
         }
 
         if (email.Length == 0)
         {
-            throw new BusinessException("Bitte gib die E-Mail-Adresse für die Commits ein (user.email).", nameof(ProfileInput.Email));
+            throw new BusinessException(T("Bitte gib die E-Mail-Adresse für die Commits ein (user.email).", "Please enter the email address for the commits (user.email)."), nameof(ProfileInput.Email));
         }
 
         if (email.Length > MaxEmailLength || !EmailPattern().IsMatch(email))
         {
-            throw new BusinessException("Bitte gib eine gültige E-Mail-Adresse ein (name@example.com).", nameof(ProfileInput.Email));
+            throw new BusinessException(T("Bitte gib eine gültige E-Mail-Adresse ein (name@example.com).", "Please enter a valid email address (name@example.com)."), nameof(ProfileInput.Email));
         }
 
         if (!Enum.IsDefined(input.SigningFormat))
         {
-            throw new BusinessException("Dieses Signierformat gibt es nicht.", nameof(ProfileInput.SigningFormat));
+            throw new BusinessException(T("Dieses Signierformat gibt es nicht.", "This signing format does not exist."), nameof(ProfileInput.SigningFormat));
         }
 
         var signingKey = input.SigningFormat == SigningFormat.None ? "" : input.SigningKey.Trim();
         if (input.SigningFormat != SigningFormat.None && signingKey.Length == 0)
         {
-            throw new BusinessException("Bitte gib den Signierschlüssel ein (Schlüssel-ID oder öffentlicher Schlüssel).", nameof(ProfileInput.SigningKey));
+            throw new BusinessException(T("Bitte gib den Signierschlüssel ein (Schlüssel-ID oder öffentlicher Schlüssel).", "Please enter the signing key (key ID or public key)."), nameof(ProfileInput.SigningKey));
         }
 
         if (signingKey.Contains("PRIVATE KEY", StringComparison.OrdinalIgnoreCase))
         {
-            throw new BusinessException("Bitte nur die Schlüssel-ID oder den öffentlichen Schlüssel angeben – nie den privaten Schlüssel.", nameof(ProfileInput.SigningKey));
+            throw new BusinessException(T("Bitte nur die Schlüssel-ID oder den öffentlichen Schlüssel angeben – nie den privaten Schlüssel.", "Please enter only the key ID or the public key – never the private key."), nameof(ProfileInput.SigningKey));
         }
 
         if (signingKey.Length > MaxSigningKeyLength || signingKey.Any(char.IsControl))
         {
-            throw new BusinessException("Der Signierschlüssel ist zu lang oder enthält Zeilenumbrüche.", nameof(ProfileInput.SigningKey));
+            throw new BusinessException(T("Der Signierschlüssel ist zu lang oder enthält Zeilenumbrüche.", "The signing key is too long or contains line breaks."), nameof(ProfileInput.SigningKey));
         }
 
         return input with { DisplayName = displayName, UserName = userName, Email = email, SigningKey = signingKey };
@@ -235,5 +235,5 @@ public static partial class ProfileService
     [GeneratedRegex(@"^[^@\s<>]+@[^@\s<>.][^@\s<>]*$")]
     private static partial Regex EmailPattern();
 
-    private static BusinessException NotFound() => new("Das Profil gibt es nicht mehr.");
+    private static BusinessException NotFound() => new(T("Das Profil gibt es nicht mehr.", "The profile no longer exists."));
 }

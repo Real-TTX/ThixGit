@@ -30,7 +30,7 @@ public static partial class GitService
         }
 
         var headAfter = await HeadShaAsync(root, cancellationToken);
-        UndoService.Record(root, new UndoAction(UndoKind.CreateBranch, $"Branch „{branch}“ anlegen", headBefore, headAfter, branchBefore, branch, start));
+        UndoService.Record(root, new UndoAction(UndoKind.CreateBranch, F("Branch „{0}“ anlegen", "Create branch “{0}”", branch), headBefore, headAfter, branchBefore, branch, start));
         RaiseChanged(root, checkout ? RepositoryChangeKind.All : RepositoryChangeKind.Refs);
     }
 
@@ -44,7 +44,7 @@ public static partial class GitService
         EnsureRoot(root);
         if (string.IsNullOrWhiteSpace(target) || target.Trim().StartsWith('-'))
         {
-            throw new BusinessException("Bitte wähle einen Branch, Tag oder Commit.", "target");
+            throw new BusinessException(T("Bitte wähle einen Branch, Tag oder Commit.", "Please choose a branch, tag or commit."), "target");
         }
 
         var name = target.Trim();
@@ -69,7 +69,7 @@ public static partial class GitService
         }
 
         var headAfter = await HeadShaAsync(root, cancellationToken);
-        UndoService.Record(root, new UndoAction(UndoKind.Checkout, $"Auschecken „{name}“", headBefore, headAfter, branchBefore, checkedOut, headAfter, created));
+        UndoService.Record(root, new UndoAction(UndoKind.Checkout, F("Auschecken „{0}“", "Check out “{0}”", name), headBefore, headAfter, branchBefore, checkedOut, headAfter, created));
         RaiseChanged(root, RepositoryChangeKind.All);
     }
 
@@ -88,7 +88,7 @@ public static partial class GitService
         var local = remote is null ? remoteBranch[(remoteBranch.IndexOf('/') + 1)..] : remoteBranch[(remote.Length + 1)..];
         if (refs.Any(entry => entry.Kind == RefKind.LocalBranch && entry.Name == local))
         {
-            throw new BusinessException($"Es gibt schon einen lokalen Branch „{local}“, der nicht „{remoteBranch}“ folgt.", "target");
+            throw new BusinessException(F("Es gibt schon einen lokalen Branch „{0}“, der nicht „{1}“ folgt.", "There already is a local branch “{0}” that does not track “{1}”.", local, remoteBranch), "target");
         }
 
         await SwitchAsync(root, ["switch", "-c", local, "--track", remoteBranch], cancellationToken);
@@ -115,7 +115,7 @@ public static partial class GitService
         AccessPolicy.EnsureBranchChangeAllowed(branch);
         if (await CurrentBranchAsync(root, cancellationToken) == branch)
         {
-            throw new BusinessException("Der aktuelle Branch kann nicht gelöscht werden. Wechsle zuerst auf einen anderen.", "name");
+            throw new BusinessException(T("Der aktuelle Branch kann nicht gelöscht werden. Wechsle zuerst auf einen anderen.", "The current branch cannot be deleted. Switch to another one first."), "name");
         }
 
         var sha = (await GitCli.RunAsync(root, ["rev-parse", "refs/heads/" + branch], ReadOptions, cancellationToken)).Output.Trim();
@@ -126,11 +126,11 @@ public static partial class GitService
         }
         catch (GitException exception) when (exception.Failure == GitFailure.NotFullyMerged)
         {
-            throw new BusinessException($"Der Branch „{branch}“ ist nicht vollständig zusammengeführt: Seine Commits gingen verloren. Lösche ihn erzwungen, wenn du sicher bist.", "name");
+            throw new BusinessException(F("Der Branch „{0}“ ist nicht vollständig zusammengeführt: Seine Commits gingen verloren. Lösche ihn erzwungen, wenn du sicher bist.", "The branch “{0}” is not fully merged: its commits would be lost. Force the delete if you are sure.", branch), "name");
         }
 
         var head = await HeadShaAsync(root, cancellationToken);
-        UndoService.Record(root, new UndoAction(UndoKind.DeleteBranch, $"Branch „{branch}“ löschen", head, head, await CurrentBranchAsync(root, cancellationToken), branch, sha, upstream));
+        UndoService.Record(root, new UndoAction(UndoKind.DeleteBranch, F("Branch „{0}“ löschen", "Delete branch “{0}”", branch), head, head, await CurrentBranchAsync(root, cancellationToken), branch, sha, upstream));
         RaiseChanged(root, RepositoryChangeKind.Refs);
     }
 
@@ -142,7 +142,7 @@ public static partial class GitService
         var renamed = await ValidateNewBranchNameAsync(root, newName, "newName", cancellationToken);
         await WriteAsync(root, ["branch", "-m", old, renamed], cancellationToken);
         var head = await HeadShaAsync(root, cancellationToken);
-        UndoService.Record(root, new UndoAction(UndoKind.RenameBranch, $"Branch „{old}“ in „{renamed}“ umbenennen", head, head, await CurrentBranchAsync(root, cancellationToken), renamed, null, old));
+        UndoService.Record(root, new UndoAction(UndoKind.RenameBranch, F("Branch „{0}“ in „{1}“ umbenennen", "Rename branch “{0}” to “{1}”", old, renamed), head, head, await CurrentBranchAsync(root, cancellationToken), renamed, null, old));
         RaiseChanged(root, RepositoryChangeKind.Refs);
     }
 
@@ -159,7 +159,7 @@ public static partial class GitService
             var target = upstream.Trim();
             if (!await RefExistsAsync(root, "refs/remotes/" + target, cancellationToken) && !await RefExistsAsync(root, "refs/heads/" + target, cancellationToken))
             {
-                throw new BusinessException($"Den Branch „{target}“ gibt es nicht.", "upstream");
+                throw new BusinessException(F("Den Branch „{0}“ gibt es nicht.", "The branch “{0}” does not exist.", target), "upstream");
             }
 
             await WriteAsync(root, ["branch", "--set-upstream-to=" + target, local], cancellationToken);
@@ -207,7 +207,7 @@ public static partial class GitService
             var result = await RunOperationAsync(root, arguments, new GitRunOptions { Config = Diff3 }, cancellationToken);
             if (result.Success && !request.Squash && result.NewHeadSha != headBefore)
             {
-                UndoService.Record(root, new UndoAction(UndoKind.Merge, $"Merge „{source}“", headBefore, result.NewHeadSha, branch, null, null, source));
+                UndoService.Record(root, new UndoAction(UndoKind.Merge, F("Merge „{0}“", "Merge “{0}”", source), headBefore, result.NewHeadSha, branch, null, null, source));
             }
 
             return result;
@@ -231,7 +231,7 @@ public static partial class GitService
             var result = await RunOperationAsync(root, ["rebase", onto.Trim()], new GitRunOptions { Config = Diff3 }, cancellationToken);
             if (result.Success && result.NewHeadSha != headBefore)
             {
-                UndoService.Record(root, new UndoAction(UndoKind.Rebase, $"Rebase auf „{onto.Trim()}“", headBefore, result.NewHeadSha, branch, null, null, onto.Trim()));
+                UndoService.Record(root, new UndoAction(UndoKind.Rebase, F("Rebase auf „{0}“", "Rebase onto “{0}”", onto.Trim()), headBefore, result.NewHeadSha, branch, null, null, onto.Trim()));
             }
 
             return result;
@@ -255,12 +255,12 @@ public static partial class GitService
         var status = await StatusAsync(root, cancellationToken);
         if (status.Operation != RepositoryOperation.None)
         {
-            throw new BusinessException("Es läuft gerade ein anderer Vorgang (Merge, Rebase …). Schließe ihn zuerst ab.", "baseSha");
+            throw new BusinessException(T("Es läuft gerade ein anderer Vorgang (Merge, Rebase …). Schließe ihn zuerst ab.", "Another operation is in progress (merge, rebase …). Finish it first."), "baseSha");
         }
 
         if (status.Staged.Count > 0 || status.Conflicted.Count > 0 || status.Unstaged.Any(change => change.Kind != FileChangeKind.Untracked))
         {
-            throw new BusinessException("Es gibt nicht committete Änderungen. Committe oder stashe sie zuerst.", "baseSha");
+            throw new BusinessException(T("Es gibt nicht committete Änderungen. Committe oder stashe sie zuerst.", "There are uncommitted changes. Commit or stash them first."), "baseSha");
         }
 
         InteractiveRebase.Validate(steps, range.Shas);
@@ -290,7 +290,7 @@ public static partial class GitService
             var (operation, _) = ReadOperation(await GitDirAsync(root, cancellationToken));
             if (result.Success && operation == RepositoryOperation.None && result.NewHeadSha != status.HeadSha)
             {
-                UndoService.Record(root, new UndoAction(UndoKind.Rebase, "Interaktives Rebase", status.HeadSha, result.NewHeadSha, status.Branch));
+                UndoService.Record(root, new UndoAction(UndoKind.Rebase, T("Interaktives Rebase", "Interactive rebase"), status.HeadSha, result.NewHeadSha, status.Branch));
             }
 
             return result;
@@ -321,20 +321,20 @@ public static partial class GitService
         var ancestor = await GitCli.RunAsync(root, ["merge-base", "--is-ancestor", resolved, "HEAD"], ReadOptions with { Check = false }, cancellationToken);
         if (!ancestor.Succeeded)
         {
-            throw new BusinessException("Der Basis-Commit ist kein Vorgänger des aktuellen Commits.", "baseSha");
+            throw new BusinessException(T("Der Basis-Commit ist kein Vorgänger des aktuellen Commits.", "The base commit is not an ancestor of the current commit."), "baseSha");
         }
 
         var merges = await GitCli.RunAsync(root, ["rev-list", "--merges", resolved + "..HEAD"], ReadOptions, cancellationToken);
         if (merges.Output.Trim().Length > 0)
         {
-            throw new BusinessException("Zwischen dem Basis-Commit und HEAD gibt es Merges: Das interaktive Rebase geht nur ohne Merges.", "baseSha");
+            throw new BusinessException(T("Zwischen dem Basis-Commit und HEAD gibt es Merges: Das interaktive Rebase geht nur ohne Merges.", "There are merges between the base commit and HEAD: the interactive rebase only works without merges."), "baseSha");
         }
 
         var shas = (await GitCli.RunAsync(root, ["rev-list", "--reverse", resolved + "..HEAD"], ReadOptions, cancellationToken)).Output
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (shas.Length == 0)
         {
-            throw new BusinessException("Seit dem Basis-Commit gibt es keine Commits.", "baseSha");
+            throw new BusinessException(T("Seit dem Basis-Commit gibt es keine Commits.", "There are no commits since the base commit."), "baseSha");
         }
 
         return (resolved, shas);
@@ -353,7 +353,7 @@ public static partial class GitService
             var result = await RunOperationAsync(root, arguments, new GitRunOptions { Config = Diff3 }, cancellationToken);
             if (result.Success)
             {
-                UndoService.Record(root, new UndoAction(UndoKind.CherryPick, $"Cherry-Pick „{commit.Subject}“", headBefore, result.NewHeadSha, branch, null, commit.Sha));
+                UndoService.Record(root, new UndoAction(UndoKind.CherryPick, F("Cherry-Pick „{0}“", "Cherry-pick “{0}”", commit.Subject), headBefore, result.NewHeadSha, branch, null, commit.Sha));
             }
 
             return result;
@@ -377,7 +377,7 @@ public static partial class GitService
             var result = await RunOperationAsync(root, arguments, new GitRunOptions { Config = Diff3 }, cancellationToken);
             if (result.Success)
             {
-                UndoService.Record(root, new UndoAction(UndoKind.Revert, $"Revert „{commit.Subject}“", headBefore, result.NewHeadSha, branch, null, commit.Sha));
+                UndoService.Record(root, new UndoAction(UndoKind.Revert, F("Revert „{0}“", "Revert “{0}”", commit.Subject), headBefore, result.NewHeadSha, branch, null, commit.Sha));
             }
 
             return result;
@@ -395,7 +395,7 @@ public static partial class GitService
         var status = await StatusAsync(root, cancellationToken);
         if (status.Conflicted.Count > 0)
         {
-            throw new BusinessException("Es gibt noch ungelöste Konflikte. Löse sie zuerst.");
+            throw new BusinessException(T("Es gibt noch ungelöste Konflikte. Löse sie zuerst.", "There are still unresolved conflicts. Resolve them first."));
         }
 
         string[] arguments = status.Operation switch
@@ -405,7 +405,7 @@ public static partial class GitService
             RepositoryOperation.CherryPick => ["cherry-pick", "--continue"],
             RepositoryOperation.Revert => ["revert", "--continue"],
             RepositoryOperation.ApplyMailbox => ["am", "--continue"],
-            _ => throw new BusinessException("Es läuft gerade kein Merge, Rebase, Cherry-Pick oder Revert."),
+            _ => throw new BusinessException(T("Es läuft gerade kein Merge, Rebase, Cherry-Pick oder Revert.", "No merge, rebase, cherry-pick or revert is in progress.")),
         };
         try
         {
@@ -429,7 +429,7 @@ public static partial class GitService
             RepositoryOperation.Revert => ["revert", "--abort"],
             RepositoryOperation.ApplyMailbox => ["am", "--abort"],
             RepositoryOperation.Bisect => ["bisect", "reset"],
-            _ => throw new BusinessException("Es läuft gerade kein Vorgang, der abgebrochen werden könnte."),
+            _ => throw new BusinessException(T("Es läuft gerade kein Vorgang, der abgebrochen werden könnte.", "No operation is in progress that could be aborted.")),
         };
         try
         {
@@ -451,7 +451,7 @@ public static partial class GitService
             RepositoryOperation.CherryPick => ["cherry-pick", "--skip"],
             RepositoryOperation.Revert => ["revert", "--skip"],
             RepositoryOperation.ApplyMailbox => ["am", "--skip"],
-            _ => throw new BusinessException("Überspringen geht nur während eines Rebase, Cherry-Pick oder Revert."),
+            _ => throw new BusinessException(T("Überspringen geht nur während eines Rebase, Cherry-Pick oder Revert.", "Skipping only works during a rebase, cherry-pick or revert.")),
         };
         try
         {
@@ -502,7 +502,7 @@ public static partial class GitService
             throw new BusinessException(exception.Message, "mode");
         }
 
-        UndoService.Record(root, new UndoAction(UndoKind.Reset, $"Zurücksetzen auf {Short(target)}", headBefore, target, branch, null, null, flag[2..]));
+        UndoService.Record(root, new UndoAction(UndoKind.Reset, F("Zurücksetzen auf {0}", "Reset to {0}", Short(target)), headBefore, target, branch, null, null, flag[2..]));
         RaiseChanged(root, RepositoryChangeKind.All);
     }
 
@@ -523,7 +523,7 @@ public static partial class GitService
         }
 
         var head = await HeadShaAsync(root, cancellationToken);
-        UndoService.Record(root, new UndoAction(UndoKind.CreateTag, $"Tag „{tag}“ anlegen", head, head, await CurrentBranchAsync(root, cancellationToken), tag, target,
+        UndoService.Record(root, new UndoAction(UndoKind.CreateTag, F("Tag „{0}“ anlegen", "Create tag “{0}”", tag), head, head, await CurrentBranchAsync(root, cancellationToken), tag, target,
             TagMessage: string.IsNullOrWhiteSpace(message) ? null : message.Trim()));
         RaiseChanged(root, RepositoryChangeKind.Refs);
     }
@@ -534,7 +534,7 @@ public static partial class GitService
         EnsureRoot(root);
         if (string.IsNullOrWhiteSpace(name) || !await RefExistsAsync(root, "refs/tags/" + name.Trim(), cancellationToken))
         {
-            throw new BusinessException($"Den Tag „{name}“ gibt es nicht.", "name");
+            throw new BusinessException(F("Den Tag „{0}“ gibt es nicht.", "The tag “{0}” does not exist.", name), "name");
         }
 
         var tag = name.Trim();
@@ -542,7 +542,7 @@ public static partial class GitService
         var message = (await RefsAsync(root, cancellationToken)).FirstOrDefault(entry => entry.Kind == RefKind.Tag && entry.Name == tag)?.TagMessage;
         await WriteAsync(root, ["tag", "-d", tag], cancellationToken);
         var head = await HeadShaAsync(root, cancellationToken);
-        UndoService.Record(root, new UndoAction(UndoKind.DeleteTag, $"Tag „{tag}“ löschen", head, head, await CurrentBranchAsync(root, cancellationToken), tag, objectSha, TagMessage: message));
+        UndoService.Record(root, new UndoAction(UndoKind.DeleteTag, F("Tag „{0}“ löschen", "Delete tag “{0}”", tag), head, head, await CurrentBranchAsync(root, cancellationToken), tag, objectSha, TagMessage: message));
         RaiseChanged(root, RepositoryChangeKind.Refs);
     }
 
@@ -557,7 +557,7 @@ public static partial class GitService
         EnsureRoot(root);
         var status = await StatusAsync(root, cancellationToken);
         var conflict = status.Conflicted.FirstOrDefault(change => change.Path == path?.Replace('\\', '/'))
-                       ?? throw new BusinessException($"Die Datei „{path}“ hat keinen Konflikt.", "path");
+                       ?? throw new BusinessException(F("Die Datei „{0}“ hat keinen Konflikt.", "The file “{0}” has no conflict.", path), "path");
         var sideExists = side == ConflictSide.Ours
             ? conflict.Conflict is not (ConflictKind.DeletedByUs or ConflictKind.AddedByThem or ConflictKind.BothDeleted)
             : conflict.Conflict is not (ConflictKind.DeletedByThem or ConflictKind.AddedByUs or ConflictKind.BothDeleted);
@@ -581,7 +581,7 @@ public static partial class GitService
         EnsureRoot(root);
         if (string.IsNullOrWhiteSpace(path))
         {
-            throw new BusinessException("Bitte wähle eine Datei.", "path");
+            throw new BusinessException(T("Bitte wähle eine Datei.", "Please choose a file."), "path");
         }
 
         await WriteAsync(root, ["add", "-A", "--", path.Replace('\\', '/')], cancellationToken, new GitRunOptions { LiteralPathspecs = true });
@@ -622,7 +622,7 @@ public static partial class GitService
         var (operation, _) = ReadOperation(await GitDirAsync(root, cancellationToken));
         if (operation != RepositoryOperation.None)
         {
-            throw new BusinessException("Es läuft gerade ein anderer Vorgang (Merge, Rebase …). Schließe ihn zuerst ab oder brich ihn ab.");
+            throw new BusinessException(T("Es läuft gerade ein anderer Vorgang (Merge, Rebase …). Schließe ihn zuerst ab oder brich ihn ab.", "Another operation is in progress (merge, rebase …). Finish it or abort it first."));
         }
     }
 

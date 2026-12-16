@@ -114,25 +114,25 @@ internal static class RepoUi
 
     public static string KindName(FileChangeKind kind) => kind switch
     {
-        FileChangeKind.Added => "Neu",
-        FileChangeKind.Untracked => "Neu (nicht verfolgt)",
-        FileChangeKind.Deleted => "Gelöscht",
-        FileChangeKind.Renamed => "Umbenannt",
-        FileChangeKind.Copied => "Kopiert",
-        FileChangeKind.TypeChanged => "Typ geändert",
-        FileChangeKind.Conflicted => "Konflikt",
-        _ => "Geändert",
+        FileChangeKind.Added => T("Neu", "New"),
+        FileChangeKind.Untracked => T("Neu (nicht verfolgt)", "New (untracked)"),
+        FileChangeKind.Deleted => T("Gelöscht", "Deleted"),
+        FileChangeKind.Renamed => T("Umbenannt", "Renamed"),
+        FileChangeKind.Copied => T("Kopiert", "Copied"),
+        FileChangeKind.TypeChanged => T("Typ geändert", "Type changed"),
+        FileChangeKind.Conflicted => T("Konflikt", "Conflict"),
+        _ => T("Geändert", "Modified"),
     };
 
     public static string ConflictName(ConflictKind kind) => kind switch
     {
-        ConflictKind.BothAdded => "beide hinzugefügt",
-        ConflictKind.DeletedByUs => "bei uns gelöscht",
-        ConflictKind.DeletedByThem => "bei ihnen gelöscht",
-        ConflictKind.AddedByUs => "von uns hinzugefügt",
-        ConflictKind.AddedByThem => "von ihnen hinzugefügt",
-        ConflictKind.BothDeleted => "beide gelöscht",
-        _ => "beide geändert",
+        ConflictKind.BothAdded => T("beide hinzugefügt", "both added"),
+        ConflictKind.DeletedByUs => T("bei uns gelöscht", "deleted by us"),
+        ConflictKind.DeletedByThem => T("bei ihnen gelöscht", "deleted by them"),
+        ConflictKind.AddedByUs => T("von uns hinzugefügt", "added by us"),
+        ConflictKind.AddedByThem => T("von ihnen hinzugefügt", "added by them"),
+        ConflictKind.BothDeleted => T("beide gelöscht", "both deleted"),
+        _ => T("beide geändert", "both modified"),
     };
 
     /// <summary>The letter of a change in a small tinted square (A green, M amber, D red, R blue).</summary>
@@ -181,7 +181,7 @@ internal static class RepoUi
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         if (additions < 0)
         {
-            panel.Children.Add(Faint("binär"));
+            panel.Children.Add(Faint(T("binär", "binary")));
             return panel;
         }
 

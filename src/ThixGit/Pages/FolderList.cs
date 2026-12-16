@@ -19,18 +19,18 @@ namespace ThixGit.Pages;
 /// </summary>
 public sealed class FolderList
 {
-    private static readonly string[] Filters = ["Alle", "Auf diesem Computer", "Nicht auf diesem Computer"];
-    private static readonly string[] Sorts = ["Nach Name", "Zuletzt durchsucht", "Nach Anzahl"];
+    private static string[] Filters => [T("Alle", "All"), T("Auf diesem Computer", "On this computer"), T("Nicht auf diesem Computer", "Not on this computer")];
+    private static string[] Sorts => [T("Nach Name", "By name"), T("Zuletzt durchsucht", "Last scanned"), T("Nach Anzahl", "By count")];
 
-    private readonly ListToolbar _toolbar = new("Projektordner suchen", Filters, Sorts);
+    private readonly ListToolbar _toolbar = new(T("Projektordner suchen", "Search project folders"), Filters, Sorts);
     private readonly DataTable _table;
     private readonly InfoBar _message = new();
     private readonly TextBlock _count = new();
     private readonly FolderScanLine _scanLine = new();
-    private readonly Button _newButton = PageLayout.Primary("plus", "Projektordner hinzufügen …");
-    private readonly Button _scanButton = PageLayout.Button("search", "Jetzt durchsuchen");
-    private readonly Button _editButton = PageLayout.Button("edit", "Bearbeiten");
-    private readonly Button _removeButton = PageLayout.Delete("Entfernen");
+    private readonly Button _newButton = PageLayout.Primary("plus", T("Projektordner hinzufügen …", "Add project folder …"));
+    private readonly Button _scanButton = PageLayout.Button("search", T("Jetzt durchsuchen", "Scan now"));
+    private readonly Button _editButton = PageLayout.Button("edit", T("Bearbeiten", "Edit"));
+    private readonly Button _removeButton = PageLayout.Delete(T("Entfernen", "Remove"));
     private readonly Control _owner;
     private IReadOnlyList<RepositoryFolder> _folders = [];
     private Dictionary<Guid, IReadOnlyList<RepositoryRecord>> _members = [];
@@ -41,15 +41,15 @@ public sealed class FolderList
         _owner = owner;
         _table = new DataTable(
         [
-            new TableColumn("Projektordner", new GridLength(2.2, GridUnitType.Star), row => NameCell((RepositoryFolder)row)),
-            new TableColumn("Ordner auf diesem Computer", new GridLength(2.6, GridUnitType.Star), row => FolderCell((RepositoryFolder)row)),
+            new TableColumn(T("Projektordner", "Project folder"), new GridLength(2.2, GridUnitType.Star), row => NameCell((RepositoryFolder)row)),
+            new TableColumn(T("Ordner auf diesem Computer", "Folder on this computer"), new GridLength(2.6, GridUnitType.Star), row => FolderCell((RepositoryFolder)row)),
             new TableColumn("Repositories", new GridLength(1.1, GridUnitType.Star), row => CountCell((RepositoryFolder)row)),
-            new TableColumn("Zuletzt durchsucht", new GridLength(2, GridUnitType.Star), row => ScanCell((RepositoryFolder)row)),
-            new TableColumn("Neue aufnehmen", new GridLength(130), row => AutoAddCell((RepositoryFolder)row)),
-        ], "Projektordner")
+            new TableColumn(T("Zuletzt durchsucht", "Last scanned"), new GridLength(2, GridUnitType.Star), row => ScanCell((RepositoryFolder)row)),
+            new TableColumn(T("Neue aufnehmen", "Add new ones"), new GridLength(130), row => AutoAddCell((RepositoryFolder)row)),
+        ], T("Projektordner", "Project folders"))
         {
             KeyOf = row => row is RepositoryFolder folder ? folder.Id : row,
-            EmptyText = "Noch keine Projektordner. Wähle einen Ordner, in dem deine Repositories liegen – ThixGit findet sie dort selbst und nimmt neue auf.",
+            EmptyText = T("Noch keine Projektordner. Wähle einen Ordner, in dem deine Repositories liegen – ThixGit findet sie dort selbst und nimmt neue auf.", "No project folders yet. Choose a folder your repositories are in – ThixGit finds them there itself and adds new ones."),
         };
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += (_, row) =>
@@ -70,8 +70,8 @@ public sealed class FolderList
             }
         };
         _removeButton.Click += async (_, _) => await RemoveAsync();
-        ToolTip.SetTip(_newButton, "Einen Ordner wählen, in dem Repositories liegen – ThixGit findet sie selbst");
-        ToolTip.SetTip(_scanButton, "Die gewählten Projektordner (ohne Auswahl: alle) jetzt durchsuchen und neue Repositories aufnehmen");
+        ToolTip.SetTip(_newButton, T("Einen Ordner wählen, in dem Repositories liegen – ThixGit findet sie selbst", "Choose a folder with repositories in it – ThixGit finds them itself"));
+        ToolTip.SetTip(_scanButton, T("Die gewählten Projektordner (ohne Auswahl: alle) jetzt durchsuchen und neue Repositories aufnehmen", "Scan the selected project folders (none selected: all) now and add new repositories"));
         var table = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
         table.Children.Add(_scanLine);
         Grid.SetRow(_table, 1);
@@ -168,8 +168,8 @@ public sealed class FolderList
         if (folders.Count == 0)
         {
             _message.Show(chosen.Count > 0
-                ? "Dieser Projektordner ist auf diesem Computer nicht eingerichtet. Unter „Bearbeiten“ wählst du seinen Ordner hier."
-                : "Kein Projektordner ist auf diesem Computer eingerichtet.", InfoSeverity.Warning);
+                ? T("Dieser Projektordner ist auf diesem Computer nicht eingerichtet. Unter „Bearbeiten“ wählst du seinen Ordner hier.", "This project folder isn't set up on this computer. Choose its folder here under “Edit”.")
+                : T("Kein Projektordner ist auf diesem Computer eingerichtet.", "No project folder is set up on this computer."), InfoSeverity.Warning);
             return;
         }
 
@@ -178,7 +178,7 @@ public sealed class FolderList
         Show();
         try
         {
-            var what = folders.Count == 1 ? folders[0].Name : Texts.Count(folders.Count, "Projektordner", "Projektordner");
+            var what = folders.Count == 1 ? folders[0].Name : Texts.Count(folders.Count, T("Projektordner", "project folder"), T("Projektordner", "project folders"));
             var names = folders.ToDictionary(folder => folder.Id, folder => folder.Name);
             var results = await _scanLine.RunAsync(what, names, async (progress, token) =>
             {
@@ -192,7 +192,7 @@ public sealed class FolderList
             });
             if (results is null)
             {
-                _message.Show("Das Durchsuchen ist abgebrochen.", InfoSeverity.Info);
+                _message.Show(T("Das Durchsuchen ist abgebrochen.", "The scan was canceled."), InfoSeverity.Info);
                 return;
             }
 
@@ -232,7 +232,7 @@ public sealed class FolderList
         };
         var rows = shown.Cast<object>().ToList();
         _table.Items = rows;
-        _count.Text = rows.Count == _folders.Count ? Texts.Count(rows.Count, "Projektordner", "Projektordner") : $"{rows.Count} von {_folders.Count}";
+        _count.Text = rows.Count == _folders.Count ? Texts.Count(rows.Count, T("Projektordner", "project folder"), T("Projektordner", "project folders")) : F("{0} von {1}", "{0} of {1}", rows.Count, _folders.Count);
         UpdateActions();
     }
 
@@ -279,17 +279,17 @@ public sealed class FolderList
 
     /// <summary>The question before a project folder goes: its repositories stay in the list unless the switch says otherwise.</summary>
     internal static Task<(bool Confirmed, bool Option)> AskRemoveAsync(Window? owner, RepositoryFolder folder, int members) =>
-        ConfirmDialog.AskWithOptionAsync(owner, "Projektordner entfernen?",
+        ConfirmDialog.AskWithOptionAsync(owner, T("Projektordner entfernen?", "Remove project folder?"),
             members == 0
-                ? $"„{folder.Name}“ verschwindet – auf allen deinen Computern. Ordner und Dateien bleiben unangetastet."
-                : $"„{folder.Name}“ verschwindet – auf allen deinen Computern. Seine {Texts.Count(members, "Repository bleibt", "Repositories bleiben")} in der Liste, wenn du nichts anderes wählst. Ordner und Dateien bleiben unangetastet.",
-            "Entfernen", members == 0 ? null : "Seine Repositories auch aus der Liste nehmen", isDestructive: true);
+                ? F("„{0}“ verschwindet – auf allen deinen Computern. Ordner und Dateien bleiben unangetastet.", "“{0}” goes away – on all your computers. Folders and files stay untouched.", folder.Name)
+                : F("„{0}“ verschwindet – auf allen deinen Computern. Seine {1} in der Liste, wenn du nichts anderes wählst. Ordner und Dateien bleiben unangetastet.", "“{0}” goes away – on all your computers. Its {1} in the list unless you choose otherwise. Folders and files stay untouched.", folder.Name, Texts.Count(members, T("Repository bleibt", "repository stays"), T("Repositories bleiben", "repositories stay"))),
+            T("Entfernen", "Remove"), members == 0 ? null : T("Seine Repositories auch aus der Liste nehmen", "Also take its repositories off the list"), isDestructive: true);
 
     /// <summary>What the list says after a project folder went.</summary>
     internal static string RemovedText(RepositoryFolder folder, int members, bool removeRepositories) =>
-        members == 0 ? $"„{folder.Name}“ ist entfernt."
-        : removeRepositories ? $"„{folder.Name}“ ist entfernt – mit {Texts.Count(members, "Repository", "Repositories")}. Die Ordner bleiben."
-        : $"„{folder.Name}“ ist entfernt. Seine {Texts.Count(members, "Repository bleibt", "Repositories bleiben")} in der Liste.";
+        members == 0 ? F("„{0}“ ist entfernt.", "“{0}” was removed.", folder.Name)
+        : removeRepositories ? F("„{0}“ ist entfernt – mit {1}. Die Ordner bleiben.", "“{0}” was removed – with {1}. The folders stay.", folder.Name, Texts.Count(members, T("Repository", "repository"), T("Repositories", "repositories")))
+        : F("„{0}“ ist entfernt. Seine {1} in der Liste.", "“{0}” was removed. Its {1} in the list.", folder.Name, Texts.Count(members, T("Repository bleibt", "repository stays"), T("Repositories bleiben", "repositories stay")));
 
     // ---- cells ------------------------------------------------------------------------------------------------------
 
@@ -299,15 +299,15 @@ public sealed class FolderList
     {
         if (RepositoryFolderService.LocalPath(folder) is not { } path)
         {
-            var away = new IconLabel { Icon = "cloud", Text = "Nicht auf diesem Computer", IconSize = 14, Spacing = 6 };
+            var away = new IconLabel { Icon = "cloud", Text = T("Nicht auf diesem Computer", "Not on this computer"), IconSize = 14, Spacing = 6 };
             away.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
-            ToolTip.SetTip(away, "Auf einem anderen Computer eingerichtet – unter „Bearbeiten“ wählst du seinen Ordner hier.");
+            ToolTip.SetTip(away, T("Auf einem anderen Computer eingerichtet – unter „Bearbeiten“ wählst du seinen Ordner hier.", "Set up on another computer – choose its folder here under “Edit”."));
             return away;
         }
 
         if (!Directory.Exists(path))
         {
-            var missing = new IconLabel { Icon = "alert", Text = "Ordner nicht gefunden", IconSize = 14, Spacing = 6 };
+            var missing = new IconLabel { Icon = "alert", Text = T("Ordner nicht gefunden", "Folder not found"), IconSize = 14, Spacing = 6 };
             missing.Use(TextBlock.ForegroundProperty, "Mat.WarningText");
             ToolTip.SetTip(missing, PathDisplay(path));
             return missing;
@@ -320,13 +320,13 @@ public sealed class FolderList
     {
         var members = MembersOf(folder);
         var missing = members.Count(record => record.IsMissingHere);
-        var count = DataTable.Text(Texts.Count(members.Count, "Repository", "Repositories"));
+        var count = DataTable.Text(Texts.Count(members.Count, T("Repository", "repository"), T("Repositories", "repositories")));
         if (missing == 0)
         {
             return count;
         }
 
-        var note = new TextBlock { Text = missing == 1 ? "1 fehlt" : $"{missing} fehlen", FontSize = MatTokens.Type.FsXs }.Use(TextBlock.ForegroundProperty, "Mat.WarningText");
+        var note = new TextBlock { Text = missing == 1 ? T("1 fehlt", "1 missing") : F("{0} fehlen", "{0} missing", missing), FontSize = MatTokens.Type.FsXs }.Use(TextBlock.ForegroundProperty, "Mat.WarningText");
         return new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { count, note } };
     }
 
@@ -334,7 +334,7 @@ public sealed class FolderList
     {
         if (_scanning.Contains(folder.Id))
         {
-            return new IconLabel { Icon = "search", Text = "Wird durchsucht …", IconSize = 14, Spacing = 6 }.Use(TextBlock.ForegroundProperty, "Mat.AccentText");
+            return new IconLabel { Icon = "search", Text = T("Wird durchsucht …", "Scanning …"), IconSize = 14, Spacing = 6 }.Use(TextBlock.ForegroundProperty, "Mat.AccentText");
         }
 
         if (RepositoryFolderService.LastScan(folder.Id) is not { } scan)
@@ -358,10 +358,10 @@ public sealed class FolderList
     private static Control AutoAddCell(RepositoryFolder folder)
     {
         // "Automatisch" in the soft accent, "Nachfragen" quiet and outlined – the two must be told apart at a glance
-        var badge = folder.AutoAdd ? DataTable.Badge("Automatisch", soft: true) : DataTable.QuietBadge("Nachfragen");
+        var badge = folder.AutoAdd ? DataTable.Badge(T("Automatisch", "Automatically"), soft: true) : DataTable.QuietBadge(T("Nachfragen", "Ask"));
         ToolTip.SetTip(badge, folder.AutoAdd
-            ? "Neue Repositories in diesem Ordner kommen von selbst in die Liste."
-            : "Neue Repositories meldet ThixGit nur – „Jetzt durchsuchen“ nimmt sie auf.");
+            ? T("Neue Repositories in diesem Ordner kommen von selbst in die Liste.", "New repositories in this folder go into the list by themselves.")
+            : T("Neue Repositories meldet ThixGit nur – „Jetzt durchsuchen“ nimmt sie auf.", "ThixGit only reports new repositories – “Scan now” adds them."));
         return badge;
     }
 }

@@ -18,18 +18,18 @@ public sealed class PushDialog : RepositoryDialog
     private readonly InfoBar _forceWarning = new();
 
     public PushDialog(string root, IReadOnlyList<string> remotes, string branch, string? upstream)
-        : base(root, "Push", $"Schickt die Commits von „{branch}“ an ein Remote.")
+        : base(root, "Push", F("Schickt die Commits von „{0}“ an ein Remote.", "Sends the commits of “{0}” to a remote.", branch))
     {
         Branch = branch;
         AutomationProperties.SetName(RemoteBox, "Remote");
-        AutomationProperties.SetName(RemoteBranchBox, "Branch auf dem Remote");
+        AutomationProperties.SetName(RemoteBranchBox, T("Branch auf dem Remote", "Branch on the remote"));
         var (upstreamRemote, upstreamBranch) = SplitUpstream(upstream, remotes);
         RemoteBox.ItemsSource = remotes;
         RemoteBox.SelectedItem = upstreamRemote ?? remotes.FirstOrDefault(remote => remote == "origin") ?? remotes.FirstOrDefault();
         RemoteBranchBox.Text = upstreamBranch ?? branch;
         AddField("Remote", RemoteBox, "remote");
         AddField("Branch", new TextBlock { Text = branch, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center }, "branch");
-        AddField("Name auf dem Remote", RemoteBranchBox, "remoteBranch");
+        AddField(T("Name auf dem Remote", "Name on the remote"), RemoteBranchBox, "remoteBranch");
         UpstreamBox.IsChecked = upstream is null;
         Add(UpstreamBox);
         ForceBox.IsVisible = !AccessPolicy.IsForcePushDisabled && !AccessPolicy.IsBranchProtected(branch);
@@ -41,7 +41,7 @@ public sealed class PushDialog : RepositoryDialog
         FirstFocus = RemoteBox;
         if (remotes.Count == 0)
         {
-            Message.Show("Dieses Repository hat noch kein Remote.", InfoSeverity.Warning);
+            Message.Show(T("Dieses Repository hat noch kein Remote.", "This repository has no remote yet."), InfoSeverity.Warning);
             AcceptButton.IsEnabled = false;
         }
     }
@@ -52,9 +52,9 @@ public sealed class PushDialog : RepositoryDialog
 
     public TextBox RemoteBranchBox { get; } = FormFields.TextBox();
 
-    public CheckBox UpstreamBox { get; } = Check("Als Upstream setzen (Pull und Push merken sich das Remote)", false);
+    public CheckBox UpstreamBox { get; } = Check(T("Als Upstream setzen (Pull und Push merken sich das Remote)", "Set as upstream (pull and push remember the remote)"), false);
 
-    public CheckBox ForceBox { get; } = Check("Erzwingen (mit Lease)", false);
+    public CheckBox ForceBox { get; } = Check(T("Erzwingen (mit Lease)", "Force (with lease)"), false);
 
     /// <summary>What to push (after <see cref="RepositoryDialog.AcceptAsync"/>).</summary>
     public PushRequest? Request { get; private set; }
@@ -63,9 +63,11 @@ public sealed class PushDialog : RepositoryDialog
     {
         if (ForceBox.IsChecked == true)
         {
-            _forceWarning.Show("Erzwingen überschreibt den Branch auf dem Remote mit deinem Stand. „Mit Lease“ bricht ab, wenn dort inzwischen "
-                               + "jemand anderes etwas gepusht hat – trotzdem gehen Commits verloren, die nur dort liegen.", InfoSeverity.Warning);
-            SetAccept("upload", "Erzwungen pushen", destructive: true);
+            _forceWarning.Show(T("Erzwingen überschreibt den Branch auf dem Remote mit deinem Stand. „Mit Lease“ bricht ab, wenn dort inzwischen "
+                               + "jemand anderes etwas gepusht hat – trotzdem gehen Commits verloren, die nur dort liegen.",
+                               "Force overwrites the branch on the remote with your state. “With lease” stops if someone else has pushed there "
+                               + "in the meantime – still, commits that exist only there are lost."), InfoSeverity.Warning);
+            SetAccept("upload", T("Erzwungen pushen", "Force push"), destructive: true);
         }
         else
         {
@@ -78,13 +80,13 @@ public sealed class PushDialog : RepositoryDialog
     {
         if (RemoteBox.SelectedItem is not string remote)
         {
-            throw new BusinessException("Bitte wähle ein Remote.", "remote");
+            throw new BusinessException(T("Bitte wähle ein Remote.", "Please choose a remote."), "remote");
         }
 
         var remoteBranch = (RemoteBranchBox.Text ?? "").Trim();
         if (remoteBranch.Length == 0)
         {
-            throw new BusinessException("Bitte gib den Namen auf dem Remote an.", "remoteBranch");
+            throw new BusinessException(T("Bitte gib den Namen auf dem Remote an.", "Please enter the name on the remote."), "remoteBranch");
         }
 
         Request = new PushRequest(remote, Branch, remoteBranch == Branch ? null : remoteBranch, UpstreamBox.IsChecked == true,

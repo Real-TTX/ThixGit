@@ -69,7 +69,7 @@ public static class AccessPolicy
     {
         if (IsConfigurationLocked)
         {
-            throw new BusinessException("Die Einstellungen wurden von einem Administrator gesperrt (Richtlinie LockConfiguration).");
+            throw new BusinessException(T("Die Einstellungen wurden von einem Administrator gesperrt (Richtlinie LockConfiguration).", "The settings were locked by an administrator (policy LockConfiguration)."));
         }
     }
 
@@ -77,7 +77,7 @@ public static class AccessPolicy
     {
         if (IsCloudDisabled)
         {
-            throw new BusinessException("Die Cloud-Synchronisierung wurde von einem Administrator deaktiviert (Richtlinie DisableCloud).");
+            throw new BusinessException(T("Die Cloud-Synchronisierung wurde von einem Administrator deaktiviert (Richtlinie DisableCloud).", "Cloud sync was turned off by an administrator (policy DisableCloud)."));
         }
     }
 
@@ -85,7 +85,7 @@ public static class AccessPolicy
     {
         if (AreUpdatesDisabled)
         {
-            throw new BusinessException("Updates wurden von einem Administrator deaktiviert (Richtlinie DisableUpdates).");
+            throw new BusinessException(T("Updates wurden von einem Administrator deaktiviert (Richtlinie DisableUpdates).", "Updates were turned off by an administrator (policy DisableUpdates)."));
         }
     }
 
@@ -94,7 +94,7 @@ public static class AccessPolicy
     {
         if (IsNetworkDisabled)
         {
-            throw new BusinessException("Verbindungen ins Netzwerk (Abrufen, Pull, Push, Klonen, Hoster) wurden von einem Administrator gesperrt (Richtlinie DisableNetwork).");
+            throw new BusinessException(T("Verbindungen ins Netzwerk (Abrufen, Pull, Push, Klonen, Hoster) wurden von einem Administrator gesperrt (Richtlinie DisableNetwork).", "Network connections (fetch, pull, push, clone, hosters) were locked by an administrator (policy DisableNetwork)."));
         }
     }
 
@@ -103,12 +103,12 @@ public static class AccessPolicy
     {
         if (IsForcePushDisabled)
         {
-            throw new BusinessException("Push mit Force wurde von einem Administrator deaktiviert (Richtlinie DisableForcePush).");
+            throw new BusinessException(T("Push mit Force wurde von einem Administrator deaktiviert (Richtlinie DisableForcePush).", "Force push was turned off by an administrator (policy DisableForcePush)."));
         }
 
         if (IsBranchProtected(branchName))
         {
-            throw new BusinessException($"Der Branch „{branchName}“ ist geschützt: kein Push mit Force (Richtlinie ProtectedBranches).");
+            throw new BusinessException(F("Der Branch „{0}“ ist geschützt: kein Push mit Force (Richtlinie ProtectedBranches).", "The branch “{0}” is protected: no force push (policy ProtectedBranches).", branchName));
         }
     }
 
@@ -117,7 +117,7 @@ public static class AccessPolicy
     {
         if (IsBranchProtected(branchName))
         {
-            throw new BusinessException($"Der Branch „{branchName}“ ist geschützt: Löschen und Zurücksetzen sind gesperrt (Richtlinie ProtectedBranches).");
+            throw new BusinessException(F("Der Branch „{0}“ ist geschützt: Löschen und Zurücksetzen sind gesperrt (Richtlinie ProtectedBranches).", "The branch “{0}” is protected: delete and reset are locked (policy ProtectedBranches).", branchName));
         }
     }
 

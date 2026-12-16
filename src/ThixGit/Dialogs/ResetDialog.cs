@@ -18,12 +18,12 @@ public sealed class ResetDialog : RepositoryDialog
     private readonly InfoBar _hardWarning = new();
 
     public ResetDialog(string root, string sha, string commitLabel, string? branch, ResetMode mode = ResetMode.Mixed)
-        : base(root, "Zurücksetzen", $"Setzt {(branch is null ? "HEAD" : $"„{branch}“")} auf {commitLabel} zurück. Commits danach bleiben im Reflog – mit „Rückgängig“ holst du sie zurück.", 540)
+        : base(root, T("Zurücksetzen", "Reset"), F("Setzt {0} auf {1} zurück. Commits danach bleiben im Reflog – mit „Rückgängig“ holst du sie zurück.", "Resets {0} to {1}. Later commits stay in the reflog – “Undo” brings them back.", branch is null ? "HEAD" : F("„{0}“", "“{0}”", branch), commitLabel), 540)
     {
         Sha = sha;
-        SoftButton = Choice("Soft", "Nur der Branch springt zurück. Die Änderungen der Commits danach liegen gestaged bereit.");
-        MixedButton = Choice("Mixed", "Der Branch springt zurück, die Änderungen bleiben in der Arbeitskopie – nicht gestaged.");
-        HardButton = Choice("Hard", "Branch und Arbeitskopie springen zurück. Alle nicht committeten Änderungen gehen verloren.");
+        SoftButton = Choice("Soft", T("Nur der Branch springt zurück. Die Änderungen der Commits danach liegen gestaged bereit.", "Only the branch moves back. The changes of the later commits are ready, staged."));
+        MixedButton = Choice("Mixed", T("Der Branch springt zurück, die Änderungen bleiben in der Arbeitskopie – nicht gestaged.", "The branch moves back, the changes stay in the working copy – unstaged."));
+        HardButton = Choice("Hard", T("Branch und Arbeitskopie springen zurück. Alle nicht committeten Änderungen gehen verloren.", "Branch and working copy move back. All uncommitted changes are lost."));
         var choices = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 12), Children = { SoftButton, MixedButton, HardButton } };
         Add(choices);
         _hardWarning.Margin = new Thickness(0, 0, 0, 12);
@@ -72,13 +72,13 @@ public sealed class ResetDialog : RepositoryDialog
     {
         if (Mode == ResetMode.Hard)
         {
-            _hardWarning.Show("Hard löscht nicht committete Änderungen endgültig – auch „Rückgängig“ bringt sie nicht zurück.", InfoSeverity.Warning);
-            SetAccept("undo", "Hart zurücksetzen", destructive: true);
+            _hardWarning.Show(T("Hard löscht nicht committete Änderungen endgültig – auch „Rückgängig“ bringt sie nicht zurück.", "Hard deletes uncommitted changes for good – not even “Undo” brings them back."), InfoSeverity.Warning);
+            SetAccept("undo", T("Hart zurücksetzen", "Hard reset"), destructive: true);
         }
         else
         {
             _hardWarning.Hide();
-            SetAccept("undo", "Zurücksetzen");
+            SetAccept("undo", T("Zurücksetzen", "Reset"));
         }
     }
 

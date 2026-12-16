@@ -194,8 +194,8 @@ public static class AccountService
         AccessPolicy.EnsureNetworkAllowed();
         var account = Get(id) ?? throw NotFound();
         var token = Token(account) ?? throw new BusinessException(IsTokenForOtherAddress(account)
-            ? "Die Adresse des Kontos hat sich geändert – bitte gib den Token auf diesem Computer neu ein."
-            : "Auf diesem Computer ist für dieses Konto kein Token gespeichert.", nameof(AccountInput.Token));
+            ? T("Die Adresse des Kontos hat sich geändert – bitte gib den Token auf diesem Computer neu ein.", "The account's address has changed – please enter the token on this computer again.")
+            : T("Auf diesem Computer ist für dieses Konto kein Token gespeichert.", "No token is saved on this computer for this account."), nameof(AccountInput.Token));
         HostingUser user;
         try
         {
@@ -208,10 +208,10 @@ public static class AccountService
 
         if (user.Login.Length == 0)
         {
-            throw new BusinessException("Der Hoster hat keinen Benutzer genannt (ist die Adresse richtig?).", nameof(AccountInput.BaseUrl));
+            throw new BusinessException(T("Der Hoster hat keinen Benutzer genannt (ist die Adresse richtig?).", "The hoster named no user (is the address right?)."), nameof(AccountInput.BaseUrl));
         }
 
-        return user.Name.Length > 0 && user.Name != user.Login ? $"Angemeldet als {user.Name} ({user.Login})" : $"Angemeldet als {user.Login}";
+        return user.Name.Length > 0 && user.Name != user.Login ? F("Angemeldet als {0} ({1})", "Signed in as {0} ({1})", user.Name, user.Login) : F("Angemeldet als {0}", "Signed in as {0}", user.Login);
     }
 
     // ---- helpers ---------------------------------------------------------------------------------------------------
@@ -225,7 +225,7 @@ public static class AccountService
             var fallback = DefaultBaseUrl(kind);
             return fallback.Length > 0
                 ? fallback
-                : throw new BusinessException("Bitte gib die Adresse des Servers ein (z. B. https://git.example.com).", nameof(AccountInput.BaseUrl));
+                : throw new BusinessException(T("Bitte gib die Adresse des Servers ein (z. B. https://git.example.com).", "Please enter the server's address (e.g. https://git.example.com)."), nameof(AccountInput.BaseUrl));
         }
 
         if (!text.Contains("://", StringComparison.Ordinal))
@@ -235,12 +235,12 @@ public static class AccountService
 
         if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) || uri.Host.Length == 0)
         {
-            throw new BusinessException("Das ist keine gültige Adresse (z. B. https://git.example.com).", nameof(AccountInput.BaseUrl));
+            throw new BusinessException(T("Das ist keine gültige Adresse (z. B. https://git.example.com).", "This is not a valid address (e.g. https://git.example.com)."), nameof(AccountInput.BaseUrl));
         }
 
         if (uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
         {
-            throw new BusinessException("Bitte nur die Adresse des Servers angeben – ohne Benutzer, Passwort oder Parameter.", nameof(AccountInput.BaseUrl));
+            throw new BusinessException(T("Bitte nur die Adresse des Servers angeben – ohne Benutzer, Passwort oder Parameter.", "Please enter only the server's address – without user, password or parameters."), nameof(AccountInput.BaseUrl));
         }
 
         var port = uri.IsDefaultPort ? "" : ":" + uri.Port;
@@ -252,30 +252,30 @@ public static class AccountService
         ArgumentNullException.ThrowIfNull(input);
         if (!Enum.IsDefined(input.Kind))
         {
-            throw new BusinessException("Diese Art von Konto gibt es nicht.", nameof(AccountInput.Kind));
+            throw new BusinessException(T("Diese Art von Konto gibt es nicht.", "This kind of account does not exist."), nameof(AccountInput.Kind));
         }
 
         var name = input.Name.Trim();
         if (name.Length == 0)
         {
-            throw new BusinessException("Bitte gib einen Namen für das Konto ein.", nameof(AccountInput.Name));
+            throw new BusinessException(T("Bitte gib einen Namen für das Konto ein.", "Please enter a name for the account."), nameof(AccountInput.Name));
         }
 
         if (name.Length > MaxNameLength)
         {
-            throw new BusinessException($"Der Name ist zu lang (höchstens {MaxNameLength} Zeichen).", nameof(AccountInput.Name));
+            throw new BusinessException(F("Der Name ist zu lang (höchstens {0} Zeichen).", "The name is too long (at most {0} characters).", MaxNameLength), nameof(AccountInput.Name));
         }
 
         var userName = input.UserName.Trim();
         if (userName.Length > MaxNameLength || userName.Any(character => char.IsWhiteSpace(character) || char.IsControl(character)))
         {
-            throw new BusinessException("Der Benutzername darf keine Leerzeichen enthalten.", nameof(AccountInput.UserName));
+            throw new BusinessException(T("Der Benutzername darf keine Leerzeichen enthalten.", "The user name must not contain spaces."), nameof(AccountInput.UserName));
         }
 
         var token = input.Token?.Trim();
         if (token is { Length: > 0 } && (token.Length > MaxTokenLength || token.Any(character => char.IsWhiteSpace(character) || char.IsControl(character))))
         {
-            throw new BusinessException("Der Token darf keine Leerzeichen oder Zeilenumbrüche enthalten.", nameof(AccountInput.Token));
+            throw new BusinessException(T("Der Token darf keine Leerzeichen oder Zeilenumbrüche enthalten.", "The token must not contain spaces or line breaks."), nameof(AccountInput.Token));
         }
 
         return input with { Name = name, UserName = userName, BaseUrl = NormalizeBaseUrl(input.BaseUrl, input.Kind), Token = token };
@@ -323,5 +323,5 @@ public static class AccountService
         return (host, null);
     }
 
-    private static BusinessException NotFound() => new("Das Konto gibt es nicht mehr.");
+    private static BusinessException NotFound() => new(T("Das Konto gibt es nicht mehr.", "The account no longer exists."));
 }

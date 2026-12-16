@@ -82,9 +82,9 @@ public sealed record GraphColumns
     {
         GraphColumn.Refs => "Branch / Tag",
         GraphColumn.Graph => "Graph",
-        GraphColumn.Message => "Commit-Nachricht",
-        GraphColumn.Author => "Autor",
-        GraphColumn.Date => "Datum",
+        GraphColumn.Message => T("Commit-Nachricht", "Commit message"),
+        GraphColumn.Author => T("Autor", "Author"),
+        GraphColumn.Date => T("Datum", "Date"),
         _ => "SHA",
     };
 

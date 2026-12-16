@@ -84,7 +84,7 @@ public static partial class GitLocator
             MinGitFolder, HasXcodeTools);
         if (!string.IsNullOrWhiteSpace(settingsPath) && candidates.All(candidate => candidate.Source != "settings"))
         {
-            reasons.Add($"Den in den Einstellungen gewählten Git-Pfad „{settingsPath}“ gibt es nicht.");
+            reasons.Add(F("Den in den Einstellungen gewählten Git-Pfad „{0}“ gibt es nicht.", "The Git path chosen in the settings, “{0}”, does not exist.", settingsPath));
         }
 
         foreach (var (path, source) in candidates)
@@ -92,13 +92,13 @@ public static partial class GitLocator
             var version = ReadVersion(path);
             if (version is null)
             {
-                reasons.Add($"{path} antwortet nicht wie Git.");
+                reasons.Add(F("{0} antwortet nicht wie Git.", "{0} does not answer like Git.", path));
                 continue;
             }
 
             if (version < MinimumVersion)
             {
-                reasons.Add($"Git {version} in {path} ist zu alt (mindestens {MinimumVersion}).");
+                reasons.Add(F("Git {0} in {1} ist zu alt (mindestens {2}).", "Git {0} in {1} is too old (at least {2}).", version, path, MinimumVersion));
                 continue;
             }
 
@@ -109,10 +109,10 @@ public static partial class GitLocator
 
         if (OperatingSystem.IsMacOS() && !HasXcodeTools())
         {
-            reasons.Add("Die Xcode-Befehlszeilenwerkzeuge fehlen (xcode-select --install).");
+            reasons.Add(T("Die Xcode-Befehlszeilenwerkzeuge fehlen (xcode-select --install).", "The Xcode command line tools are missing (xcode-select --install)."));
         }
 
-        _missingReason = reasons.Count == 0 ? "Git wurde auf diesem Computer nicht gefunden." : "Git wurde nicht gefunden: " + string.Join(" ", reasons.Distinct());
+        _missingReason = reasons.Count == 0 ? T("Git wurde auf diesem Computer nicht gefunden.", "Git was not found on this computer.") : T("Git wurde nicht gefunden: ", "Git was not found: ") + string.Join(" ", reasons.Distinct());
         Log.Warning(_missingReason);
     }
 

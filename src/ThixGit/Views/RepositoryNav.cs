@@ -122,10 +122,10 @@ public sealed class RepositoryNav : UserControl
         _line.Use(Border.BackgroundProperty, "Mat.Border");
         _changesPill.IsVisible = false;
         _changesSlot.Children.Add(_changesPill);
-        ChangesItem = NavEntry.Create("edit", "Änderungen", _changesSlot, _changesDot);
-        HistoryItem = NavEntry.Create("clock", "Verlauf");
-        ToolTip.SetTip(ChangesItem, "Änderungen: Dateien stagen und committen");
-        ToolTip.SetTip(HistoryItem, "Verlauf: der Commit-Graph");
+        ChangesItem = NavEntry.Create("edit", T("Änderungen", "Changes"), _changesSlot, _changesDot);
+        HistoryItem = NavEntry.Create("clock", T("Verlauf", "History"));
+        ToolTip.SetTip(ChangesItem, T("Änderungen: Dateien stagen und committen", "Changes: stage and commit files"));
+        ToolTip.SetTip(HistoryItem, T("Verlauf: der Commit-Graph", "History: the commit graph"));
         ChangesItem.Click += (_, _) => RequestWorkspace(ChangesKey);
         HistoryItem.Click += (_, _) => RequestWorkspace(HistoryKey);
         // the workspace (SourceTree's) apart from the groups by a line – in the full menu and in the rail
@@ -208,8 +208,8 @@ public sealed class RepositoryNav : UserControl
         _changesDot.Use(Shape.FillProperty, state == TabBadgeState.Warning ? "Mat.Warning" : "Mat.Accent");
         _changesDot.IsVisible = _isFolded && _changesDot.Tag is true;
         ToolTip.SetTip(ChangesItem, conflicts > 0
-            ? $"Änderungen: {Texts.Count(conflicts, "Konflikt", "Konflikte")} zu lösen"
-            : files > 0 ? $"Änderungen: {Texts.Count(files, "Datei", "Dateien")} geändert" : "Änderungen: die Arbeitskopie ist sauber");
+            ? F("Änderungen: {0} zu lösen", "Changes: {0} to resolve", Texts.Count(conflicts, T("Konflikt", "conflict"), T("Konflikte", "conflicts")))
+            : files > 0 ? F("Änderungen: {0} geändert", "Changes: {0} changed", Texts.Count(files, T("Datei", "file"), T("Dateien", "files"))) : T("Änderungen: die Arbeitskopie ist sauber", "Changes: the working tree is clean"));
     }
 
     /// <summary>Which part of the repository shows (the view's tab): Änderungen, Verlauf or null (a tab opened later).</summary>
@@ -335,7 +335,7 @@ public sealed class RepositoryNav : UserControl
                 // no remote: one quiet line instead of a group
                 if (!_isFolded)
                 {
-                    var none = Note("Kein Remote eingerichtet");
+                    var none = Note(T("Kein Remote eingerichtet", "No remote set up"));
                     none.Margin = new Thickness(14, 4, 8, 4);
                     _groups.Children.Add(none);
                 }
@@ -388,7 +388,7 @@ public sealed class RepositoryNav : UserControl
         group.Header.IsFolded = _isFolded;
         group.Count.Text = all.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
         group.Chevron.Icon = collapsed ? "chevron-right" : "chevron-down";
-        AutomationProperties.SetName(group.Header, $"{group.Title} ({all.Count}) – {(collapsed ? "aufklappen" : "zuklappen")}");
+        AutomationProperties.SetName(group.Header, $"{group.Title} ({all.Count}) – {(collapsed ? T("aufklappen", "expand") : T("zuklappen", "collapse"))}");
         ToolTip.SetTip(group.Header, _isFolded ? $"{group.Title} ({all.Count})" : null);
         group.Entries.Children.Clear();
         group.Filter.IsVisible = !_isFolded && !collapsed && all.Count > FilterThreshold;
@@ -420,7 +420,7 @@ public sealed class RepositoryNav : UserControl
 
         if (shown.Count == 0)
         {
-            group.Entries.Children.Add(Note(all.Count == 0 ? EmptyText(section) : "Kein Treffer"));
+            group.Entries.Children.Add(Note(all.Count == 0 ? EmptyText(section) : T("Kein Treffer", "No match")));
             return;
         }
 
@@ -477,19 +477,19 @@ public sealed class RepositoryNav : UserControl
 
         var (icon, title) = section switch
         {
-            SidebarSection.PullRequests => ("share", "Pull Requests"),
+            SidebarSection.PullRequests => ("share", T("Pull Requests", "Pull requests")),
             SidebarSection.Local => ("git", "Branches"),
             SidebarSection.Remote => ("network", "Remotes"),
             SidebarSection.Tags => ("tag", "Tags"),
             SidebarSection.Stashes => ("archive", "Stashes"),
-            SidebarSection.Submodules => ("box", "Submodule"),
+            SidebarSection.Submodules => ("box", T("Submodule", "Submodules")),
             _ => ("folder", "Worktrees"),
         };
         var count = NavEntry.Count();
         var chevron = new MatIcon { Size = 14, VerticalAlignment = VerticalAlignment.Center }.Use(MatIcon.ForegroundProperty, "Mat.TextFaint");
         var header = NavEntry.Create(icon, title, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { count, chevron } });
-        var filter = new TextBox { Watermark = $"{title} filtern", Margin = new Thickness(14, 2, 4, 4), IsVisible = false }.Themed("MatSearchBox");
-        AutomationProperties.SetName(filter, $"{title} filtern");
+        var filter = new TextBox { Watermark = F("{0} filtern", "Filter {0}", IsGerman ? title : title.ToLowerInvariant()), Margin = new Thickness(14, 2, 4, 4), IsVisible = false }.Themed("MatSearchBox");
+        AutomationProperties.SetName(filter, F("{0} filtern", "Filter {0}", IsGerman ? title : title.ToLowerInvariant()));
         var entries = new StackPanel { Spacing = 1 };
         var group = new Group(section, title, header, count, chevron, filter, entries, new StackPanel { Spacing = 1, Children = { header, filter, entries } });
         header.Click += (_, _) =>
@@ -528,7 +528,7 @@ public sealed class RepositoryNav : UserControl
 
         if (all.Count > 40)
         {
-            menu.Items.Add(RepoUi.Item($"… und {all.Count - 40} weitere – Menü öffnen ({Ui.CommandKey.Name}+B)", null, null, enabled: false));
+            menu.Items.Add(RepoUi.Item(F("… und {0} weitere – Menü öffnen ({1}+B)", "… and {0} more – open the menu ({1}+B)", all.Count - 40, Ui.CommandKey.Name), null, null, enabled: false));
         }
 
         if (menu.Items.Count == 0)
@@ -578,7 +578,7 @@ public sealed class RepositoryNav : UserControl
     {
         if (count > MaxItemsPerSection)
         {
-            group.Entries.Children.Add(Note($"… und {count - MaxItemsPerSection} weitere – filtern hilft"));
+            group.Entries.Children.Add(Note(F("… und {0} weitere – filtern hilft", "… and {0} more – filtering helps", count - MaxItemsPerSection)));
         }
     }
 
@@ -592,12 +592,12 @@ public sealed class RepositoryNav : UserControl
 
     private static string EmptyText(SidebarSection section) => section switch
     {
-        SidebarSection.Local => "Noch keine Branches",
-        SidebarSection.Remote => "Kein Remote eingerichtet",
-        SidebarSection.Tags => "Keine Tags",
-        SidebarSection.Stashes => "Keine Stashes",
-        SidebarSection.PullRequests => "Keine offenen Pull Requests",
-        _ => "Leer",
+        SidebarSection.Local => T("Noch keine Branches", "No branches yet"),
+        SidebarSection.Remote => T("Kein Remote eingerichtet", "No remote set up"),
+        SidebarSection.Tags => T("Keine Tags", "No tags"),
+        SidebarSection.Stashes => T("Keine Stashes", "No stashes"),
+        SidebarSection.PullRequests => T("Keine offenen Pull Requests", "No open pull requests"),
+        _ => T("Leer", "Empty"),
     };
 
     internal static (string Icon, string Text, string Tip) Describe(SidebarItem item)
@@ -606,29 +606,29 @@ public sealed class RepositoryNav : UserControl
         {
             case SidebarItemKind.LocalBranch:
                 var local = item.Ref!;
-                var upstream = local.Upstream is null ? "kein Upstream" : local.IsUpstreamGone ? $"{local.Upstream} (auf dem Remote gelöscht)" : local.Upstream;
-                return ("git", local.Name, $"{local.Name}\nUpstream: {upstream}\nKlick: im Verlauf zeigen · Doppelklick: auschecken");
+                var upstream = local.Upstream is null ? T("kein Upstream", "no upstream") : local.IsUpstreamGone ? F("{0} (auf dem Remote gelöscht)", "{0} (deleted on the remote)", local.Upstream) : local.Upstream;
+                return ("git", local.Name, F("{0}\nUpstream: {1}\nKlick: im Verlauf zeigen · Doppelklick: auschecken", "{0}\nUpstream: {1}\nClick: show in history · Double-click: check out", local.Name, upstream));
             case SidebarItemKind.RemoteBranch:
                 var remote = item.Ref!;
                 var shortName = remote.Remote is { } prefix && remote.Name.StartsWith(prefix + "/", StringComparison.Ordinal) ? remote.Name[(prefix.Length + 1)..] : remote.Name;
-                return ("cloud", shortName, $"{remote.Name}\nDoppelklick: als lokalen Branch auschecken");
+                return ("cloud", shortName, F("{0}\nDoppelklick: als lokalen Branch auschecken", "{0}\nDouble-click: check out as a local branch", remote.Name));
             case SidebarItemKind.PullRequest:
                 var pull = item.PullRequest!;
-                return ("share", item.Name, $"#{pull.Number} {pull.Title}\n{pull.SourceBranch} → {pull.TargetBranch} · {pull.Author}{(pull.IsDraft ? " · Entwurf" : "")}\nDoppelklick: im Browser öffnen");
+                return ("share", item.Name, $"#{pull.Number} {pull.Title}\n{pull.SourceBranch} → {pull.TargetBranch} · {pull.Author}{(pull.IsDraft ? T(" · Entwurf", " · Draft") : "")}\n{T("Doppelklick: im Browser öffnen", "Double-click: open in browser")}");
             case SidebarItemKind.Tag:
                 var tag = item.Ref!;
                 return ("tag", tag.Name, tag.TagMessage is { Length: > 0 } message ? $"{tag.Name}\n{message.Trim()}" : tag.Name);
             case SidebarItemKind.Stash:
                 var stash = item.Stash!;
-                return ("archive", StashText(stash.Message), $"{item.Name} · {Ui.FormatDateTime(stash.When)}\n{stash.Message}\nDoppelklick: anwenden");
+                return ("archive", StashText(stash.Message), $"{item.Name} · {Ui.FormatDateTime(stash.When)}\n{stash.Message}\n{T("Doppelklick: anwenden", "Double-click: apply")}");
             case SidebarItemKind.Submodule:
                 var module = item.Submodule!;
-                return ("box", module.Path, $"{module.Path}\n{module.Url}\n{SubmoduleStateText(module.State)}\nDoppelklick: öffnen");
+                return ("box", module.Path, $"{module.Path}\n{module.Url}\n{SubmoduleStateText(module.State)}\n{T("Doppelklick: öffnen", "Double-click: open")}");
             default:
                 var tree = item.Worktree!;
                 var folder = System.IO.Path.GetFileName(tree.Path.TrimEnd('/', '\\'));
                 return ("folder", tree.Branch is { } branch ? $"{branch}  ·  {folder}" : folder,
-                    $"{tree.Path}\n{(tree.IsMain ? "Haupt-Arbeitskopie" : "Weitere Arbeitskopie")}{(tree.IsLocked ? " · gesperrt" : "")}\nDoppelklick: öffnen");
+                    $"{tree.Path}\n{(tree.IsMain ? T("Haupt-Arbeitskopie", "Main worktree") : T("Weitere Arbeitskopie", "Linked worktree"))}{(tree.IsLocked ? T(" · gesperrt", " · locked") : "")}\n{T("Doppelklick: öffnen", "Double-click: open")}");
         }
     }
 
@@ -649,10 +649,10 @@ public sealed class RepositoryNav : UserControl
 
     private static string SubmoduleStateText(SubmoduleState state) => state switch
     {
-        SubmoduleState.Modified => "Auf einem anderen Commit als eingetragen",
-        SubmoduleState.NotInitialized => "Nicht initialisiert",
-        SubmoduleState.Conflict => "Konflikt",
-        _ => "Aktuell",
+        SubmoduleState.Modified => T("Auf einem anderen Commit als eingetragen", "On a different commit than recorded"),
+        SubmoduleState.NotInitialized => T("Nicht initialisiert", "Not initialized"),
+        SubmoduleState.Conflict => T("Konflikt", "Conflict"),
+        _ => T("Aktuell", "Up to date"),
     };
 
     private static StackPanel? Badges(SidebarItem item)
@@ -663,30 +663,30 @@ public sealed class RepositoryNav : UserControl
             // to push in the accent, to pull in info's blue – told apart at a glance
             if (branch.Ahead > 0)
             {
-                panel.Children.Add(NavEntry.Pill($"↑{branch.Ahead}", $"{Texts.Count(branch.Ahead, "Commit", "Commits")} noch nicht gepusht", TabBadgeState.Accent));
+                panel.Children.Add(NavEntry.Pill($"↑{branch.Ahead}", F("{0} noch nicht gepusht", "{0} not pushed yet", Texts.Count(branch.Ahead, T("Commit", "commit"), T("Commits", "commits"))), TabBadgeState.Accent));
             }
 
             if (branch.Behind > 0)
             {
-                panel.Children.Add(NavEntry.Pill($"↓{branch.Behind}", $"{Texts.Count(branch.Behind, "Commit", "Commits")} auf dem Remote, noch nicht geholt", TabBadgeState.Info));
+                panel.Children.Add(NavEntry.Pill($"↓{branch.Behind}", F("{0} auf dem Remote, noch nicht geholt", "{0} on the remote, not pulled yet", Texts.Count(branch.Behind, T("Commit", "commit"), T("Commits", "commits"))), TabBadgeState.Info));
             }
 
             if (branch.IsUpstreamGone)
             {
-                panel.Children.Add(NavEntry.Pill("weg", "Der Upstream wurde auf dem Remote gelöscht", TabBadgeState.Warning));
+                panel.Children.Add(NavEntry.Pill(T("weg", "gone"), T("Der Upstream wurde auf dem Remote gelöscht", "The upstream was deleted on the remote"), TabBadgeState.Warning));
             }
         }
         else if (item.PullRequest is { IsDraft: true })
         {
             // a small icon, not a word: the title keeps the room (the whole title is the tooltip)
             var draft = new MatIcon { Icon = "edit", Size = 13, VerticalAlignment = VerticalAlignment.Center }.Use(MatIcon.ForegroundProperty, "Mat.TextMuted");
-            ToolTip.SetTip(draft, "Entwurf");
-            AutomationProperties.SetName(draft, "Entwurf");
+            ToolTip.SetTip(draft, T("Entwurf", "Draft"));
+            AutomationProperties.SetName(draft, T("Entwurf", "Draft"));
             panel.Children.Add(draft);
         }
         else if (item.Submodule is { State: not SubmoduleState.Current } module)
         {
-            panel.Children.Add(NavEntry.Pill(module.State == SubmoduleState.NotInitialized ? "neu" : "≠", SubmoduleStateText(module.State)));
+            panel.Children.Add(NavEntry.Pill(module.State == SubmoduleState.NotInitialized ? T("neu", "new") : "≠", SubmoduleStateText(module.State)));
         }
         else if (item.Stash is { } stash)
         {

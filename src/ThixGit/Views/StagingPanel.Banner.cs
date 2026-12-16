@@ -30,9 +30,9 @@ public sealed class OperationBanner : Border
         _icon.Use(MatIcon.ForegroundProperty, "Mat.WarningText");
         _title.Use(TextBlock.ForegroundProperty, "Mat.Text");
         _detail.Use(TextBlock.ForegroundProperty, "Mat.TextMuted").Use(TextBlock.FontSizeProperty, "Mat.FontSizeSm");
-        ContinueButton = PageLayout.Primary("play", "Fortsetzen");
-        SkipButton = PageLayout.Button("chevron-right", "Überspringen");
-        AbortButton = PageLayout.Button("x", "Abbrechen");
+        ContinueButton = PageLayout.Primary("play", T("Fortsetzen", "Continue"));
+        SkipButton = PageLayout.Button("chevron-right", T("Überspringen", "Skip"));
+        AbortButton = PageLayout.Button("x", T("Abbrechen", "Abort"));
         ContinueButton.Click += (_, _) => ContinueRequested?.Invoke(this, EventArgs.Empty);
         SkipButton.Click += (_, _) => SkipRequested?.Invoke(this, EventArgs.Empty);
         AbortButton.Click += (_, _) => AbortRequested?.Invoke(this, EventArgs.Empty);
@@ -43,7 +43,7 @@ public sealed class OperationBanner : Border
         dock.Children.Add(buttons);
         dock.Children.Add(text);
         Child = dock;
-        AutomationProperties.SetName(this, "Laufender Vorgang");
+        AutomationProperties.SetName(this, T("Laufender Vorgang", "Operation in progress"));
     }
 
     public Button ContinueButton { get; }
@@ -88,19 +88,19 @@ public sealed class OperationBanner : Border
         var step = status.OperationDetail is { Length: > 0 } detail && operation is RepositoryOperation.Rebase or RepositoryOperation.RebaseInteractive ? $" ({detail})" : "";
         _title.Text = operation switch
         {
-            RepositoryOperation.Merge => "Merge läuft",
-            RepositoryOperation.Rebase => "Rebase läuft" + step,
-            RepositoryOperation.RebaseInteractive => "Interaktives Rebase läuft" + step,
-            RepositoryOperation.CherryPick => "Cherry-Pick läuft",
-            RepositoryOperation.Revert => "Revert läuft",
-            _ => "Ein Vorgang läuft",
+            RepositoryOperation.Merge => T("Merge läuft", "Merge in progress"),
+            RepositoryOperation.Rebase => T("Rebase läuft", "Rebase in progress") + step,
+            RepositoryOperation.RebaseInteractive => T("Interaktives Rebase läuft", "Interactive rebase in progress") + step,
+            RepositoryOperation.CherryPick => T("Cherry-Pick läuft", "Cherry-pick in progress"),
+            RepositoryOperation.Revert => T("Revert läuft", "Revert in progress"),
+            _ => T("Ein Vorgang läuft", "An operation is in progress"),
         };
         _detail.Text = conflicts > 0
-            ? $"{Texts.Count(conflicts, "Konflikt", "Konflikte")} – lös sie unter „Konflikte“, dann „Fortsetzen“."
-            : operation == RepositoryOperation.Merge ? "Alle Konflikte gelöst – „Fortsetzen“ committet den Merge." : "Keine Konflikte mehr – „Fortsetzen“ macht weiter.";
+            ? F("{0} – lös sie unter „Konflikte“, dann „Fortsetzen“.", "{0} – resolve them under “Conflicts”, then “Continue”.", Texts.Count(conflicts, T("Konflikt", "conflict"), T("Konflikte", "conflicts")))
+            : operation == RepositoryOperation.Merge ? T("Alle Konflikte gelöst – „Fortsetzen“ committet den Merge.", "All conflicts resolved – “Continue” commits the merge.") : T("Keine Konflikte mehr – „Fortsetzen“ macht weiter.", "No conflicts left – “Continue” goes on.");
         _canContinue = conflicts == 0;
         ApplyEnabled();
-        ToolTip.SetTip(ContinueButton, conflicts > 0 ? "Erst alle Konflikte lösen" : "Fortsetzen");
+        ToolTip.SetTip(ContinueButton, conflicts > 0 ? T("Erst alle Konflikte lösen", "Resolve all conflicts first") : T("Fortsetzen", "Continue"));
         SkipButton.IsVisible = operation is RepositoryOperation.Rebase or RepositoryOperation.RebaseInteractive or RepositoryOperation.CherryPick or RepositoryOperation.Revert;
     }
 }

@@ -332,7 +332,7 @@ public static class AutoFetchService
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
-                    throw new GitException($"Das Abrufen hat länger als {FetchTimeout.TotalMinutes:0} Minuten gedauert.", "", -1) { Failure = GitFailure.Timeout };
+                    throw new GitException(F("Das Abrufen hat länger als {0:0} Minuten gedauert.", "The fetch took longer than {0:0} minutes.", FetchTimeout.TotalMinutes), "", -1) { Failure = GitFailure.Timeout };
                 }
             }
 

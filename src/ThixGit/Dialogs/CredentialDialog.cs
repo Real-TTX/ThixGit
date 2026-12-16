@@ -20,25 +20,25 @@ public sealed class CredentialDialog : ShellDialog
     private readonly CredentialPrompt _prompt;
     private readonly ParsedCredentialPrompt _parsed;
     private readonly TextBox _answer;
-    private readonly CheckBox _remember = FormFields.Check("Als Konto merken – ThixGit fragt bei diesem Server nicht mehr");
+    private readonly CheckBox _remember = FormFields.Check(T("Als Konto merken – ThixGit fragt bei diesem Server nicht mehr", "Remember as account – ThixGit won’t ask again for this server"));
     private readonly InfoBar _message = new();
-    private readonly Button _okButton = PageLayout.Primary("check", "Anmelden");
+    private readonly Button _okButton = PageLayout.Primary("check", T("Anmelden", "Sign in"));
     private readonly Button _cancelButton = CancelButton();
     private bool _answered;
 
     public CredentialDialog(CredentialPrompt prompt)
-        : base("Anmeldung", 500)
+        : base(T("Anmeldung", "Sign-in"), 500)
     {
         _prompt = prompt;
         _parsed = CredentialService.Parse(prompt.Prompt);
         var (heading, label, intro) = _parsed.Kind switch
         {
-            CredentialPromptKind.Username => ("Benutzername", "Benutzername", "Git möchte sich anmelden und fragt nach deinem Benutzernamen."),
-            CredentialPromptKind.Passphrase => ("Passphrase des SSH-Schlüssels", "Passphrase", "Dein SSH-Schlüssel ist mit einer Passphrase geschützt."),
-            CredentialPromptKind.HostKey => ("Unbekannter Server", "Antwort", "SSH kennt diesen Server noch nicht. Prüfe den Fingerabdruck und antworte mit „yes“, wenn er stimmt."),
-            CredentialPromptKind.Password when _parsed.IsHttp => ("Passwort oder Token", "Passwort oder Token", "Die meisten Hoster nehmen statt des Passworts ein persönliches Zugriffstoken."),
-            CredentialPromptKind.Password => ("Passwort", "Passwort", "SSH fragt nach deinem Passwort."),
-            _ => ("Anmeldung", "Antwort", "Git braucht eine Antwort."),
+            CredentialPromptKind.Username => (T("Benutzername", "User name"), T("Benutzername", "User name"), T("Git möchte sich anmelden und fragt nach deinem Benutzernamen.", "Git wants to sign in and asks for your user name.")),
+            CredentialPromptKind.Passphrase => (T("Passphrase des SSH-Schlüssels", "Passphrase of the SSH key"), "Passphrase", T("Dein SSH-Schlüssel ist mit einer Passphrase geschützt.", "Your SSH key is protected with a passphrase.")),
+            CredentialPromptKind.HostKey => (T("Unbekannter Server", "Unknown server"), T("Antwort", "Answer"), T("SSH kennt diesen Server noch nicht. Prüfe den Fingerabdruck und antworte mit „yes“, wenn er stimmt.", "SSH doesn’t know this server yet. Check the fingerprint and answer “yes” if it matches.")),
+            CredentialPromptKind.Password when _parsed.IsHttp => (T("Passwort oder Token", "Password or token"), T("Passwort oder Token", "Password or token"), T("Die meisten Hoster nehmen statt des Passworts ein persönliches Zugriffstoken.", "Most hosts take a personal access token instead of the password.")),
+            CredentialPromptKind.Password => (T("Passwort", "Password"), T("Passwort", "Password"), T("SSH fragt nach deinem Passwort.", "SSH asks for your password.")),
+            _ => (T("Anmeldung", "Sign-in"), T("Antwort", "Answer"), T("Git braucht eine Antwort.", "Git needs an answer.")),
         };
         _answer = prompt.IsSecret ? ShellNames.SecretBox() : FormFields.TextBox();
         _answer.Named(label);
@@ -56,7 +56,7 @@ public sealed class CredentialDialog : ShellDialog
                 Spacing = 4,
                 Children =
                 {
-                    new TextBlock { Text = host is null ? "Anfrage" : $"Server {host}{(_parsed.UserName is { Length: > 0 } name ? $" · Benutzer {name}" : "")}", FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
+                    new TextBlock { Text = host is null ? T("Anfrage", "Request") : $"Server {host}{(_parsed.UserName is { Length: > 0 } name ? F(" · Benutzer {0}", " · User {0}", name) : "")}", FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
                     new SelectableTextBlock { Text = prompt.Prompt, TextWrapping = TextWrapping.Wrap, FontSize = MatTokens.Type.FsSm }
                         .Use(SelectableTextBlock.FontFamilyProperty, "Mat.Mono").Use(SelectableTextBlock.ForegroundProperty, "Mat.TextMuted"),
                 },
@@ -117,7 +117,7 @@ public sealed class CredentialDialog : ShellDialog
         var answer = _answer.Text ?? "";
         if (answer.Length == 0 && _parsed.Kind != CredentialPromptKind.Passphrase)
         {
-            FormErrors.ShowError(this, "Answer", "Bitte ausfüllen.");
+            FormErrors.ShowError(this, "Answer", T("Bitte ausfüllen.", "Please fill this in."));
             return;
         }
 
@@ -140,7 +140,7 @@ public sealed class CredentialDialog : ShellDialog
             catch (BusinessException exception)
             {
                 // git still gets its answer; the account can be made under "Konten"
-                _message.Show($"Als Konto merken ging nicht: {exception.Message}", InfoSeverity.Warning);
+                _message.Show(F("Als Konto merken ging nicht: {0}", "Couldn’t remember the account: {0}", exception.Message), InfoSeverity.Warning);
                 _answered = true;
                 Result = answer;
                 return;

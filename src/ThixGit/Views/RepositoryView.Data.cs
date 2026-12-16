@@ -366,8 +366,8 @@ public sealed partial class RepositoryView
         _changesTab.Badge = files > 0 ? files.ToString(System.Globalization.CultureInfo.InvariantCulture) : operation ? "!" : null;
         _changesTab.BadgeState = status.Conflicted.Count > 0 || operation ? TabBadgeState.Warning : TabBadgeState.Accent;
         _changesTab.Tip = status.Conflicted.Count > 0
-            ? $"{Texts.Count(status.Conflicted.Count, "Konflikt", "Konflikte")} zu lösen"
-            : files > 0 ? $"{Texts.Count(files, "Datei", "Dateien")} geändert" : "Die Arbeitskopie ist sauber";
+            ? F("{0} zu lösen", "{0} to resolve", Texts.Count(status.Conflicted.Count, T("Konflikt", "conflict"), T("Konflikte", "conflicts")))
+            : files > 0 ? F("{0} geändert", "{0} changed", Texts.Count(files, T("Datei", "file"), T("Dateien", "files"))) : T("Die Arbeitskopie ist sauber", "The working tree is clean");
     }
 
     /// <summary>The changed files of the working tree and the index (the picker's dot, tests).</summary>
@@ -382,7 +382,7 @@ public sealed partial class RepositoryView
         Stashes = Stashes,
         Remotes = Remotes,
         PullRequests = Hosted is null ? null : PullRequests ?? [],
-        PullRequestProblem = Hosted is null ? null : _pullRequestProblem ?? (PullRequests is null ? "Lädt …" : null),
+        PullRequestProblem = Hosted is null ? null : _pullRequestProblem ?? (PullRequests is null ? T("Lädt …", "Loading …") : null),
         Submodules = Submodules,
         Worktrees = Worktrees,
     });
@@ -393,7 +393,7 @@ public sealed partial class RepositoryView
     {
         if (Hosted is not { } hosted || AccessPolicy.IsNetworkDisabled)
         {
-            _pullRequestProblem = Hosted is null ? null : "Netzwerk ist per Richtlinie aus";
+            _pullRequestProblem = Hosted is null ? null : T("Netzwerk ist per Richtlinie aus", "Network is turned off by policy");
             UpdateNav();
             return;
         }
@@ -665,7 +665,7 @@ public sealed partial class RepositoryView
             }
         }
 
-        Message.Show(_hasMore ? $"„{_search}“ kommt in den geladenen Commits nicht vor – scroll weiter, um ältere zu laden." : $"Kein Commit passt zu „{_search}“.", InfoSeverity.Info);
+        Message.Show(_hasMore ? F("„{0}“ kommt in den geladenen Commits nicht vor – scroll weiter, um ältere zu laden.", "“{0}” is not in the loaded commits – scroll on to load older ones.", _search) : F("Kein Commit passt zu „{0}“.", "No commit matches “{0}”.", _search), InfoSeverity.Info);
     }
 
     /// <summary>Rückgängig / Wiederholen of the toolbar: UndoService's next entries and why they cannot run now.</summary>

@@ -4,8 +4,12 @@ using ThixGit.Core.Models;
 
 namespace ThixGit.Core.Business;
 
-/// <summary>A .gitignore template of "Neues Repository …": its id, its German name and its lines.</summary>
-public sealed record GitIgnoreTemplate(string Id, string Name, string Content);
+/// <summary>A .gitignore template of "Neues Repository …": its id, its German name, its lines and its English name (none: the German one is a product name).</summary>
+public sealed record GitIgnoreTemplate(string Id, string GermanName, string Content, string? EnglishName = null)
+{
+    /// <summary>The name in the language in force.</summary>
+    public string Name => EnglishName is null ? GermanName : T(GermanName, EnglishName);
+}
 
 /// <summary>
 /// "Neues Repository …": a new folder with <c>git init -b &lt;branch&gt;</c>, optionally a .gitignore from a small built-in list and a README.md
@@ -18,7 +22,7 @@ public static class RepositoryTemplates
 
     public static IReadOnlyList<GitIgnoreTemplate> GitIgnores { get; } =
     [
-        new(None, "Keine", ""),
+        new(None, "Keine", "", "None"),
         new("visualstudio", "Visual Studio / .NET", """
             bin/
             obj/
@@ -73,30 +77,30 @@ public static class RepositoryTemplates
         var trimmed = (name ?? "").Trim();
         if (trimmed.Length == 0)
         {
-            throw new BusinessException("Bitte gib dem Repository einen Namen.", "Name");
+            throw new BusinessException(T("Bitte gib dem Repository einen Namen.", "Please give the repository a name."), "Name");
         }
 
         if (trimmed.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || trimmed is "." or ".." || trimmed.IndexOfAny(['/', '\\']) >= 0)
         {
-            throw new BusinessException("Der Name darf keine Zeichen enthalten, die in Ordnernamen nicht erlaubt sind.", "Name");
+            throw new BusinessException(T("Der Name darf keine Zeichen enthalten, die in Ordnernamen nicht erlaubt sind.", "The name must not contain characters that are not allowed in folder names."), "Name");
         }
 
         if (string.IsNullOrWhiteSpace(parentFolder) || !Path.IsPathFullyQualified(parentFolder.Trim()))
         {
-            throw new BusinessException("Bitte einen vollständigen Ordnerpfad angeben.", "Folder");
+            throw new BusinessException(T("Bitte einen vollständigen Ordnerpfad angeben.", "Please enter a full folder path."), "Folder");
         }
 
         var branch = (initialBranch ?? "").Trim();
         if (!SettingsService.IsPlausibleBranchName(branch))
         {
-            throw new BusinessException("Bitte einen gültigen Branch-Namen angeben (z. B. main).", "InitialBranch");
+            throw new BusinessException(T("Bitte einen gültigen Branch-Namen angeben (z. B. main).", "Please enter a valid branch name (e.g. main)."), "InitialBranch");
         }
 
-        var template = GitIgnores.FirstOrDefault(each => each.Id == gitIgnore) ?? throw new BusinessException("Diese Vorlage gibt es nicht.", "GitIgnore");
+        var template = GitIgnores.FirstOrDefault(each => each.Id == gitIgnore) ?? throw new BusinessException(T("Diese Vorlage gibt es nicht.", "This template does not exist."), "GitIgnore");
         var target = Path.Combine(parentFolder.Trim(), trimmed);
         if (File.Exists(target) || (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any()))
         {
-            throw new BusinessException("Diesen Ordner gibt es schon – bitte einen anderen Namen wählen.", "Name");
+            throw new BusinessException(T("Diesen Ordner gibt es schon – bitte einen anderen Namen wählen.", "This folder already exists – please choose another name."), "Name");
         }
 
         string root;

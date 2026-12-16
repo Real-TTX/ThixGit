@@ -372,7 +372,7 @@ public sealed partial class CommitGraphView
         }
 
         menu.Items.Add(new Separator());
-        var reset = new MenuItem { Header = "Standardbreiten" };
+        var reset = new MenuItem { Header = T("Standardbreiten", "Default widths") };
         reset.Click += (_, _) =>
         {
             Columns = GraphColumns.Default with

@@ -247,11 +247,11 @@ public static class RepositoryService
         var record = Get(repositoryId) ?? throw NotFound();
         if (LocalPath(record) is not { } root || !Directory.Exists(root))
         {
-            throw new BusinessException("Das Repository liegt nicht auf diesem Computer.", nameof(RepositoryInput.LocalPath));
+            throw new BusinessException(T("Das Repository liegt nicht auf diesem Computer.", "The repository is not on this computer."), nameof(RepositoryInput.LocalPath));
         }
 
         var profile = (record.ProfileId is { } profileId ? ProfileService.Get(profileId) : null) ?? ProfileService.Default()
-                      ?? throw new BusinessException("Es gibt noch kein Profil. Bitte zuerst ein Profil anlegen.", nameof(RepositoryInput.ProfileId));
+                      ?? throw new BusinessException(T("Es gibt noch kein Profil. Bitte zuerst ein Profil anlegen.", "There is no profile yet. Please create a profile first."), nameof(RepositoryInput.ProfileId));
         var hasKey = profile.SigningFormat != SigningFormat.None && profile.SigningKey.Length > 0;
         await GitService.SetIdentityAsync(root, profile.UserName, profile.Email, hasKey ? profile.SigningKey : null,
             hasKey ? ProfileService.GitSigningFormat(profile.SigningFormat) : null, cancellationToken);
@@ -267,7 +267,7 @@ public static class RepositoryService
         var folder = NormalizePath(root);
         if (!Directory.Exists(folder))
         {
-            throw new BusinessException("Den Ordner des Repositorys gibt es nicht mehr.", "path");
+            throw new BusinessException(T("Den Ordner des Repositorys gibt es nicht mehr.", "The repository's folder no longer exists."), "path");
         }
 
         try
@@ -277,7 +277,7 @@ public static class RepositoryService
         catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
             Log.Warning($"No terminal for {folder}: {exception.Message}");
-            throw new BusinessException("Das Terminal ließ sich nicht öffnen.");
+            throw new BusinessException(T("Das Terminal ließ sich nicht öffnen.", "The terminal could not be opened."));
         }
     }
 
@@ -353,40 +353,40 @@ public static class RepositoryService
         var name = input.Name.Trim();
         if (name.Length == 0)
         {
-            throw new BusinessException("Bitte gib einen Namen ein.", nameof(RepositoryInput.Name));
+            throw new BusinessException(T("Bitte gib einen Namen ein.", "Please enter a name."), nameof(RepositoryInput.Name));
         }
 
         if (name.Length > MaxNameLength)
         {
-            throw new BusinessException($"Der Name ist zu lang (höchstens {MaxNameLength} Zeichen).", nameof(RepositoryInput.Name));
+            throw new BusinessException(F("Der Name ist zu lang (höchstens {0} Zeichen).", "The name is too long (at most {0} characters).", MaxNameLength), nameof(RepositoryInput.Name));
         }
 
         if (input.Description.Length > MaxDescriptionLength)
         {
-            throw new BusinessException($"Die Beschreibung ist zu lang (höchstens {MaxDescriptionLength} Zeichen).", nameof(RepositoryInput.Description));
+            throw new BusinessException(F("Die Beschreibung ist zu lang (höchstens {0} Zeichen).", "The description is too long (at most {0} characters).", MaxDescriptionLength), nameof(RepositoryInput.Description));
         }
 
         if (input.Group.Trim().Length > MaxGroupLength)
         {
-            throw new BusinessException($"Die Gruppe ist zu lang (höchstens {MaxGroupLength} Zeichen).", nameof(RepositoryInput.Group));
+            throw new BusinessException(F("Die Gruppe ist zu lang (höchstens {0} Zeichen).", "The group is too long (at most {0} characters).", MaxGroupLength), nameof(RepositoryInput.Group));
         }
 
         var color = input.Color.Trim();
         if (color.Length > 0 && (!int.TryParse(color, out var index) || index < 0 || index >= DataPalette.Colors.Count))
         {
-            throw new BusinessException("Diese Farbe gibt es nicht.", nameof(RepositoryInput.Color));
+            throw new BusinessException(T("Diese Farbe gibt es nicht.", "This color does not exist."), nameof(RepositoryInput.Color));
         }
 
         var remoteUrl = ValidateRemoteUrl(input.RemoteUrl);
         var defaultBranch = input.DefaultBranch.Trim();
         if (defaultBranch.Length > 0 && !await IsValidBranchNameAsync(defaultBranch, cancellationToken))
         {
-            throw new BusinessException($"„{defaultBranch}“ ist kein gültiger Branch-Name.", nameof(RepositoryInput.DefaultBranch));
+            throw new BusinessException(F("„{0}“ ist kein gültiger Branch-Name.", "“{0}” is not a valid branch name.", defaultBranch), nameof(RepositoryInput.DefaultBranch));
         }
 
         if (input.ProfileId is { } profileId && ProfileService.Get(profileId) is null)
         {
-            throw new BusinessException("Das Profil gibt es nicht mehr.", nameof(RepositoryInput.ProfileId));
+            throw new BusinessException(T("Das Profil gibt es nicht mehr.", "The profile no longer exists."), nameof(RepositoryInput.ProfileId));
         }
 
         string? root = null;
@@ -395,7 +395,7 @@ public static class RepositoryService
             root = (await OpenRepositoryAsync(input.LocalPath, nameof(RepositoryInput.LocalPath), cancellationToken)).Root;
             if (FindByPath(root) is { } other && other.Id != id)
             {
-                throw new BusinessException($"Dieser Ordner ist schon in der Liste („{other.Name}“).", nameof(RepositoryInput.LocalPath));
+                throw new BusinessException(F("Dieser Ordner ist schon in der Liste („{0}“).", "This folder is already in the list (“{0}”).", other.Name), nameof(RepositoryInput.LocalPath));
             }
         }
 
@@ -423,7 +423,7 @@ public static class RepositoryService
 
         if (RemoteAddress.HasCredentials(address))
         {
-            throw new BusinessException("Die Adresse darf kein Passwort und keinen Token enthalten (der Token gehört in ein Konto).", nameof(RepositoryInput.RemoteUrl));
+            throw new BusinessException(T("Die Adresse darf kein Passwort und keinen Token enthalten (der Token gehört in ein Konto).", "The address must not contain a password or a token (the token belongs in an account)."), nameof(RepositoryInput.RemoteUrl));
         }
 
         if (!address.Contains("://", StringComparison.Ordinal) && Path.IsPathFullyQualified(address))
@@ -554,7 +554,7 @@ public static class RepositoryService
     /// </summary>
     internal static string NormalizePath(string path) => GitParsers.NormalizePath(path.Trim());
 
-    private static BusinessException NotFound() => new("Das Repository gibt es nicht mehr.");
+    private static BusinessException NotFound() => new(T("Das Repository gibt es nicht mehr.", "The repository no longer exists."));
 }
 
 /// <summary>What <see cref="RepositoryService.AddFolderAsync"/> did with a folder.</summary>

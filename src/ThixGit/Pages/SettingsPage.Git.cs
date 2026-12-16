@@ -52,10 +52,10 @@ public partial class SettingsPage
         IgnoreWhitespaceSwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { DiffIgnoreWhitespace = IgnoreWhitespaceSwitch.IsChecked == true }));
         ContextLinesBox.ValueChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { DiffContextLines = (int)(ContextLinesBox.Value ?? 3) }));
         TabWidthBox.ValueChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { DiffTabWidth = (int)(TabWidthBox.Value ?? 4) }));
-        InstallGitLabel.Text = OperatingSystem.IsMacOS() ? "Befehlszeilenwerkzeuge installieren" : "MinGit herunterladen";
+        InstallGitLabel.Text = OperatingSystem.IsMacOS() ? T("Befehlszeilenwerkzeuge installieren", "Install command line tools") : T("MinGit herunterladen", "Download MinGit");
         InstallGitRow.Description = OperatingSystem.IsMacOS()
-            ? "macOS installiert die Xcode-Befehlszeilenwerkzeuge – darin ist Git."
-            : "Das offizielle, schlanke Git für Windows (rund 30 MB), nur für ThixGit, mit geprüfter Prüfsumme.";
+            ? T("macOS installiert die Xcode-Befehlszeilenwerkzeuge – darin ist Git.", "macOS installs the Xcode command line tools – Git is part of them.")
+            : T("Das offizielle, schlanke Git für Windows (rund 30 MB), nur für ThixGit, mit geprüfter Prüfsumme.", "The official, slim Git for Windows (about 30 MB), only for ThixGit, with a verified checksum.");
     }
 
     /// <summary>A text field applies when it loses the focus or with Enter.</summary>
@@ -132,9 +132,9 @@ public partial class SettingsPage
         }
         else
         {
-            GitVersionText.Text = "Git fehlt";
+            GitVersionText.Text = T("Git fehlt", "Git is missing");
             GitPathText.IsVisible = false;
-            GitMissingText.Text = GitService.MissingGitReason ?? "Git wurde auf diesem Computer nicht gefunden.";
+            GitMissingText.Text = GitService.MissingGitReason ?? T("Git wurde auf diesem Computer nicht gefunden.", "Git was not found on this computer.");
             GitMissingText.IsVisible = true;
             GitStateIcon.Icon = "alert";
         }
@@ -145,18 +145,18 @@ public partial class SettingsPage
 
     private static string SourceName(string source) => source switch
     {
-        "settings" => "aus den Einstellungen",
-        "PATH" => "aus dem PATH",
-        "MinGit" => "MinGit von ThixGit",
-        "Program Files" or "LocalAppData" => "Git für Windows",
-        "Xcode" => "Xcode-Befehlszeilenwerkzeuge",
+        "settings" => T("aus den Einstellungen", "from the settings"),
+        "PATH" => T("aus dem PATH", "from the PATH"),
+        "MinGit" => T("MinGit von ThixGit", "ThixGit’s MinGit"),
+        "Program Files" or "LocalAppData" => T("Git für Windows", "Git for Windows"),
+        "Xcode" => T("Xcode-Befehlszeilenwerkzeuge", "Xcode command line tools"),
         "Homebrew" => "Homebrew",
         _ => source,
     };
 
     private async void OnPickCloneFolderClick(object? sender, RoutedEventArgs e)
     {
-        var pick = PickFolder ?? Pickers.For(this, "Ordner für neue Repositories");
+        var pick = PickFolder ?? Pickers.For(this, T("Ordner für neue Repositories", "Folder for new repositories"));
         if (await pick(CloneFolderBox.Text is { Length: > 0 } current ? current : RepositoryService.CloneFolder()) is { } folder)
         {
             CloneFolderBox.Text = folder;
@@ -191,8 +191,8 @@ public partial class SettingsPage
             var installation = await GitService.LocateAsync();
             ShowInstallation();
             GitMessage.Show(installation is null
-                ? GitService.MissingGitReason ?? "Git wurde nicht gefunden."
-                : $"Gefunden: Git {installation.Version} ({installation.Path}).", installation is null ? InfoSeverity.Warning : InfoSeverity.Success);
+                ? GitService.MissingGitReason ?? T("Git wurde nicht gefunden.", "Git was not found.")
+                : F("Gefunden: Git {0} ({1}).", "Found: Git {0} ({1}).", installation.Version, installation.Path), installation is null ? InfoSeverity.Warning : InfoSeverity.Success);
             (Ui.WindowOf(this) as MainWindow)?.ApplyGitInstallation(installation);
         }
         finally
@@ -215,7 +215,7 @@ public partial class SettingsPage
         InstallGitButton.IsEnabled = false;
         GitInstallProgress.IsVisible = true;
         GitInstallBar.IsIndeterminate = true;
-        GitInstallText.Text = "Lade MinGit …";
+        GitInstallText.Text = T("Lade MinGit …", "Downloading MinGit …");
         try
         {
             var installation = await GitService.InstallGitAsync(new Progress<GitProgress>(progress =>
@@ -225,8 +225,8 @@ public partial class SettingsPage
                 GitInstallText.Text = progress.Percent is { } percent ? $"{progress.Phase} {percent} %" : progress.Phase;
             }), _installingGit.Token);
             GitMessage.Show(installation is null
-                ? OperatingSystem.IsMacOS() ? "Folge dem Dialog von macOS, dann „Suchen“." : GitService.MissingGitReason ?? "Git ist noch nicht da."
-                : $"Git {installation.Version} ist installiert.", installation is null ? InfoSeverity.Info : InfoSeverity.Success);
+                ? OperatingSystem.IsMacOS() ? T("Folge dem Dialog von macOS, dann „Suchen“.", "Follow the macOS dialog, then “Search”.") : GitService.MissingGitReason ?? T("Git ist noch nicht da.", "Git is not there yet.")
+                : F("Git {0} ist installiert.", "Git {0} is installed.", installation.Version), installation is null ? InfoSeverity.Info : InfoSeverity.Success);
             (Ui.WindowOf(this) as MainWindow)?.ApplyGitInstallation(installation);
         }
         catch (Exception exception) when (exception is BusinessException or GitException or HttpRequestException or IOException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException)

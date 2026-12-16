@@ -10,18 +10,18 @@ namespace ThixGit.Core.Infrastructure.Hosting;
 internal sealed class GiteaClient(string apiBaseUrl, string? token) : HostingClient(apiBaseUrl, token)
 {
     private const int PageSize = 50;
-    private const string RepositoryNotFound = "Das Repository wurde beim Hoster nicht gefunden (oder der Token darf es nicht sehen).";
+    private static string RepositoryNotFound => T("Das Repository wurde beim Hoster nicht gefunden (oder der Token darf es nicht sehen).", "The repository was not found at the hoster (or the token may not see it).");
 
     public override async Task<HostingUser> CurrentUserAsync(CancellationToken cancellationToken)
     {
-        using var document = await GetAsync("/user", "Unter dieser Adresse antwortet kein Gitea/MatGit.", cancellationToken);
+        using var document = await GetAsync("/user", T("Unter dieser Adresse antwortet kein Gitea/MatGit.", "No Gitea/MatGit answers at this address."), cancellationToken);
         return new HostingUser(Text(document.RootElement, "login"), Text(document.RootElement, "full_name"));
     }
 
     public override async Task<IReadOnlyList<RemoteRepository>> RepositoriesAsync(string? search, CancellationToken cancellationToken)
     {
         var repositories = await PagedAsync(page => $"/user/repos?limit={PageSize}&page={page}", PageSize, ReadRepository,
-            "Die Repositories konnten nicht gelesen werden.", cancellationToken);
+            T("Die Repositories konnten nicht gelesen werden.", "The repositories could not be read."), cancellationToken);
         return repositories.Where(repository => Matches(repository, search)).ToList();
     }
 
