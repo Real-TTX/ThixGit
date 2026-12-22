@@ -18,6 +18,7 @@ Gitea, MatGit) with pull requests. The git engine is the **git CLI** (machine-re
 sync**) keeps the repository list (with a folder per computer), the profiles and the accounts the same on every computer of the account –
 never the content of a repository, never a token. UI in **German and English** (MatDesign docs/LANGUAGES.md): the system decides, the
 setting Sprache/Language (Einstellungen › Darstellung) overrides it at the next start; code, comments and identifiers English.
+The sign-in at MatCloud starts with `https://matcloud.info` (`SyncService.DefaultServerUrl`) while no cloud was used yet; the address used before stays, also after signing out.
 
 **Status: in development (nightly).** Setup, updates (OTA + full auto update), autostart, tray, MatCloud sync of the generic data layer, settings, About,
 self test, snapshots and CI are done. Wave A (15.12.2026, docs/API.md) is merged into dev: the git engine in ThixGit.Core (GitService,
