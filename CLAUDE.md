@@ -390,7 +390,7 @@ sample's commits, files, branches, stashes, pull requests and record names count
 - **The MatCloud contract** (`src/ThixGit.Core/MatCloud/`) is a COPY (currently 1.35.0; 1.35.0 registered the app id `git`): never edit it here. Copy it again with
   `node ../MatCloud/tools/contract-copy.js src/ThixGit.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it. `AppInfo.CloudAppId`
   is `CloudApps.Git`.
-- **MatDesktop** (`src/ThixGit/MatDesktop/`) is a COPY from MatDesign (0.6.2): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
+- **MatDesktop** (`src/ThixGit/MatDesktop/`) is a COPY from MatDesign (0.6.3): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
   The macOS menu of the program is MatDesktop's (`DisableDefaultApplicationMenuItems = true` in `Program.BuildAvaloniaApp`, `MatAppMenu.Install`
   in `App.Initialize`): "Über ThixGit" opens About, "Einstellungen …" (⌘,) the settings, "ThixGit beenden" (⌘Q) the tray's "Beenden".
 - **Icons:** built with Matthix.Apps' icon system (`tools/icon-system/render.mjs` there, `docs/ICONS.md`); see `branding/README.md`. The files in
