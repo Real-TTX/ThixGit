@@ -70,6 +70,33 @@ public sealed class LinuxPackagesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_program_that_ends_without_a_word_is_named_by_its_exit_code()
+    {
+        Answer(new ProcessResult(143, "", ""));
+
+        var exception = await Assert.ThrowsAsync<BusinessException>(() => GitService.InstallPackageAsync(null, CancellationToken.None));
+
+        Assert.EndsWith("(Fehler 143)", exception.Message);
+    }
+
+    /// <summary>pkexec has itself ended with the thread that started it, and a thread of the pool ends when it has nothing to do for a while.</summary>
+    [Fact]
+    public async Task The_question_for_the_password_gets_a_thread_that_stays()
+    {
+        bool? fromThePool = null;
+        LinuxPackages.ReleaseForTests = "ID=ubuntu\n";
+        ProcessRunner.ForTests = (_, _) =>
+        {
+            fromThePool ??= Thread.CurrentThread.IsThreadPoolThread;
+            return new ProcessResult(0, "", "");
+        };
+
+        await GitService.InstallPackageAsync(null, CancellationToken.None);
+
+        Assert.False(fromThePool);
+    }
+
+    [Fact]
     public async Task An_unknown_system_gets_no_command_but_the_way()
     {
         LinuxPackages.ReleaseForTests = "ID=nixos";

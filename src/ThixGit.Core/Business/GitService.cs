@@ -72,7 +72,9 @@ public static partial class GitService
         }
 
         progress?.Report(new GitProgress(T("Installiere Git …", "Installing Git …"), null, ""));
-        var result = await ProcessRunner.RunAsync("pkexec", command, cancellationToken: cancellationToken);
+        // pkexec has itself ended with the thread that started it, also while the password is typed: it gets one of its own that waits for it
+        var result = await Task.Factory.StartNew(() => ProcessRunner.RunAsync("pkexec", command, cancellationToken: cancellationToken).GetAwaiter().GetResult(),
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         if (result.ExitCode == 126)
         {
             throw new OperationCanceledException(T("Abgebrochen.", "Canceled."));
@@ -82,7 +84,7 @@ public static partial class GitService
         {
             Log.Warning($"pkexec {string.Join(' ', command)}: exit code {result.ExitCode}: {result.Message}");
             throw new BusinessException(F("Git ließ sich nicht installieren. Gib im Terminal „sudo {0}“ ein. ({1})", "Git could not be installed. Enter “sudo {0}” in a terminal. ({1})",
-                string.Join(' ', command), result.Message.Split('\n')[^1].Trim()));
+                string.Join(' ', command), result.Message.Length > 0 ? result.Message.Split('\n')[^1].Trim() : F("Fehler {0}", "error {0}", result.ExitCode)));
         }
 
         return await LocateAsync(cancellationToken);
