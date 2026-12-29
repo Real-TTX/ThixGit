@@ -4,7 +4,7 @@ Guidance for working in this repository. Keep it in sync with the code: update i
 
 ## What ThixGit is
 
-A **graphical Git client** for Windows and macOS (an alternative to GitKraken Desktop and SourceTree): GitKraken's coloured **commit graph**
+A **graphical Git client** for Windows, macOS and Linux (an alternative to GitKraken Desktop and SourceTree): GitKraken's coloured **commit graph**
 in SourceTree's workspace (**layout 2**, 15.12.2026): one repository open at a time, chosen in the **title bar** (like the library of the
 other Thix apps); its groups in the **menu** at the left (Änderungen, Verlauf, pull requests, branches, remotes, tags, stashes, submodules,
 worktrees); at the right the **toolbar** (undo, redo, fetch, pull, push, branch, merge, stash, pop, tag, folder, terminal) and **tabs** –
@@ -398,6 +398,10 @@ sample's commits, files, branches, stashes, pull requests and record names count
 - `THIXGIT_DATA_DIR=<folder>` runs an own instance with its own data.
 - `scripts/package-macos.sh` builds `ThixGit.app` (Dock icon, local-network usage description, ad-hoc signature), the update zip and the dmg.
   Whether the app shows in the Dock is not in Info.plist: "Anwendung ins Tray minimieren" decides at run time (`TrayBehavior`).
+- **Linux** (x86-64): `scripts/package-linux.sh` builds `ThixGit-linux-x64.tar.gz` with its `install.sh` (no root, `~/.local/opt/ThixGit`;
+  the app's own values in `scripts/linux-app.conf`), `scripts/smoke-linux.sh` installs and starts it on an empty desktop in the CI job
+  `linux`. The three scripts and `LinuxApp.cs` are COPIES from MatLauncher (`tools/linux`; package, places and limits: its docs/LINUX.md):
+  never edit them here, change them there and run `node tools/linux/copy.mjs ../ThixGit`.
 - macOS cannot be run here: `docs/MACOS-CHECKS.md` lists what the owner checks on a Mac.
 - Never launch Edge or Chrome on the owner's PC (Playwright: its own headless shell); never load Docker Desktop.
 
@@ -634,6 +638,6 @@ tests/ThixGit.Tests      CoreTests, SyncTests, UiTests, PagesUiTests, FolderUiTe
 - `.github/workflows/desktop.yml` (the Test steps and the macOS packaging at most 30 minutes; no `--blame-hang` – the watcher tests
   failed under it): Windows (test,
   publish win-x64 single file = `ThixGitSetup.exe`, self test), macOS (test, publish
-  osx-arm64 + osx-x64, `package-macos.sh` → dmg/zip), publish (manifest `thixgit-update.json` with `installer`, rolling releases
+  osx-arm64 + osx-x64, `package-macos.sh` → dmg/zip), Linux (test, publish linux-x64, `package-linux.sh` → tar.gz, `smoke-linux.sh`), publish (manifest `thixgit-update.json` with `installer`, rolling releases
   `release-channel` / `nightly-channel`, versioned release `v<version>` on main). GitHub Actions must be enabled for the repository
   (Settings › Actions › General) before the first push builds anything; `gh workflow run desktop.yml --ref dev` works before that.
