@@ -141,8 +141,8 @@ internal sealed class SampleRepositories : IDisposable
     /// <summary>A folder of the sample as the pictures show it.</summary>
     public string Display(string path)
     {
-        var home = OperatingSystem.IsMacOS() ? "/Users/anna" : @"C:\Users\Anna";
-        var separator = OperatingSystem.IsMacOS() ? "/" : @"\";
+        var home = OperatingSystem.IsMacOS() ? "/Users/anna" : OperatingSystem.IsLinux() ? "/home/anna" : @"C:\Users\Anna";
+        var separator = OperatingSystem.IsWindows() ? @"\" : "/";
         foreach (var (folder, name) in new[] { (Base, "Git"), (SourceBase, "Source"), (CustomersBase, "Kunden") })
         {
             if (path.StartsWith(folder, StringComparison.OrdinalIgnoreCase))
@@ -187,7 +187,7 @@ internal sealed class SampleRepositories : IDisposable
     /// </summary>
     public async Task RegisterAsync()
     {
-        var clone = OperatingSystem.IsMacOS() ? "/Users/anna/Git" : @"C:\Users\Anna\Git";
+        var clone = OperatingSystem.IsMacOS() ? "/Users/anna/Git" : OperatingSystem.IsLinux() ? "/home/anna/Git" : @"C:\Users\Anna\Git";
         // the setting Language is the one the pictures are drawn in (the row shows it chosen, without "Jetzt neu starten")
         SettingsService.Update(settings => settings with { CloneFolder = clone, Language = MatDesktop.MatLanguage.Setting });
         Profile = ProfileService.Create(new ProfileInput

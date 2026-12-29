@@ -125,7 +125,7 @@ public sealed class SeamUiTests
                 Assert.True(GitParsers.SamePath(sample.ShopRoot, customers.NotAdded.Single()));
                 Assert.Empty(RepositoryFolderService.Repositories(sample.Customers.Id));
                 Assert.Null(RepositoryService.FindByPath(sample.DotfilesRoot)!.FolderId);
-                Assert.Equal(OperatingSystem.IsMacOS() ? "/Users/anna/Source/atlas-web" : @"C:\Users\Anna\Source\atlas-web", sample.Display(sample.AtlasRoot));
+                Assert.Equal(OperatingSystem.IsMacOS() ? "/Users/anna/Source/atlas-web" : OperatingSystem.IsLinux() ? "/home/anna/Source/atlas-web" : @"C:\Users\Anna\Source\atlas-web", sample.Display(sample.AtlasRoot));
             }
 
             Assert.Null(GitCli.EnvironmentForTests);
