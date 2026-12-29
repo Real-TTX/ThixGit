@@ -476,7 +476,7 @@ public sealed class AccountForm : UserControl
         _tokenState.Text = _account is null ? T("Noch kein Token", "No token yet") : hasToken ? T("Token auf diesem Computer gespeichert", "Token saved on this computer") : T("Token fehlt auf diesem Computer", "Token missing on this computer");
         _tokenField.Hint = hasToken
             ? T("Leer lassen = behalten. Das Token bleibt geschützt auf diesem Computer und geht nie in die Cloud.", "Leave empty to keep it. The token stays protected on this computer and never goes to the cloud.")
-            : T("Bleibt geschützt auf diesem Computer (Windows: DPAPI, macOS: Schlüsselbund) und geht nie in die Cloud.", "Stays protected on this computer (Windows: DPAPI, macOS: Keychain) and never goes to the cloud.");
+            : T("Bleibt geschützt auf diesem Computer (Windows: DPAPI, macOS und Linux: Schlüsselbund) und geht nie in die Cloud.", "Stays protected on this computer (Windows: DPAPI, macOS and Linux: keychain) and never goes to the cloud.");
         _token.Watermark = hasToken ? T("●●●●●●●● (gespeichert)", "●●●●●●●● (saved)") : T("Token einfügen", "Paste token");
         _forgetToken.IsVisible = hasToken;
         if (!hasToken)
