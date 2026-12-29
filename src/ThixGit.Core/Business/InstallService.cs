@@ -27,7 +27,7 @@ public static class InstallService
     public const string ExitSignalName = "ThixGit.Exit";
 
     /// <summary>The comment of the Start menu entry and the desktop shortcut (their tooltip).</summary>
-    internal static string ShortcutDescription => T("Git-Client für Windows und macOS: Commit-Graph, Branches, Pull Requests", "Git client for Windows and macOS: commit graph, branches, pull requests");
+    internal static string ShortcutDescription => T("Git-Client für Windows, macOS und Linux: Commit-Graph, Branches, Pull Requests", "Git client for Windows, macOS and Linux: commit graph, branches, pull requests");
 
     private const string DefaultUninstallKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\ThixGit";
 

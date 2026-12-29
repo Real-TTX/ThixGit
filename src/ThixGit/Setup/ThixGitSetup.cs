@@ -88,8 +88,8 @@ internal static class ThixGitSetup
                 // SETUP-03: for the user, without administrator rights, and where to. The folder on a line of its own: wrapped
                 // inside a sentence the path breaks after "C:".
                 MatSetupStep.Welcome(
-                    T("ThixGit ist dein Git-Client für Windows und macOS: Commit-Graph, Branches, Staging, Diffs, Konflikte und Pull Requests – übersichtlich und schnell.",
-                        "ThixGit is your Git client for Windows and macOS: commit graph, branches, staging, diffs, conflicts and pull requests – clear and fast."),
+                    T("ThixGit ist dein Git-Client für Windows, macOS und Linux: Commit-Graph, Branches, Staging, Diffs, Konflikte und Pull Requests – übersichtlich und schnell.",
+                        "ThixGit is your Git client for Windows, macOS and Linux: commit graph, branches, staging, diffs, conflicts and pull requests – clear and fast."),
                     Note(F("Wird für dein Benutzerkonto installiert – ohne Administratorrechte – nach\n{0}", "Installed for your user account – without administrator rights – to\n{0}", programFolder))),
                 MatSetupStep.WithOptions(null, [.. Options()]),
             ],
