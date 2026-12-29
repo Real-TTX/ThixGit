@@ -1,6 +1,6 @@
 # ThixGit
 
-**Git-Client für Windows und macOS** (C#, Avalonia mit MatDesktop) – eine Alternative zu GitKraken und SourceTree: der farbige
+**Git-Client für Windows, macOS und Linux** (C#, Avalonia mit MatDesktop) – eine Alternative zu GitKraken und SourceTree: der farbige
 **Commit-Graph** von GitKraken mit dem Arbeitsbereich von SourceTree. Oben in der Titelleiste das offene Repository mit seinem Branch (ein
 Klick wechselt, wie die Bibliothek in den anderen Thix-Programmen), links im Menü **Änderungen**, **Verlauf**, Pull Requests, Branches,
 Remotes, Tags und Stashes, rechts die Werkzeugleiste und **Tabs**: Verlauf (Graph, darunter der gewählte Commit mit seinem Diff),
@@ -106,6 +106,7 @@ Später über den **MatLauncher** (thixapps.de) – oder direkt aus den [Release
 - **Windows:** `ThixGitSetup.exe` (das Programm ist sein eigenes Setup).
 - **macOS:** `ThixGit-macOS-arm64.dmg` (Apple Silicon) bzw. `-x64.dmg` (Intel), ThixGit nach „Programme“ ziehen. Ohne Developer-ID-Signatur
   fragt Gatekeeper einmal (Rechtsklick › Öffnen).
+- **Linux** (x64): `ThixGit-linux-x64.tar.gz` entpacken und `./install.sh` starten – ohne Root-Rechte; `./install.sh --remove` entfernt es wieder.
 
 ## Versionen
 
