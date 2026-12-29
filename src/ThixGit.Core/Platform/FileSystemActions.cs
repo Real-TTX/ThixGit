@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using ThixGit.Core.Business;
 
 namespace ThixGit.Core.Platform;
 
@@ -82,7 +83,7 @@ internal static class FileSystemActions
 
     /// <summary>
     /// Opens a terminal in <paramref name="folder"/>: Windows – Windows Terminal (<c>wt.exe -d</c>) when it is installed, else PowerShell in the
-    /// folder; macOS – Terminal.app (<c>open -a Terminal</c>); Linux – x-terminal-emulator.
+    /// folder; macOS – Terminal.app (<c>open -a Terminal</c>); Linux – the terminal of the desktop.
     /// </summary>
     public static void OpenTerminal(string folder)
     {
@@ -122,7 +123,10 @@ internal static class FileSystemActions
             return;
         }
 
-        Process.Start(new ProcessStartInfo("x-terminal-emulator") { WorkingDirectory = folder, UseShellExecute = false })?.Dispose();
+        if (OperatingSystem.IsLinux())
+        {
+            LinuxApp.StartTerminal(folder);
+        }
     }
 
     /// <summary>Windows Terminal's launcher: the app execution alias in the user's WindowsApps folder or wt.exe on the PATH (null: not installed).</summary>
