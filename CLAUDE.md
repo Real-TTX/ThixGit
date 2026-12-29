@@ -222,7 +222,9 @@ sample's commits, files, branches, stashes, pull requests and record names count
   ThixGit's MinGit in `<data>/git`; macOS `/usr/bin/git` only with the Xcode command line tools – only "installed" is remembered, so "Erneut
   suchen" after `xcode-select --install` finds it –, Homebrew, /usr/local); older than `MinimumVersion` counts as missing
   (`GitService.MissingGitReason`). `GitService.InstallGitAsync`: Windows downloads MinGit from the git-for-windows release
-  (`MinGitInstaller`, hash checked), macOS runs `xcode-select --install`; both refused under DisableNetwork.
+  (`MinGitInstaller`, hash checked), macOS runs `xcode-select --install`, Linux the package manager of the system through `pkexec`
+  (`LinuxPackages`: apt-get, dnf, zypper, pacman by /etc/os-release; an unknown one: the page only says what to do); all refused under DisableNetwork.
+  `THIXGIT_LIVE_INSTALL=1` lets a test really install it (a Linux without git).
 - **Paths**: `GitParsers.NormalizePath` / `SamePath` are the one way to key and compare folders: full, no trailing separator, and on
   macOS/Linux every symbolic link resolved like git does (`RealPath`, realpath(3) of the deepest existing folder + the missing rest) –
   `/var/folders/…` (`$TMPDIR`), `/tmp` and linked code folders are `/private/…` / the target in git's output. RepositoryService, the main window
@@ -551,7 +553,7 @@ src/ThixGit.Core         (no UI) models, business layer (static classes), infras
   Graph/                 GraphTypes (GraphCommit, GraphSpan, GraphLine, GraphRow), GraphLayout (+ GraphCommits)
   Infrastructure/        ThixGitStore (SQLite thixgit.db) + EntityKinds, SettingsStore, TokenStore (DPAPI / Keychain), CloudClient, HttpClients,
                          ProcessRunner, AppPaths, AppInfo (+ CloudAppId), AppClock, Log, ProblemReports, GitCli, GitErrors, GitLocator,
-                         MinGitInstaller, GitParsers (+ RealPath), GitDiffParser, GitPatchBuilder, AskpassPipe, RepositoryWatcher,
+                         MinGitInstaller, LinuxPackages, GitParsers (+ RealPath), GitDiffParser, GitPatchBuilder, AskpassPipe, RepositoryWatcher,
                          RepositoryFolderWatcher, MacKeychain
     Hosting/             HostingClient (IHostingClient, HostingClients, HostingException), GitHubClient, GitLabClient, GiteaClient, RemoteAddress
   Platform/              FileSystemActions, WindowActivation, Windows/ShellLink

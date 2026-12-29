@@ -9,6 +9,7 @@ using MatDesktop;
 using ThixGit.Controls;
 using ThixGit.Core.Business;
 using ThixGit.Core.Git;
+using ThixGit.Core.Infrastructure;
 using ThixGit.Core.Models;
 using ThixGit.Dialogs;
 using ThixGit.Pages;
@@ -611,6 +612,8 @@ public sealed class PagesUiTests
         Assert.Same(window.GitSetupPage, window.CurrentPage);
         Assert.False(window.ProfilesNavItem.IsEnabled || window.AccountsNavItem.IsEnabled);
         Assert.Contains("Git einrichten", TextsOf(window.GitSetupPage));
+        Assert.True(window.GitSetupPage.InstallButton is { IsVisible: true, IsEnabled: true });
+        Assert.Contains(TextsOf(window.GitSetupPage), text => text.Contains(OperatingSystem.IsWindows() ? "MinGit" : OperatingSystem.IsMacOS() ? "Xcode" : GitService.LinuxInstallCommand!));
         window.ShowProfiles();
         Assert.Same(window.GitSetupPage, window.CurrentPage);
         window.ShowSettings(SettingsPage.GitTab);
@@ -630,6 +633,31 @@ public sealed class PagesUiTests
         window.GitSetupPage.Refresh();
         Assert.False(window.GitSetupPage.InstallButton.IsEnabled);
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public void On_a_Linux_with_an_unknown_package_manager_the_page_says_what_to_do_and_offers_no_button()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return; // Windows and macOS always have a way
+        }
+
+        using var data = new TestData();
+        LinuxPackages.ReleaseForTests = "ID=nixos";
+        try
+        {
+            var window = Open();
+            window.ApplyGitInstallation(null);
+            Settle(window);
+            Assert.False(window.GitSetupPage.InstallButton.IsVisible);
+            Assert.Contains(TextsOf(window.GitSetupPage), text => text.Contains("Paketverwaltung"));
+            window.Close();
+        }
+        finally
+        {
+            LinuxPackages.ReleaseForTests = null;
+        }
     }
 
     [AvaloniaFact]

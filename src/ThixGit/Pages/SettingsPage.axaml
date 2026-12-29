@@ -60,7 +60,7 @@
                 <TextBlock x:Name="GitInstallText" Theme="{StaticResource MatText.Muted}" />
               </StackPanel>
 
-              <mat:MatSettingRow Title="{mat:T 'Git-Programm', 'Git program'}" Description="{mat:T 'Leer: ThixGit sucht Git selbst (PATH, die üblichen Orte, das eigene MinGit).', 'Empty: ThixGit finds Git itself (PATH, the usual places, its own MinGit).'}">
+              <mat:MatSettingRow x:Name="GitPathRow" Title="{mat:T 'Git-Programm', 'Git program'}" Description="{mat:T 'Leer: ThixGit sucht Git selbst (PATH, die üblichen Orte, das eigene MinGit).', 'Empty: ThixGit finds Git itself (PATH, the usual places, its own MinGit).'}">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <mat:MatFormField controls:FormErrors.Field="GitPath" Margin="0" MinWidth="260">
                     <TextBox x:Name="GitPathBox" Watermark="{mat:T 'Automatisch', 'Automatically'}" AutomationProperties.Name="{mat:T 'Git-Programm', 'Git program'}" />

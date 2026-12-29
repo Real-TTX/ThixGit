@@ -15,7 +15,7 @@ namespace ThixGit.Pages;
 /// <summary>
 /// "Git einrichten": shown instead of the repositories while no usable git is found (GitService.Installation is null). Why (missing / too old),
 /// and the ways out: install it (Windows: MinGit from the official Git for Windows release into ThixGit's data folder, with progress; macOS:
-/// the Xcode command line tools), choose the program, or look again. <see cref="Found"/> tells the window when git is there.
+/// the Xcode command line tools; Linux: the package manager of the system), choose the program, or look again. <see cref="Found"/> tells the window when git is there.
 /// </summary>
 public sealed class GitSetupPage : UserControl, IThixGitPage
 {
@@ -68,12 +68,13 @@ public sealed class GitSetupPage : UserControl, IThixGitPage
                 Spacing = 6,
                 Children =
                 {
-                    new TextBlock { Text = T("Was passiert beim Installieren?", "What happens when you install?"), FontWeight = FontWeight.SemiBold },
+                    new TextBlock { Text = GitService.CanInstallGit ? T("Was passiert beim Installieren?", "What happens when you install?") : T("Git installieren", "Install Git"), FontWeight = FontWeight.SemiBold },
                     new TextBlock
                     {
                         TextWrapping = TextWrapping.Wrap,
                         Text = OperatingSystem.IsMacOS()
                             ? T("macOS fragt, ob es die Xcode-Befehlszeilenwerkzeuge installieren soll – darin ist Git. Nach der Installation hier „Erneut suchen“.", "macOS asks whether to install the Xcode command line tools – Git is part of them. After the installation, click “Search again” here.")
+                            : OperatingSystem.IsLinux() ? HowOnLinux
                             : T("ThixGit lädt MinGit (das offizielle, schlanke Git für Windows, rund 30 MB) von GitHub, prüft die Prüfsumme und legt es nur für ThixGit in seinen Datenordner. Hast du Git schon woanders installiert, wähle das Programm.", "ThixGit downloads MinGit (the official, lean Git for Windows, about 30 MB) from GitHub, checks its checksum and puts it in its data folder, for ThixGit only. If you already installed Git elsewhere, choose the program."),
                     }.Themed("MatText.Muted"),
                 },
@@ -112,6 +113,11 @@ public sealed class GitSetupPage : UserControl, IThixGitPage
         Refresh();
     }
 
+    /// <summary>Linux: what the button does (also Einstellungen › Git), or what to do where ThixGit does not know the package manager.</summary>
+    internal static string HowOnLinux => GitService.LinuxInstallCommand is { } command
+        ? F("Dein System fragt nach deinem Passwort und installiert Git mit „{0}“.", "Your system asks for your password and installs Git with “{0}”.", command)
+        : T("Installiere Git mit der Paketverwaltung deines Systems und klicke dann „Erneut suchen“.", "Install Git with your system's package manager, then click “Search again”.");
+
     /// <summary>A usable git was found (installed, chosen or found on a new search): the window shows everything again.</summary>
     public event EventHandler<GitInstallation>? Found;
 
@@ -134,7 +140,8 @@ public sealed class GitSetupPage : UserControl, IThixGitPage
     public void Refresh()
     {
         _reason.Text = ReasonOverride ?? GitService.MissingGitReason ?? T("Git wurde auf diesem Computer nicht gefunden.", "Git was not found on this computer.");
-        _installButton.IsEnabled = _installing is null && !AccessPolicy.IsNetworkDisabled && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS());
+        _installButton.IsVisible = GitService.CanInstallGit;
+        _installButton.IsEnabled = _installing is null && !AccessPolicy.IsNetworkDisabled;
         ToolTip.SetTip(_installButton, AccessPolicy.IsNetworkDisabled ? T("Von deiner Organisation ausgeschaltet (Richtlinie DisableNetwork).", "Turned off by your organization (policy DisableNetwork).") : null);
     }
 
@@ -144,8 +151,11 @@ public sealed class GitSetupPage : UserControl, IThixGitPage
         _progress.IsVisible = true;
         _progressBar.IsIndeterminate = progress.Percent is null;
         _progressBar.Value = progress.Percent ?? 0;
-        _progressText.Text = progress.Phase.Length > 0 ? (progress.Percent is { } percent ? $"{progress.Phase} {percent} %" : progress.Phase) : T("Lade MinGit …", "Downloading MinGit …");
+        _progressText.Text = progress.Phase.Length > 0 ? (progress.Percent is { } percent ? $"{progress.Phase} {percent} %" : progress.Phase) : ProgressStart;
     }
+
+    /// <summary>What the progress says before the first step names itself.</summary>
+    internal static string ProgressStart => OperatingSystem.IsWindows() ? T("Lade MinGit …", "Downloading MinGit …") : T("Installiere Git …", "Installing Git …");
 
     public async Task InstallAsync()
     {

@@ -319,7 +319,8 @@ record UndoAction(UndoKind Kind, string Description, string? HeadBefore, string?
 string GitPath = "";                                                // empty = find git (PATH, the usual places, ThixGit's MinGit)
 // GitService
 string? MissingGitReason;                                           // German, why Installation is null (missing / too old)
-Task<GitInstallation?> InstallGitAsync(IProgress<GitProgress>? progress);   // Windows: MinGit download; macOS: xcode-select --install; DisableNetwork refuses
+Task<GitInstallation?> InstallGitAsync(IProgress<GitProgress>? progress);   // Windows: MinGit download; macOS: xcode-select --install; Linux: pkexec + the package manager; DisableNetwork refuses
+bool CanInstallGit; string? LinuxInstallCommand;                        // "apt-get install -y git"; null: a package manager ThixGit does not know
 (RepositoryOperation Operation, string? Detail) ReadOperation(string gitDir);
 Task<string> ValidateNewBranchNameAsync(string root, string name, string field = "name");   // → the trimmed name or BusinessException
 Task<bool> IsValidBranchNameAsync(string root, string name);
@@ -333,6 +334,7 @@ sealed record GitRunOptions { IsRead; Input; InputBytes; Environment; Config; Pr
 sealed class GitResult { ExitCode; OutputBytes; Output; Error; Succeeded; Combined; }
 static class GitErrors { GitException ToException(GitResult r); GitException ToException(int exitCode, string error, string output); }
 static class GitLocator { GitInstallation? Current; string? MissingReason; Version MinimumVersion (2.30); string MinGitFolder; GitInstallation? Locate(); Version? ParseVersion(string); }
+static class LinuxPackages { IReadOnlyList<string>? InstallCommand(string package); }   // by /etc/os-release: apt-get, dnf, zypper, pacman
 static class MinGitInstaller { LatestReleaseUrl; MinGitRelease PickRelease(string json, Architecture a); Task<MinGitRelease> InstallAsync(progress); }
 static class GitParsers { ParseStatus, ParseLog, ParseRefs, ParseTrack, ParseStashes, ParseRemotes, ParseSubmodules, ParseSubmoduleUrls,
     ParseWorktrees, ParseRawNumstat, ParseNumstat, ParseBlame, ParseProgress, ConflictKindOf, NormalizePath, SamePath; LogFormat, RefFormat, StashFormat, FieldSeparator, RecordSeparator }

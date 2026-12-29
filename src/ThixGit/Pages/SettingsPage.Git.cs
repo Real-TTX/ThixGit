@@ -52,9 +52,16 @@ public partial class SettingsPage
         IgnoreWhitespaceSwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { DiffIgnoreWhitespace = IgnoreWhitespaceSwitch.IsChecked == true }));
         ContextLinesBox.ValueChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { DiffContextLines = (int)(ContextLinesBox.Value ?? 3) }));
         TabWidthBox.ValueChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { DiffTabWidth = (int)(TabWidthBox.Value ?? 4) }));
-        InstallGitLabel.Text = OperatingSystem.IsMacOS() ? T("Befehlszeilenwerkzeuge installieren", "Install command line tools") : T("MinGit herunterladen", "Download MinGit");
+        if (!OperatingSystem.IsWindows())
+        {
+            GitPathRow.Description = T("Leer: ThixGit sucht Git selbst (PATH, die üblichen Orte).", "Empty: ThixGit finds Git itself (PATH, the usual places)."); // MinGit is for Windows
+        }
+
+        InstallGitLabel.Text = OperatingSystem.IsMacOS() ? T("Befehlszeilenwerkzeuge installieren", "Install command line tools")
+            : OperatingSystem.IsLinux() ? T("Git installieren", "Install Git") : T("MinGit herunterladen", "Download MinGit");
         InstallGitRow.Description = OperatingSystem.IsMacOS()
             ? T("macOS installiert die Xcode-Befehlszeilenwerkzeuge – darin ist Git.", "macOS installs the Xcode command line tools – Git is part of them.")
+            : OperatingSystem.IsLinux() ? GitSetupPage.HowOnLinux
             : T("Das offizielle, schlanke Git für Windows (rund 30 MB), nur für ThixGit, mit geprüfter Prüfsumme.", "The official, slim Git for Windows (about 30 MB), only for ThixGit, with a verified checksum.");
     }
 
@@ -140,7 +147,8 @@ public partial class SettingsPage
         }
 
         InstallGitRow.IsVisible = installation is null || installation.Source == "MinGit";
-        InstallGitButton.IsEnabled = _installingGit is null && !AccessPolicy.IsNetworkDisabled && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS());
+        InstallGitButton.IsVisible = GitService.CanInstallGit;
+        InstallGitButton.IsEnabled = _installingGit is null && !AccessPolicy.IsNetworkDisabled;
     }
 
     private static string SourceName(string source) => source switch
@@ -215,7 +223,7 @@ public partial class SettingsPage
         InstallGitButton.IsEnabled = false;
         GitInstallProgress.IsVisible = true;
         GitInstallBar.IsIndeterminate = true;
-        GitInstallText.Text = T("Lade MinGit …", "Downloading MinGit …");
+        GitInstallText.Text = GitSetupPage.ProgressStart;
         try
         {
             var installation = await GitService.InstallGitAsync(new Progress<GitProgress>(progress =>

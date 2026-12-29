@@ -36,7 +36,8 @@ public static partial class GitService
 
     /// <summary>
     /// Installs git: Windows – MinGit from the official release of Git for Windows (checked SHA-256) into the data folder; macOS – asks the
-    /// system to install the Xcode command line tools (its own dialog; locate again afterwards). Network policy first.
+    /// system to install the Xcode command line tools (its own dialog; locate again afterwards); Linux – the package manager of the system
+    /// (<see cref="LinuxPackages"/>), which asks for the password. Network policy first.
     /// </summary>
     public static async Task<GitInstallation?> InstallGitAsync(IProgress<GitProgress>? progress, CancellationToken cancellationToken = default)
     {
@@ -49,10 +50,41 @@ public static partial class GitService
 
         if (!OperatingSystem.IsWindows())
         {
-            throw new BusinessException(T("Installiere Git bitte mit der Paketverwaltung deines Systems.", "Please install Git with your system's package manager."));
+            return await InstallPackageAsync(progress, cancellationToken);
         }
 
         await MinGitInstaller.InstallAsync(progress, cancellationToken);
+        return await LocateAsync(cancellationToken);
+    }
+
+    /// <summary>ThixGit can install git here: always on Windows and macOS, on Linux with a package manager it knows.</summary>
+    public static bool CanInstallGit => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || LinuxInstallCommand is not null;
+
+    /// <summary>Linux: how git is installed here ("apt-get install -y git"); null elsewhere and without a package manager ThixGit knows.</summary>
+    public static string? LinuxInstallCommand => LinuxPackages.InstallCommand("git") is { } command ? string.Join(' ', command) : null;
+
+    /// <summary>Linux: git from the package manager. pkexec asks for the password in the dialog of the system; 126 = the person closed it.</summary>
+    internal static async Task<GitInstallation?> InstallPackageAsync(IProgress<GitProgress>? progress, CancellationToken cancellationToken)
+    {
+        if (LinuxPackages.InstallCommand("git") is not { } command)
+        {
+            throw new BusinessException(T("Installiere Git bitte mit der Paketverwaltung deines Systems.", "Please install Git with your system's package manager."));
+        }
+
+        progress?.Report(new GitProgress(T("Installiere Git …", "Installing Git …"), null, ""));
+        var result = await ProcessRunner.RunAsync("pkexec", command, cancellationToken: cancellationToken);
+        if (result.ExitCode == 126)
+        {
+            throw new OperationCanceledException(T("Abgebrochen.", "Canceled."));
+        }
+
+        if (!result.Succeeded)
+        {
+            Log.Warning($"pkexec {string.Join(' ', command)}: exit code {result.ExitCode}: {result.Message}");
+            throw new BusinessException(F("Git ließ sich nicht installieren. Gib im Terminal „sudo {0}“ ein. ({1})", "Git could not be installed. Enter “sudo {0}” in a terminal. ({1})",
+                string.Join(' ', command), result.Message.Split('\n')[^1].Trim()));
+        }
+
         return await LocateAsync(cancellationToken);
     }
 
