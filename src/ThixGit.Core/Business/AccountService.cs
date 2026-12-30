@@ -24,8 +24,13 @@ public static class AccountService
 
     public static HostingAccount? Get(Guid id) => ThixGitStore.Find<HostingAccount>(id);
 
-    /// <summary>A token for the account's current address is on this computer.</summary>
-    public static bool HasToken(HostingAccount a) => Token(a) is not null;
+    /// <summary>A token for the account's current address is on this computer – or one in a closed keyring (Linux): a list asks nobody for a password.</summary>
+    public static bool HasToken(HostingAccount a) => IsTokenLocked(a) || Token(a) is not null;
+
+    /// <summary>Linux: the token is here, but its keyring is closed.</summary>
+    internal static bool IsTokenLocked(HostingAccount a) => SecretService.Has(a.SecretKey) && TokenStore.IsLocked(a.SecretKey);
+
+    internal static string KeyringLocked => T("Schlüsselbund gesperrt – zum Entsperren die App neu starten", "Keyring locked – restart the app to unlock it");
 
     /// <summary>
     /// The token on this computer for the account's current address (null: none here – "Token fehlt auf diesem Computer" – or it was typed
@@ -56,7 +61,7 @@ public static class AccountService
     }
 
     /// <summary>A token is here but was typed for another address or kind of the account (changed on another computer): type it again.</summary>
-    public static bool IsTokenForOtherAddress(HostingAccount a) => SecretService.Has(a.SecretKey) && Token(a) is null;
+    public static bool IsTokenForOtherAddress(HostingAccount a) => SecretService.Has(a.SecretKey) && !IsTokenLocked(a) && Token(a) is null;
 
     /// <summary>
     /// Scheme, host and port (the scheme's default when none is given) of the account's address – github.com / gitlab.com when it is empty,
@@ -193,7 +198,8 @@ public static class AccountService
     {
         AccessPolicy.EnsureNetworkAllowed();
         var account = Get(id) ?? throw NotFound();
-        var token = Token(account) ?? throw new BusinessException(IsTokenForOtherAddress(account)
+        var token = await Task.Run(() => Token(account), cancellationToken) ?? throw new BusinessException(IsTokenLocked(account) ? KeyringLocked
+            : IsTokenForOtherAddress(account)
             ? T("Die Adresse des Kontos hat sich geändert – bitte gib den Token auf diesem Computer neu ein.", "The account's address has changed – please enter the token on this computer again.")
             : T("Auf diesem Computer ist für dieses Konto kein Token gespeichert.", "No token is saved on this computer for this account."), nameof(AccountInput.Token));
         HostingUser user;

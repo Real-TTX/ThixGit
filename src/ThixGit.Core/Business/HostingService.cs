@@ -50,7 +50,7 @@ public static class HostingService
     {
         AccessPolicy.EnsureNetworkAllowed();
         var account = AccountService.Get(accountId) ?? throw new BusinessException(T("Das Konto gibt es nicht mehr.", "The account no longer exists."));
-        var token = RequireToken(account);
+        var token = await Task.Run(() => RequireToken(account), cancellationToken);
         return await CallAsync(() => HostingClients.Create(account, token).RepositoriesAsync(search, cancellationToken));
     }
 
@@ -60,7 +60,7 @@ public static class HostingService
         ArgumentNullException.ThrowIfNull(repo);
         AccessPolicy.EnsureNetworkAllowed();
         var account = CurrentAccount(repo);
-        var token = AccountService.Token(account);
+        var token = await Task.Run(() => AccountService.Token(account), cancellationToken);
         return await CallAsync(() => HostingClients.Create(account, token).PullRequestsAsync(repo.Owner, repo.Name, cancellationToken));
     }
 
@@ -71,7 +71,7 @@ public static class HostingService
         AccessPolicy.EnsureNetworkAllowed();
         var valid = Validate(input);
         var account = CurrentAccount(repo);
-        var token = RequireToken(account);
+        var token = await Task.Run(() => RequireToken(account), cancellationToken);
         var created = await CallAsync(() => HostingClients.Create(account, token).CreatePullRequestAsync(repo.Owner, repo.Name, valid, cancellationToken));
         Log.Info($"Pull request #{created.Number} created at {account.Kind} account {account.Id}");
         return created;
@@ -156,7 +156,7 @@ public static class HostingService
         AccountService.Get(repo.Account.Id) ?? throw new BusinessException(T("Das Konto gibt es nicht mehr.", "The account no longer exists."));
 
     private static string RequireToken(HostingAccount account) =>
-        AccountService.Token(account) ?? throw new BusinessException(F("Für das Konto „{0}“ ist auf diesem Computer kein Token gespeichert.", "No token is saved on this computer for the account “{0}”.", account.Name), nameof(AccountInput.Token));
+        AccountService.Token(account) ?? throw new BusinessException(AccountService.IsTokenLocked(account) ? AccountService.KeyringLocked : F("Für das Konto „{0}“ ist auf diesem Computer kein Token gespeichert.", "No token is saved on this computer for the account “{0}”.", account.Name), nameof(AccountInput.Token));
 
     private static async Task<T> CallAsync<T>(Func<Task<T>> call)
     {
