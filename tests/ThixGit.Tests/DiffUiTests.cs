@@ -615,7 +615,13 @@ public sealed class DiffUiTests
 
     // TestRepo waits for git synchronously: on the UI thread of an [AvaloniaFact] that would block git's continuations, so it runs off it
 
-    private static Task<TestRepo> NewRepoAsync() => Task.Run(() => new TestRepo());
+    /// <summary>Only git runs off the UI thread: the data of a test begin on its own (<see cref="UiTestApp.BeginTest"/>, elsewhere it waits for this very app to go).</summary>
+    private static async Task<TestRepo> NewRepoAsync()
+    {
+        var repo = new TestRepo(init: false);
+        await Task.Run(() => repo.Init("repo"));
+        return repo;
+    }
 
     private static Task<string> CommitAsync(TestRepo repo, string message, params (string Path, string Content)[] files) =>
         Task.Run(() => repo.Commit(message, files));
