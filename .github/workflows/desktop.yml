@@ -121,7 +121,7 @@ jobs:
       # watcher tests failed on the runners (three runs in a row, never without it).
       - name: Test
         timeout-minutes: 30
-        run: dotnet test tests/ThixGit.Tests/ThixGit.Tests.csproj -c Release --no-build --logger GitHubActions
+        run: dotnet test tests/ThixGit.Tests/ThixGit.Tests.csproj -c Release --no-build --logger GitHubActions --blame-hang-timeout 8m
         env:
           THIXGIT_SCREENSHOTS: ${{ github.workspace }}/screenshots
 
@@ -183,7 +183,7 @@ jobs:
       # The same tests as on Windows, here with the macOS defaults (Keychain, LaunchAgent). At most 30 minutes (~13 today), see Windows.
       - name: Test
         timeout-minutes: 30
-        run: dotnet test tests/ThixGit.Tests/ThixGit.Tests.csproj -c Release --no-build --logger GitHubActions
+        run: dotnet test tests/ThixGit.Tests/ThixGit.Tests.csproj -c Release --no-build --logger GitHubActions --blame-hang-timeout 8m
         env:
           THIXGIT_SCREENSHOTS: ${{ github.workspace }}/screenshots
 
@@ -232,7 +232,7 @@ jobs:
       # The same tests as on Windows, here on Linux.
       - name: Test
         timeout-minutes: 30
-        run: dotnet test tests/ThixGit.Tests/ThixGit.Tests.csproj -c Release --no-build --logger GitHubActions
+        run: dotnet test tests/ThixGit.Tests/ThixGit.Tests.csproj -c Release --no-build --logger GitHubActions --blame-hang-timeout 8m
         env:
           THIXGIT_SCREENSHOTS: ${{ github.workspace }}/screenshots
 
