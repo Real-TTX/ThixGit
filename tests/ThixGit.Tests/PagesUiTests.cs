@@ -14,6 +14,7 @@ using ThixGit.Core.Models;
 using ThixGit.Dialogs;
 using ThixGit.Pages;
 using ThixGit.Views;
+using static ThixGit.Tests.UiLoop;
 
 namespace ThixGit.Tests;
 
@@ -926,7 +927,7 @@ public sealed class PagesUiTests
         while (!task.IsCompleted && watch.Elapsed < TimeSpan.FromMinutes(1))
         {
             Dispatcher.UIThread.RunJobs();
-            Thread.Sleep(10);
+            RunFor(TimeSpan.FromMilliseconds(10));
         }
 
         task.GetAwaiter().GetResult();
@@ -954,19 +955,6 @@ public sealed class PagesUiTests
         }
 
         Assert.True(condition());
-    }
-
-    private static void Settle(Window window)
-    {
-        for (var round = 0; round < 8; round++)
-        {
-            Dispatcher.UIThread.RunJobs();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Thread.Sleep(15);
-        }
-
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
     }
 
     private static void Save(Window window, string name)

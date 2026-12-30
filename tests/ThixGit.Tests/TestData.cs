@@ -15,6 +15,7 @@ internal sealed class TestData : IDisposable
 {
     public TestData()
     {
+        UiTestApp.BeginTest();
         Folder = Path.Combine(Path.GetTempPath(), "thixgit-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Folder);
         ThixGitStore.Close();
@@ -34,6 +35,18 @@ internal sealed class TestData : IDisposable
     public string Folder { get; }
 
     public void Dispose()
+    {
+        try
+        {
+            UiTestApp.CloseWindows();
+        }
+        finally
+        {
+            Restore();
+        }
+    }
+
+    private void Restore()
     {
         SyncService.Stop();
         ProcessRunner.ForTests = null;

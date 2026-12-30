@@ -14,6 +14,7 @@ using ThixGit.Core.Infrastructure;
 using ThixGit.Core.Platform;
 using ThixGit.Dialogs;
 using ThixGit.Views;
+using static ThixGit.Tests.UiLoop;
 
 namespace ThixGit.Tests;
 
@@ -475,7 +476,7 @@ public sealed class LayoutUiTests
         while (!task.IsCompleted && DateTime.UtcNow < until)
         {
             Dispatcher.UIThread.RunJobs();
-            Thread.Sleep(5);
+            RunFor(TimeSpan.FromMilliseconds(5));
         }
 
         Assert.True(task.IsCompleted, "the task did not finish within 60 s");
@@ -495,7 +496,7 @@ public sealed class LayoutUiTests
         {
             Dispatcher.UIThread.RunJobs();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Thread.Sleep(10);
+            RunFor(TimeSpan.FromMilliseconds(10));
         }
 
         Settle(window);

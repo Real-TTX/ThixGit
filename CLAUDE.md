@@ -153,6 +153,11 @@ title bar, menu, tray, setup window), SQLite (Microsoft.Data.Sqlite). The app fo
 sample's commits, files, branches, stashes, pull requests and record names count as data, collected from the sample –; the setting row in English).
 `THIXGIT_SCREENSHOTS=<folder>` keeps screenshots. The whole suite (386 tests) takes ~16 minutes
   on Windows (real git; the snapshot test alone ~3).
+- **UI tests** (`[AvaloniaFact]`) run on the UI thread, so the app goes on only when the test lets it: through `Settle`, `WaitUntil` and `RunFor`
+  of `UiLoop` (`using static ThixGit.Tests.UiLoop;`), never through a pump of their own. `Dispatcher.RunJobs` looks at the timers only after a
+  job it ran: in a window at rest no `DispatcherTimer` fired. `TestData` begins and ends every test: it waits until the app of the UI test before
+  is gone, and closes the windows a test left (`UiTestApp`; `UiTestAppTests` holds both). Every step that runs tests has `timeout-minutes` and
+  `--blame-hang-timeout` (`WorkflowTests`): a test that hangs is named and ends the job.
 - **Snapshots:** `dotnet run --project src/ThixGit -- --snapshot docs/images [--language en]` (German without it) draws every window headless (light, dark, 1x, ~3 minutes,
   120 files) from ONE sample, `SampleRepositories` (real git repositories with fixed authors and dates in the snapshot's data folder:
   atlas-web, begruesser, konflikt in the Projektordner "Source" (shown as C:\Users\Anna\Source, archiv/prototyp on its ignored list),

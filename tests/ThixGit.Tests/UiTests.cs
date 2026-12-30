@@ -3,26 +3,15 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Threading;
 using MatDesktop;
 using ThixGit.Controls;
 using ThixGit.Core.Business;
 using ThixGit.Core.Infrastructure;
 using ThixGit.Core.Models;
 using ThixGit.Pages;
-
-[assembly: AvaloniaTestApplication(typeof(ThixGit.Tests.UiTestApp))]
+using static ThixGit.Tests.UiLoop;
 
 namespace ThixGit.Tests;
-
-/// <summary>The real app (App.axaml, themes, pages) rendered headless with Skia: real pixels, no screen needed.</summary>
-public static class UiTestApp
-{
-    public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>()
-            .UseSkia()
-            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
-}
 
 /// <summary>
 /// The main window driven like a person would (the sections and their keys, the tabs of the settings, About from the version, the tray) and
@@ -394,19 +383,6 @@ public sealed class UiTests
 
         task.GetAwaiter().GetResult();
         Settle(window);
-    }
-
-    private static void Settle(Window window, bool waitLonger = false)
-    {
-        for (var round = 0; round < (waitLonger ? 30 : 8); round++)
-        {
-            Dispatcher.UIThread.RunJobs();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Thread.Sleep(waitLonger ? 30 : 15);
-        }
-
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
     }
 
     private static void Save(Window window, string name)

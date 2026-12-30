@@ -1,5 +1,4 @@
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using ThixGit.Controls;
@@ -8,6 +7,7 @@ using ThixGit.Core.Git;
 using ThixGit.Core.Infrastructure;
 using ThixGit.Core.Models;
 using ThixGit.Views;
+using static ThixGit.Tests.UiLoop;
 
 namespace ThixGit.Tests;
 
@@ -172,7 +172,7 @@ public sealed class SeamUiTests
         while (!task.IsCompleted && watch.Elapsed < TimeSpan.FromMinutes(1))
         {
             Dispatcher.UIThread.RunJobs();
-            Thread.Sleep(10);
+            RunFor(TimeSpan.FromMilliseconds(10));
         }
 
         task.GetAwaiter().GetResult();
@@ -187,18 +187,5 @@ public sealed class SeamUiTests
         }
 
         Assert.True(condition());
-    }
-
-    private static void Settle(Window window)
-    {
-        for (var round = 0; round < 8; round++)
-        {
-            Dispatcher.UIThread.RunJobs();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Thread.Sleep(15);
-        }
-
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
     }
 }
