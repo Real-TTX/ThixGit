@@ -201,6 +201,22 @@ public sealed class CredentialTests : IDisposable
     }
 
     [Fact]
+    public async Task Questions_at_once_all_get_an_answer_though_the_pipe_opens_slowly()
+    {
+        AskpassPipe.OpeningForTests = () => Thread.Sleep(50); // an answer is quicker than the next end of the pipe
+        try
+        {
+            using var pipe = AskpassPipe.Start((_, _, _) => Task.FromResult<string?>("geheim"));
+            var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => AskpassPipe.AskAsync(pipe.Name, "Password?", AskpassPipe.InteractiveMode, default)));
+            Assert.All(answers, answer => Assert.Equal("geheim", answer));
+        }
+        finally
+        {
+            AskpassPipe.OpeningForTests = null;
+        }
+    }
+
+    [Fact]
     public void On_Windows_the_pipe_must_belong_to_this_user()
     {
         if (!OperatingSystem.IsWindows())

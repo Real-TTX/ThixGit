@@ -54,6 +54,9 @@ public sealed class AskpassPipe : IDisposable
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
 
+    /// <summary>Tests: runs before an end of the pipe opens (a busy computer takes its time for it).</summary>
+    internal static Action? OpeningForTests { get; set; }
+
     private readonly Func<string, bool, CancellationToken, Task<string?>> _answer;
     private readonly Func<string, CancellationToken, Task<string?>>? _credential;
     private readonly CancellationTokenSource _stop = new();
@@ -282,46 +285,76 @@ public sealed class AskpassPipe : IDisposable
 
     // ---- server ----------------------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// One end of the pipe waits at any time. On Unix all of them share one listening socket, which closes with the last of them, and with it the
+    /// questions that wait in its queue: so the next one is there before the question that just came is answered (an answer can be quicker than
+    /// this loop; two of git's processes asked at once, and one of them got none).
+    /// </summary>
     private async Task ListenAsync()
     {
-        var first = true;
-        while (!_stop.IsCancellationRequested)
+        var waiting = await OpenAsync();
+        while (waiting is not null)
         {
-            NamedPipeServerStream server;
-            try
-            {
-                server = new NamedPipeServerStream(Name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
-                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                Log.Warning($"askpass: the pipe could not be opened ({exception.Message})");
-                await DelayAsync(TimeSpan.FromSeconds(1));
-                continue;
-            }
-
-            if (first)
-            {
-                first = false;
-                RestrictSocket();
-            }
-
+            var server = waiting;
+            var isConnected = false;
             try
             {
                 await server.WaitForConnectionAsync(_stop.Token);
+                isConnected = true;
             }
             catch (OperationCanceledException)
             {
                 await server.DisposeAsync();
-                break;
+                return;
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                await server.DisposeAsync();
-                continue;
+                // another user, or gone again
             }
 
-            _ = Task.Run(() => ServeAsync(server));
+            waiting = TryOpen();
+            if (isConnected)
+            {
+                _ = Task.Run(() => ServeAsync(server));
+            }
+            else
+            {
+                await server.DisposeAsync();
+            }
+
+            waiting ??= await OpenAsync();
+        }
+    }
+
+    /// <summary>An end of the pipe where none waits (its socket is a new one), tried again every second; null once this stops.</summary>
+    private async Task<NamedPipeServerStream?> OpenAsync()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            if (TryOpen() is { } server)
+            {
+                RestrictSocket();
+                return server;
+            }
+
+            await DelayAsync(TimeSpan.FromSeconds(1));
+        }
+
+        return null;
+    }
+
+    private NamedPipeServerStream? TryOpen()
+    {
+        OpeningForTests?.Invoke();
+        try
+        {
+            return new NamedPipeServerStream(Name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning($"askpass: the pipe could not be opened ({exception.Message})");
+            return null;
         }
     }
 

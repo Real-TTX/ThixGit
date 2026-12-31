@@ -377,7 +377,9 @@ sample's commits, files, branches, stashes, pull requests and record names count
   once. No UI, no log, ~150 ms in the trimmed build. The pipe (`Infrastructure/AskpassPipe`): random name per start, Windows named pipe with
   `CurrentUserOnly` on the server – the client checks the owner itself (`IsTrustedOwner`: this user, the token's owner, or Administrators
   for an elevated administrator – .NET's client check compares token owners, which differ for a helper git starts through its MSYS sh),
-  macOS/Linux a Unix socket `$TMPDIR/thixgit-<id>` (0600, peer user checked); one request per connection, frames = int32
+  macOS/Linux a Unix socket `$TMPDIR/thixgit-<id>` (0600, peer user checked). One end of the pipe always waits: the next one opens before
+  the question that came is answered – on Unix the listening socket closes with the last end and drops the questions in its queue (two of
+  git's processes asked at once, one got no answer; `Questions_at_once_all_get_an_answer_…`). One request per connection, frames = int32
   length + UTF-8 (`-1` = no answer), first line = askpass mode (`interactive`/`background`) or `credential`; hand-written for the trimmer.
   `CredentialService.Start(exe)` (App start-up, only when the process is ThixGit itself – never a test host) sets `GitCli.AskpassEnvironment`
   (+ `SSH_ASKPASS_REQUIRE=force`, `THIXGIT_ASKPASS_MODE`). Answers are never logged. The self test runs both round trips (askpass, helper).
